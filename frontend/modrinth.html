@@ -92,6 +92,7 @@
         <button class="tab" data-type="modpack">Modpack</button>
         <button class="tab" data-type="plugin">Plugin</button>
         <button class="tab modrinth-only" data-type="server">Server</button>
+        <button class="tab curseforge-only" data-type="world" style="display:none;">World</button>
       </div>
 
       <div id="paginationControls">
@@ -140,6 +141,9 @@
     const { ipcRenderer } = require('electron');
 
     let currentPage = 1;
+    // The page to come back to after a back-navigation, held until the first
+    // load that would otherwise reset to page 1 has used it.
+    let _restorePage = null;
     let totalPages = 1;
     let currentProjects = [];
     const projectsPerPage = 20;
@@ -201,13 +205,23 @@
     // code reads.
     const apiToggle = document.getElementById('apiToggle');
     // Restore the last-used provider.
-    apiSelector.value = localStorage.getItem('modProvider') === 'curseforge' ? 'curseforge' : 'modrinth';
+    apiSelector.value = (new URLSearchParams(location.search).get('provider') === 'curseforge'
+      || localStorage.getItem('modProvider') === 'curseforge') ? 'curseforge' : 'modrinth';
     function refreshApiToggle() {
       const v = apiSelector.value;
       apiToggle.title = v === 'modrinth' ? 'Using Modrinth — click for CurseForge' : 'Using CurseForge — click for Modrinth';
       // The inline SVG logos live in sidebar.js (window.PROVIDER_SVG), which
       // loads after this script — fall back gracefully until it's ready.
+      const was = apiToggle.dataset.provider;
       apiToggle.innerHTML = (window.PROVIDER_SVG && window.PROVIDER_SVG[v]) || '';
+      // A turn and a fade as it changes over, rather than one logo simply
+      // replacing the other.
+      if (was && was !== v) {
+        apiToggle.classList.remove('provider-swap');
+        void apiToggle.offsetWidth;
+        apiToggle.classList.add('provider-swap');
+      }
+      apiToggle.dataset.provider = v;
       // Persist + reflect the provider in the sidebar globally.
       localStorage.setItem('modProvider', v);
       if (typeof applyModProviderIcon === 'function') applyModProviderIcon();
@@ -450,6 +464,50 @@
       }
     }
 
+    // A CurseForge world into an instance's saves: the newest file, which for
+    // a world is a .zip of the save, downloaded and unpacked by the launcher.
+    async function chooseInstance() {
+      const list = (profiles || []).filter(p => p && !p.isServer);
+      if (!list.length) { alert('Make an instance first.'); return null; }
+      return new Promise((resolve) => {
+        const ov = document.createElement('div');
+        ov.className = 'modal-overlay active';
+        ov.style.zIndex = 5000;
+        ov.innerHTML = `<div class="modal-content" style="max-width:420px;">
+          <div class="modal-header"><h2>Install into which instance?</h2></div>
+          <select class="ci-pick" style="width:100%;margin:8px 0;"></select>
+          <div class="modal-actions"><button class="ci-go">Install</button><button class="ci-no">Cancel</button></div></div>`;
+        const pick = ov.querySelector('.ci-pick');
+        for (const p of list) { const o = document.createElement('option'); o.value = p.id; o.textContent = `${p.name} (${p.version})`; pick.appendChild(o); }
+        document.body.appendChild(ov);
+        ov.querySelector('.ci-no').onclick = () => { ov.remove(); resolve(null); };
+        ov.querySelector('.ci-go').onclick = () => { ov.remove(); resolve(list.find(p => String(p.id) === pick.value) || null); };
+      });
+    }
+    async function installCfWorld(proj, btn) {
+      const into = installMode && installInstance ? { id: installInstance.id, name: installInstance.name } : await chooseInstance();
+      if (!into) return;
+      btn.textContent = "Installing...";
+      btn.disabled = true;
+      try {
+        const res = await fetch(`${CF_WORKER}/files?projectID=${encodeURIComponent(proj.id)}`);
+        const files = res.ok ? ((await res.json()).data || []) : [];
+        const pick = files.slice().sort((a, b) => new Date(b.fileDate) - new Date(a.fileDate))[0];
+        if (!pick) { btn.textContent = "Unavailable"; return; }
+        const url = await cfUrlFor(proj.id, pick.id, pick.fileName);
+        const r = url ? await ipcRenderer.invoke('world:installFromUrl', { profileId: into.id, url }) : { success: false, error: 'No download' };
+        if (r && r.success) {
+          btn.textContent = "Installed";
+          if (window.notify) window.notify(`${r.name} is in ${into.name || 'the instance'}'s worlds`, 'success');
+        } else {
+          btn.textContent = "Failed"; btn.disabled = false;
+          alert('Could not install that world: ' + ((r && r.error) || 'unknown error'));
+        }
+      } catch (e) {
+        btn.textContent = "Failed"; btn.disabled = false;
+      }
+    }
+
     function setupInstallModeUI() {
       if (!installMode) return;
       // Keep the provider toggle available even on the instance install page.
@@ -493,7 +551,12 @@
     async function fetchProjects(type, page = 1, search = "") {
       const api = apiSelector.value;
       const f = getFilters();
-      resultsList.innerHTML = 'Loading...';
+      // What is there stays there, dimmed, until the new results are ready
+      // to replace it -- switching provider or page used to blank the list to
+      // "Loading..." at once and then pop the new cards in. Only an empty
+      // list says "Loading...".
+      if (!resultsList.querySelector('.project-card')) resultsList.innerHTML = 'Loading...';
+      resultsList.classList.add('is-loading');
       try {
         if (api === "modrinth") {
           const offset = (page - 1) * projectsPerPage;
@@ -539,6 +602,7 @@
             shader: 6552,     // Shaders
             modpack: 4471,    // Modpacks
             datapack: 6945,   // Data Packs
+            world: 17,        // Worlds
             plugin: 5         // Bukkit Plugins
           };
 
@@ -633,7 +697,11 @@
 
     // Render current page projects
     function renderProjects(projects) {
+      resultsList.classList.remove('is-loading');
+      const pageChanged = resultsList.dataset.page !== String(currentPage);
+      resultsList.dataset.page = String(currentPage);
       resultsList.innerHTML = '';
+      if (pageChanged) resultsList.scrollTop = 0;
       // Cross-fade the results when the list is swapped (tab/filter/page change).
       resultsList.classList.remove('tab-fade-in');
       void resultsList.offsetWidth;
@@ -715,7 +783,12 @@
         card.append(left, actions);
 
         const alreadyHere = installMode && installedHere.has(installedKey(api, api === "modrinth" ? proj.project_id : proj.id));
-        if (alreadyHere) {
+        if (api === "curseforge" && activeType === "world") {
+          // A world goes into an instance's saves: the one this page was
+          // opened for, or one chosen now.
+          installBtn.textContent = installMode ? "Install Here" : "Install";
+          installBtn.onclick = (e) => { e.stopPropagation(); installCfWorld(proj, installBtn); };
+        } else if (alreadyHere) {
           // Already in the instance: said, not offered again.
           installBtn.textContent = "Installed";
           installBtn.disabled = true;
@@ -724,7 +797,7 @@
           installBtn.textContent = "Install Here";
           installBtn.onclick = (e) => { e.stopPropagation(); installCfToInstance(proj, installBtn); };
         }
-        if (alreadyHere || (installMode && api === "curseforge")) {
+        if ((api === "curseforge" && activeType === "world") || alreadyHere || (installMode && api === "curseforge")) {
           /* handled above */
         } else if (installMode && api === "modrinth") {
           if (isHitCompatible(proj)) {
@@ -785,11 +858,24 @@
         resultsList.appendChild(card);
       });
 
-      updatePaginationDisplay()
+      // The same page buttons at the bottom of the list, where you are when
+      // you have read to the end of it.
+      const bottom = document.createElement('li');
+      bottom.id = 'paginationBottom';
+      bottom.className = 'mb-bottom-pager';
+      resultsList.appendChild(bottom);
+      updatePaginationDisplay();
     }
 
     function updatePaginationDisplay() {
-      const pageContainer = document.getElementById("paginationControls");
+      // Which page this is, for coming back to it from a project's page.
+      try { sessionStorage.setItem('mb_page', String(currentPage)); } catch { /* ignore */ }
+      for (const id of ["paginationControls", "paginationBottom"]) {
+        const el = document.getElementById(id);
+        if (el) fillPager(el);
+      }
+    }
+    function fillPager(pageContainer) {
       pageContainer.innerHTML = "";
       pageContainer.classList.add("pagination-container");
 
@@ -945,7 +1031,16 @@
         // A tab install mode has put away stays away.
         t.style.display = (isCurse || t.classList.contains('install-hidden')) ? "none" : "";
       });
+      // And the other way: CurseForge has worlds, Modrinth does not.
+      document.querySelectorAll('#typeTabs .curseforge-only').forEach(t => {
+        t.style.display = (!isCurse || t.classList.contains('install-hidden')) ? "none" : "";
+      });
       const active = document.querySelector('#typeTabs .tab.active');
+      if (!isCurse && active && active.classList.contains("curseforge-only")) {
+        document.querySelectorAll('#typeTabs .tab').forEach(t => t.classList.remove("active"));
+        const modTab = document.querySelector('#typeTabs .tab[data-type="mod"]');
+        if (modTab) modTab.classList.add("active");
+      }
       if (isCurse && active && active.classList.contains("modrinth-only")) {
         document.querySelectorAll('#typeTabs .tab').forEach(t => t.classList.remove("active"));
         const modTab = document.querySelector('#typeTabs .tab[data-type="mod"]');
@@ -1017,6 +1112,9 @@
         if (enteredViaBack) {
           const s = sessionStorage.getItem('mb_search');
           if (s) searchInput.value = s;
+          // And the page you were on, not page 1.
+          const pg = parseInt(sessionStorage.getItem('mb_page') || '1', 10);
+          if (pg > 1) { currentPage = pg; _restorePage = pg; }
         } else {
           sessionStorage.removeItem('mb_search');
           localStorage.removeItem('mb_search');   // from when this was sticky
@@ -1164,7 +1262,7 @@
         const hadPendingVersion = !!_wantMbVersion;
         populateVersionFilter();
         buildDynamicFilters();
-        if (hadPendingVersion && _wantMbVersion === null) { currentPage = 1; loadProjects(); }
+        if (hadPendingVersion && _wantMbVersion === null) { currentPage = _restorePage || 1; _restorePage = null; loadProjects(); }
         // Installing into an instance/server → pre-apply its version + loader so
         // the listed mods are already the compatible ones.
         if (installMode && installInstance) {

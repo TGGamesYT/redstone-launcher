@@ -4981,6 +4981,20 @@
                 };
                 bar.appendChild(mkImport("Import .zip", "zip"));
                 bar.appendChild(mkImport("Import folder", "folder"));
+                // Worlds made to be downloaded: CurseForge's "Worlds"
+                // projects, installed straight into this instance's saves.
+                const browseWorlds = document.createElement("button");
+                browseWorlds.className = "tab-install-btn secondary";
+                browseWorlds.textContent = "Browse worlds";
+                browseWorlds.onclick = () => {
+                  const cur = profiles.find(x => String(x.id) === String(profile.id)) || profile;
+                  const params = new URLSearchParams({
+                    install: "1", type: "world", instanceId: cur.id, provider: "curseforge",
+                    loader: cur.loader || "vanilla", version: cur.version || "", name: cur.name || "",
+                  });
+                  window.location.href = `modrinth.html?${params.toString()}`;
+                };
+                bar.appendChild(browseWorlds);
                 // A world from any instance, on any computer. The rows
                 // below already offer the ones this instance sent, but a
                 // world synced from a different instance -- which is what it

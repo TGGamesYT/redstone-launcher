@@ -14310,6 +14310,13 @@ ipcMain.handle("import-world", async (event, { profileId, mode }) => {
   if (result.canceled || !result.filePaths.length) return { success: false, cancelled: true };
 
   const src = result.filePaths[0];
+  return importWorldInto(profileId, src);
+});
+
+// A world, from a folder or a .zip, into an instance's saves under a name of
+// its own. One copy of this for every way a world arrives: picked on disk,
+// or downloaded from CurseForge.
+function importWorldInto(profileId, src) {
   const savesDir = path.join(instanceRoot(profileId), "saves");
   fs.mkdirSync(savesDir, { recursive: true });
 
@@ -14344,6 +14351,28 @@ ipcMain.handle("import-world", async (event, { profileId, mode }) => {
     return { success: false, error: err.message };
   } finally {
     if (tmp) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ } }
+  }
+}
+
+// A world from CurseForge (its "Worlds" projects are .zip saves), downloaded
+// and put into the instance like one picked on disk. Only from CurseForge's
+// own file hosts: this is a download the main process makes, so it is not
+// pointed anywhere a page says.
+ipcMain.handle("world:installFromUrl", async (event, { profileId, url } = {}) => {
+  let u;
+  try { u = new URL(String(url || "")); } catch { return { success: false, error: "Not a download address" }; }
+  if (u.protocol !== "https:" || !/(^|\.)(forgecdn\.net|curseforge\.com)$/i.test(u.hostname)) {
+    return { success: false, error: "Worlds are only downloaded from CurseForge" };
+  }
+  if (!profileId) return { success: false, error: "No instance given" };
+  const tmp = path.join(app.getPath("temp"), `world-dl-${Date.now().toString(36)}.zip`);
+  try {
+    await downloadFile(u.href, tmp);
+    return importWorldInto(profileId, tmp);
+  } catch (err) {
+    return { success: false, error: err.message };
+  } finally {
+    try { fs.unlinkSync(tmp); } catch { /* never written */ }
   }
 });
 
