@@ -84,6 +84,12 @@
         border-radius:var(--border-radius); font-family:var(--text-font);
         color:var(--text-color); background:color-mix(in srgb, var(--text-color) 16%, transparent); }
       .ni-linkish:hover { background:color-mix(in srgb, var(--text-color) 26%, transparent); }
+      .ni-tabs { display:flex; gap:6px; margin-bottom:12px; padding:4px; border-radius:var(--border-radius);
+        background:color-mix(in srgb, var(--text-color) 8%, transparent); }
+      .ni-tabs button { flex:1; border:none; padding:8px 10px; cursor:pointer; border-radius:var(--border-radius);
+        font-family:var(--text-font); color:var(--text-color); background:transparent; opacity:.7;
+        transition:background .15s, opacity .15s; }
+      .ni-tabs button.active { background:var(--base-color); opacity:1; }
       .ni-log { font-family:ui-monospace, Consolas, monospace; font-size:11px; line-height:1.5;
         white-space:pre-wrap; margin:10px 0 0; padding:8px 10px; max-height:180px; overflow:auto;
         background:var(--very-dark); border-radius:var(--border-radius); }
@@ -699,22 +705,14 @@
       if (!server) {
         ipcRenderer.invoke('get-setting', 'devMode').then((devOn) => {
           if (!devOn || !list.isConnected) return;
+          // One way in for everything a developer makes, rather than a row
+          // per kind: see openDevCreator.
           row(list, {
             icon: 'code',
-            title: 'A mod project',
-            desc: 'A Gradle mod project on this computer. The instance is its run folder, and playing it runs the project.',
+            title: 'Developer',
+            desc: 'A mod project as an instance, or an instance with a mod you are working on in it — from this computer or cloned from Git.',
             tag: 'Developer',
-            onClick: () => { close(); openProject(opts, reopen); },
-          });
-          // And one that is not on this computer yet. The same thing at the
-          // end of it -- a dev instance pointed at a Gradle project -- with
-          // the clone done first.
-          row(list, {
-            icon: 'cloud_download',
-            title: 'A mod project from Git',
-            desc: 'Clone a repository and make a dev instance of what comes out of it.',
-            tag: 'Developer',
-            onClick: () => { close(); openClone(opts, reopen); },
+            onClick: () => { close(); openDevCreator(opts, reopen); },
           });
         }).catch(() => { });
       }
@@ -1348,6 +1346,95 @@
   // project says about itself fills the last page in, and the one thing it
   // may not say -- which Minecraft version it builds against -- is asked for
   // in the ordinary way.
+  // ── Developer: one creator, two kinds ─────────────────────────────────────
+  //
+  // "Project" is an instance that IS a Gradle mod project: its run folder,
+  // played by running the project. "Dev mod" is an ordinary instance with a
+  // mod you are working on put into it, rebuilt and swapped in from its
+  // sources. Either can start from a folder on this computer or from a clone.
+  function openDevCreator(opts, back, tab) {
+    ensureStyle();
+    const { list, close } = shell('Developer', 'What are you making?', { onBack: back });
+    const self = (t) => () => openDevCreator(opts, back, t);
+    const tabs = document.createElement('div');
+    tabs.className = 'ni-tabs';
+    const body = document.createElement('div');
+    list.appendChild(tabs);
+    list.appendChild(body);
+    const KINDS = [
+      { id: 'project', label: 'Project' },
+      { id: 'devmod', label: 'Dev mod' },
+    ];
+    const draw = (which) => {
+      tabs.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.id === which));
+      body.innerHTML = '';
+      if (which === 'project') {
+        row(body, {
+          icon: 'folder_open',
+          title: 'A project on this computer',
+          desc: 'A Gradle mod project you already have. The instance is its run folder, and playing it runs the project.',
+          onClick: () => { close(); openProject(opts, self('project')); },
+        });
+        row(body, {
+          icon: 'cloud_download',
+          title: 'Clone one from Git',
+          desc: 'Clone a repository and make a dev instance of what comes out of it.',
+          onClick: () => { close(); openClone(opts, self('project')); },
+        });
+      } else {
+        row(body, {
+          icon: 'folder_open',
+          title: 'Mod sources on this computer',
+          desc: 'A new instance with your mod in it, built from the folder and swapped in again whenever it is rebuilt.',
+          onClick: async () => {
+            const pick = await ipcRenderer.invoke('devmod:pickFolder').catch(() => null);
+            if (!pick || pick.canceled) return;
+            close();
+            devModInstance(opts, self('devmod'), pick.root || pick.folder, pick, null);
+          },
+        });
+        row(body, {
+          icon: 'cloud_download',
+          title: 'Clone one from Git',
+          desc: 'Clone a mod\'s repository, then make an instance it is built into.',
+          onClick: () => {
+            close();
+            openClone(opts, self('devmod'), (r) => devModInstance(opts, self('devmod'), r.dir, null, r.project));
+          },
+        });
+      }
+    };
+    for (const k of KINDS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.id = k.id;
+      b.textContent = k.label;
+      b.onclick = () => draw(k.id);
+      tabs.appendChild(b);
+    }
+    draw(tab || 'project');
+  }
+
+  // An ordinary instance for a dev mod: its version and loader come from the
+  // project when it says, and the mod is added once the instance exists.
+  async function devModInstance(opts, back, dir, pick, project) {
+    const info = project || await ipcRenderer.invoke('project:inspect', { folder: dir }).catch(() => null);
+    const p = pick || await ipcRenderer.invoke('devmod:inspect', { folder: dir }).catch(() => null) || {};
+    const ok = info && info.success !== false;
+    const modId = p.modId || (ok && info.modId) || null;
+    const devMod = { folder: p.folder || dir, root: p.root || (ok && info.root) || null, modId };
+    const wrapped = {
+      ...opts,
+      onCreate: (profile, carried) => opts.onCreate && opts.onCreate(profile, { ...(carried || {}), devMod }),
+    };
+    buildFlow(wrapped, back, {
+      name: modId || (ok && info.name) || '',
+      icon: (ok && info.icon) || null,
+      supportedVersions: ok && info.version ? [info.version] : null,
+      supportedLoaders: ok && info.loader ? [info.loader] : null,
+    });
+  }
+
   async function openProject(opts, back) {
     let info;
     try { info = await ipcRenderer.invoke('project:pick'); }
@@ -1376,11 +1463,12 @@
   // needs a sign-in and not a different address. And the clone may produce
   // something that is not a mod project, which is worth saying plainly
   // rather than failing at the next step with a Gradle error.
-  async function openClone(opts, back) {
+  async function openClone(opts, back, then) {
     ensureStyle();
     const { card, list, close } = shell(
-      'Clone a mod project',
-      'Paste a repository and it will be cloned, then set up as a dev instance.',
+      then ? 'Clone a dev mod' : 'Clone a mod project',
+      then ? 'Paste a repository and it will be cloned, then built into a new instance.'
+        : 'Paste a repository and it will be cloned, then set up as a dev instance.',
       { onBack: back });
 
     const have = await ipcRenderer.invoke('git:available').catch(() => null);
@@ -1404,7 +1492,7 @@
           ipcRenderer.on('git-progress', onLine);
           const g = await ipcRenderer.invoke('git:install');
           ipcRenderer.removeListener('git-progress', onLine);
-          if (g && g.success) { close(); openClone(opts, back); }
+          if (g && g.success) { close(); openClone(opts, back, then); }
           else { get.disabled = false; out.textContent += ((g && g.error) || 'It could not be fetched') + '\n'; }
         };
         list.appendChild(get);
@@ -1458,6 +1546,14 @@
       whereEl.appendChild(pick);
     };
     urlEl.addEventListener('input', () => { clearTimeout(urlEl.__t); urlEl.__t = setTimeout(look, 250); });
+    // Enter in either box is the button.
+    for (const el of [urlEl, branchEl]) {
+      el.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        e.preventDefault();
+        if (!go.disabled) go.click();
+      });
+    }
 
     const actions = card.querySelector('.ni-actions');
     const go = document.createElement('button');
@@ -1499,6 +1595,7 @@
       }
       // From here it is exactly a project picked off the disk.
       close();
+      if (then) return then(r);
       finishProject(r.project, opts, () => openClone(opts, back));
     };
 

@@ -509,10 +509,13 @@ function releaseWorldClaim(key) {
   cloudService().closedWorld(held.id, held.world).catch(() => { });
 }
 
-function startInstance(id, pid) {
+function startInstance(id, pid, extra = null) {
   const now = Date.now();
   const key = `${id}-${pid}`; // unique per process
-  runningInstances.set(key, { id, pid, startTime: now });
+  // `tree`: the pid is a launcher of the game (Gradle) rather than the game,
+  // so stopping it means its whole tree -- written down so that is still
+  // known after the launcher has been closed and opened again.
+  runningInstances.set(key, { id, pid, startTime: now, ...(extra || {}) });
   persistRunningInstances();
   devtoolsLog(`[Tracker] Started instance ${id} (PID ${pid})`);
 }
@@ -877,7 +880,7 @@ function stopByPid(pid) {
         // alone would leave the game running with nothing tracking it, so
         // the run says how it is to be ended and that is used instead.
         const killer = instanceKillers.get(pid);
-        if (killer) killer(); else process.kill(pid);
+        if (killer) killer(); else if (data.tree) killTree(pid); else process.kill(pid);
         runningInstances.delete(key);
         if (data.startTime) addPlaytime(data.id, Date.now() - data.startTime);
         persistRunningInstances();
@@ -2697,9 +2700,13 @@ function forgetInstanceState(id) {
   }
 }
 
-ipcMain.on("delete-profile", async (event, profileId) => {
+ipcMain.on("delete-profile", async (event, arg) => {
   const profiles = await loadProfiles();
-  const id = profileId
+  // A bare id, or { id, remove } for a dev instance: "instance" (the
+  // launcher forgets it), "run" (and its run folder) or "project" (and the
+  // whole project, sources included).
+  const id = arg && typeof arg === "object" ? arg.id : arg;
+  const remove = (arg && typeof arg === "object" && arg.remove) || "instance";
 
   const newProfiles = profiles.filter(p => p.id !== id);
   devtoolsLog(newProfiles)
@@ -2723,6 +2730,27 @@ ipcMain.on("delete-profile", async (event, profileId) => {
     }
   } catch (err) {
     devtoolsLog("Failed to delete profile folder:", err);
+  }
+  // A dev instance's folders are somebody's work, so they go to the Recycle
+  // Bin / Trash rather than being erased, and only what was asked for: the
+  // run folder alone, or the project it is in. Neither is touched unless the
+  // run folder really is inside the project, and the project is not a drive
+  // or the home folder.
+  if (isProject && remove !== "instance") {
+    const root = path.resolve(gone.project.root);
+    const run = path.resolve(gone.project.dir || profilePath);
+    const inside = run !== root && !path.relative(root, run).startsWith("..") && !path.isAbsolute(path.relative(root, run));
+    const tooBroad = root === path.parse(root).root || root === path.resolve(os.homedir());
+    const target = remove === "project" ? root : run;
+    let error = null;
+    if (remove === "run" && !inside && run !== root) error = "the run folder is not inside the project";
+    else if (remove === "run" && run === root) error = "the run folder is the project itself";
+    else if (remove === "project" && tooBroad) error = "that project folder is a whole drive or the home folder";
+    if (!error) {
+      try { await shell.trashItem(target); }
+      catch (e) { error = (e && e.message) || String(e); }
+    }
+    if (error) event.reply("delete-profile-error", `The instance was removed, but ${target} was left where it is: ${error}`);
   }
 
   // Everything else keyed by this id. Instance ids are derived from the
@@ -15905,16 +15933,33 @@ async function launchViaGradle(profileId, cfg, run = null) {
   const runOnce = (useArgs) => new Promise((resolve, reject) => {
     const argv = useArgs ? args : args.filter(a => !a.startsWith("--args="));
     let child, settled = false, said = "";
+    // Gradle's output goes to a file, not to pipes held by the launcher.
+    // With pipes, quitting the launcher closed them under a running game:
+    // Gradle's next line of output failed, Gradle cancelled the build, and
+    // the game -- its child -- went with it. A file outlives the launcher,
+    // and is read from here for the Logs tab while the launcher is up.
+    // Detached everywhere for the same reason: on Windows too, so the game
+    // is not in the launcher's console or process group.
+    const logPath = path.join(dataDir, "logs", `gradle-${String(profileId).replace(/[^\w.-]/g, "_")}.log`);
+    let outFd = null;
     try {
+      fs.mkdirSync(path.dirname(logPath), { recursive: true });
+      outFd = fs.openSync(logPath, "w");
       const run = gradleSpawnArgs(cmd, argv);
       child = spawn(run.file, run.argv, {
         cwd: root,
         env: { ...process.env, JAVA_HOME: home, GRADLE_OPTS: "-Dorg.gradle.daemon=false" },
         windowsHide: true,
         shell: run.shell,
-        detached: !isWin,              // its own process group, so stopping it stops the game
+        detached: true,                // its own process group, so stopping it stops the game
+        stdio: ["ignore", outFd, outFd],
       });
-    } catch (e) { reject(e); return; }
+    } catch (e) {
+      if (outFd !== null) { try { fs.closeSync(outFd); } catch { /* */ } }
+      reject(e); return;
+    }
+    // The child has its own handle on the file now.
+    try { fs.closeSync(outFd); } catch { /* */ }
 
     const pid = child.pid;
     // Past the point of cancelling: Gradle is up and the Stop button takes
@@ -15922,7 +15967,7 @@ async function launchViaGradle(profileId, cfg, run = null) {
     launchWorkers.delete(String(profileId));
     instanceKillers.set(pid, () => killTree(pid));
     instanceMeta.set(profileId, { name, version: cfg.gameVersion || "" });
-    startInstance(profileId, pid);
+    startInstance(profileId, pid, { tree: true, log: logPath });
     runStarted(profileId, run, pid);
     updateGamePresence();
     broadcastProgress(profileId, { done: true, label: "Gradle is running the game" });
@@ -15938,12 +15983,27 @@ async function launchViaGradle(profileId, cfg, run = null) {
       rest = parts.pop();
       for (const line of parts) broadcastLog(profileId, line, run);
     };
-    child.stdout && child.stdout.on("data", feed);
-    child.stderr && child.stderr.on("data", feed);
+    // Read what has been added to the file since last time.
+    let readTo = 0;
+    const pump = () => {
+      try {
+        const size = fs.statSync(logPath).size;
+        if (size <= readTo) return;
+        const fd = fs.openSync(logPath, "r");
+        try {
+          const buf = Buffer.alloc(size - readTo);
+          fs.readSync(fd, buf, 0, buf.length, readTo);
+          readTo = size;
+          feed(buf);
+        } finally { fs.closeSync(fd); }
+      } catch { /* not there yet, or being written */ }
+    };
+    const pumpTimer = setInterval(pump, 250);
 
     const done = (code, { retry = false } = {}) => {
       if (settled) return;
       settled = true;
+      clearInterval(pumpTimer);
       instanceKillers.delete(pid);
       stopInstance(profileId, pid);
       if (rest) { broadcastLog(profileId, rest, run); rest = ""; }
@@ -15971,6 +16031,7 @@ async function launchViaGradle(profileId, cfg, run = null) {
       done(-1);
     });
     child.on("close", (code) => {
+      pump();
       const refusedArgs = useArgs && code !== 0 && /Unknown command-line option '--args'/.test(said);
       if (refusedArgs) {
         broadcastLog(profileId, "[INFO] This project's run task will not take arguments, so it is started again without the account.", run);

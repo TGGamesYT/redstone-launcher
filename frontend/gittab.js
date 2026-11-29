@@ -93,6 +93,9 @@
   async function mount(host, opts) {
     ensureStyle();
     const profileId = opts && opts.profileId;
+    // Or a folder of its own: a dev mod's source, which is not an instance.
+    // Every git call takes the one or the other.
+    const dir = (opts && opts.dir) || undefined;
     const onChanged = (opts && opts.onChanged) || (() => {});
     let busy = false;
 
@@ -106,7 +109,7 @@
 
     async function draw() {
       let r = null;
-      try { r = await ipcRenderer.invoke('git:info', { profileId }); }
+      try { r = await ipcRenderer.invoke('git:info', { profileId, dir }); }
       catch (e) { r = { success: false, error: e.message }; }
       root.innerHTML = '';
 
@@ -223,7 +226,7 @@
         b.textContent = '…';
         b.disabled = true;
         let r = null;
-        try { r = await ipcRenderer.invoke(channel, { profileId, ...args }); }
+        try { r = await ipcRenderer.invoke(channel, { profileId, dir, ...args }); }
         catch (e) { r = { success: false, error: e.message }; }
         busy = false;
         b.textContent = was;
@@ -305,7 +308,7 @@
       if (busy) return;
       busy = true;
       let r = null;
-      try { r = await ipcRenderer.invoke('git:checkout', { profileId, ref, asBranch }); }
+      try { r = await ipcRenderer.invoke('git:checkout', { profileId, dir, ref, asBranch }); }
       catch (e) { r = { success: false, error: e.message }; }
       busy = false;
       await draw();
@@ -361,7 +364,7 @@
           if (!url) return;
           save.disabled = true;
           let out = null;
-          try { out = await ipcRenderer.invoke('git:setRemote', { profileId, name, url }); }
+          try { out = await ipcRenderer.invoke('git:setRemote', { profileId, dir, name, url }); }
           catch (e) { out = { success: false, error: e.message }; }
           save.disabled = false;
           await draw();
@@ -381,7 +384,7 @@
         add.onclick = async () => {
           const url = input.value.trim();
           if (!url) return;
-          const out = await ipcRenderer.invoke('git:setRemote', { profileId, name: 'origin', url });
+          const out = await ipcRenderer.invoke('git:setRemote', { profileId, dir, name: 'origin', url });
           await draw();
           report(out, 'Adding origin');
         };

@@ -1150,6 +1150,7 @@
         <div class="ip-scroll">
         <div class="ip-section-title">Presets</div>
         <div class="ip-grid" id="ipPresets"></div>
+        <div id="ipProjectWrap" style="display:none;"><div class="ip-section-title">This project</div><div class="ip-grid" id="ipProject"></div></div>
         <div id="ipVersionWrap" style="display:none;"><div class="ip-section-title">This version</div><div class="ip-grid" id="ipVersion"></div></div>
         <div class="ip-section-title">Editions</div>
         <div class="ip-grid" id="ipEditions"></div>
@@ -1434,6 +1435,22 @@
               }).catch(() => { });
             }).catch(() => { });
           });
+        }).catch(() => {});
+        // A dev instance wears its project's own icon, which is in the
+        // project's sources rather than in the mods folder -- so the Mods
+        // section below never had it, and once another icon had been picked
+        // there was no way back to it.
+        ipcRenderer.invoke('get-profile-by-id', opts.instanceId).then(async (p) => {
+          if (!p || !p.project || !p.project.root) return;
+          const info = await ipcRenderer.invoke('project:inspect', { folder: p.project.root });
+          const icon = info && info.success !== false && info.icon;
+          if (!icon || !ov.isConnected) return;
+          ov.querySelector('#ipProjectWrap').style.display = '';
+          const cell = document.createElement('div'); cell.className = 'ip-cell';
+          cell.title = info.modId || info.name || 'Project icon';
+          cell.innerHTML = `<img src="${icon}" />`;
+          cell.onclick = () => editThenPick(icon);
+          ov.querySelector('#ipProject').appendChild(cell);
         }).catch(() => {});
         // Anything installed in the instance has an icon of its own — a mod's,
         // a resource pack's — so offer those too, not just worlds and servers.

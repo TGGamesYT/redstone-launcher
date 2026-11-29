@@ -1401,6 +1401,9 @@
             modalCreateBtn._prefillProject = (from && (from.projectId || from.curseId))
               ? { source: from.source || 'modrinth', projectId: from.projectId || null, curseId: from.curseId || null }
               : null;
+            // A dev mod chosen in the Developer creator goes in once the
+            // instance exists, the same moment the mod above would.
+            modalCreateBtn._prefillDevMod = (from && from.devMod) || null;
             ipcRenderer.send('create-profile', profile);
           },
           onImportFile: (onBack) => {
@@ -1825,6 +1828,22 @@
       if (!newProfile || !newProfile.id) return;
       // Started from a mod? Put that mod in, so the instance is actually ready
       // rather than an empty instance named after it.
+      const devFrom = modalCreateBtn._prefillDevMod;
+      modalCreateBtn._prefillDevMod = null;
+      if (devFrom && devFrom.folder) {
+        const r = await ipcRenderer.invoke('devmod:add', {
+          type: 'instance', id: newProfile.id, folder: devFrom.folder, root: devFrom.root, modId: devFrom.modId,
+        }).catch(e => ({ success: false, error: e.message }));
+        if (!r || !r.success) {
+          if (window.notify) window.notify('The instance was made, but the dev mod was not added: ' + ((r && r.error) || 'unknown error'), 'error');
+        } else if (r.swap && r.swap.success === false) {
+          // Nothing built yet: build it now, into the new instance.
+          if (window.notify) window.notify('Dev mod added — building it…', 'info');
+          ipcRenderer.invoke('devmod:build', { type: 'instance', id: newProfile.id, folder: r.folder }).then(b => {
+            if (window.notify) window.notify(b && b.success ? 'Built and swapped in.' : ('The build failed: ' + ((b && b.error) || '')), b && b.success ? 'success' : 'error');
+          }).catch(() => {});
+        } else if (window.notify) window.notify('Dev mod added to the new instance', 'success');
+      }
       const from = modalCreateBtn._prefillProject;
       modalCreateBtn._prefillProject = null;
       if (from) {
@@ -2748,9 +2767,14 @@
               if (window.notify) window.notify("Starting another copy of " + profile.name, "info");
             }
             if (item.dataset.action === "open") ipcRenderer.send("open-folder", { id: profile.id, isClient: true });
-            if (item.dataset.action === "delete" && await uiConfirm(
-              `Delete "${profile.name}"? Its worlds, mods, screenshots and logs are deleted with it. This cannot be undone.`,
-              { title: 'Delete instance', ok: 'Delete', danger: true })) ipcRenderer.send("delete-profile", profile.id);
+            if (item.dataset.action === "delete") {
+              if (profile.project && profile.project.root) {
+                const remove = await chooseProjectDelete(profile);
+                if (remove) ipcRenderer.send("delete-profile", { id: profile.id, remove });
+              } else if (await uiConfirm(
+                `Delete "${profile.name}"? Its worlds, mods, screenshots and logs are deleted with it. This cannot be undone.`,
+                { title: 'Delete instance', ok: 'Delete', danger: true })) ipcRenderer.send("delete-profile", profile.id);
+            }
             if (item.dataset.action === "shortcut") openShortcutModal(profile);
             if (item.dataset.action === "share") openInstanceShareModal({ localPort: 0, relayKey: `instance-${profile.id}`, defaultSub: (profile.name || "instance"), onShared: (address) => { if (window.notify) window.notify("Shared at " + address, "success"); } });
             if (item.dataset.action === "export") openExportModal(profile);
@@ -3455,6 +3479,35 @@
           ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
         }
 
+        // Deleting a dev instance: how much of it. Its folders are the
+        // project's, so the two that touch disk send them to the Recycle Bin.
+        function chooseProjectDelete(profile) {
+          return new Promise(resolve => {
+            const esc = (t) => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+            const root = profile.project.root, run = profile.project.dir || '';
+            const opts = [
+              { v: 'instance', t: 'Just the instance', d: 'The launcher forgets it. The project and its run folder stay exactly as they are.' },
+              { v: 'run', t: 'The instance and its run folder', d: `Worlds, configs and logs in <code>${esc(run)}</code> go to the Recycle Bin. The sources stay.` },
+              { v: 'project', t: 'The whole project', d: `All of <code>${esc(root)}</code>, sources included, goes to the Recycle Bin.` },
+            ];
+            const ov = document.createElement('div'); ov.className = 'modal-overlay active'; ov.style.zIndex = 6000;
+            ov.innerHTML = `<div class="modal-content" style="max-width:520px;">
+              <div class="modal-header"><h2>Delete "${esc(profile.name)}"</h2></div>
+              <div style="opacity:.75;font-size:13px;margin-bottom:10px;">This is a mod project. What should go?</div>
+              ${opts.map((o, i) => `<label class="pd-opt" style="display:flex;gap:10px;align-items:flex-start;padding:10px;border-radius:8px;background:var(--menu-bg);margin:6px 0;cursor:pointer;">
+                <input type="radio" name="pd" value="${o.v}" ${i === 0 ? 'checked' : ''} style="margin-top:3px;" />
+                <span><b>${o.t}</b><br><span style="font-size:12px;opacity:.75;word-break:break-all;">${o.d}</span></span></label>`).join('')}
+              <div class="modal-actions" style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end;">
+                <button type="button" id="pd-cancel">Cancel</button><button type="button" id="pd-ok" style="background:#c0392b;">Delete</button></div></div>`;
+            document.body.appendChild(ov);
+            const done = (v) => { ov.remove(); resolve(v); };
+            ov.querySelector('#pd-cancel').onclick = () => done(null);
+            ov.addEventListener('mousedown', e => { if (e.target === ov) done(null); });
+            ov.querySelector('#pd-ok').onclick = () => done(ov.querySelector('input[name="pd"]:checked').value);
+          });
+        }
+        ipcRenderer.on('delete-profile-error', (_e, msg) => { if (window.notify) window.notify(msg, 'error'); else alert(msg); });
+
         // A tiny promise-based text prompt (no native prompt in Electron).
         function promptText(title, message, def) {
           return new Promise(resolve => {
@@ -3492,7 +3545,18 @@
                 <i class="material-icons">create_new_folder</i>
                 <span>Choose a project folder…</span>
               </button>
-              <div class="dm-pickhint">The project root, its <code>build</code> folder or <code>build/libs</code> — any of them.</div>
+              <button type="button" id="dm-clone" class="dm-pickbtn">
+                <i class="material-icons">cloud_download</i>
+                <span>Clone one from Git…</span>
+              </button>
+              <div class="dm-pickhint">The project root, its <code>build</code> folder or <code>build/libs</code> — any of them. Or clone a repository and build it here.</div>
+            </div>
+            <div id="dm-cloneform" class="dm-picked" style="display:none;">
+              <input id="dm-url" type="text" placeholder="https://github.com/owner/repo" style="width:100%;margin-bottom:6px;" />
+              <input id="dm-branch" type="text" placeholder="branch (optional)" style="width:100%;margin-bottom:6px;" />
+              <div id="dm-cloneinfo" class="dm-sub" style="margin-bottom:6px;"></div>
+              <div class="dm-actions"><button type="button" id="dm-clonego">Clone it</button></div>
+              <pre id="dm-clonelog" class="dm-log" style="display:none;"></pre>
             </div>
             <div id="dm-picked" class="dm-picked" style="display:none;"></div>
             <div id="dm-known-wrap" style="display:none;">
@@ -3527,6 +3591,83 @@
           ov.querySelector('#dm-pick').onclick = async () => {
             const pick = await ipcRenderer.invoke('devmod:pickFolder');
             if (!pick || pick.canceled) return;
+            cloneForm.style.display = 'none';
+            showPicked(pick);
+          };
+
+          // ── cloning one ──
+          // The repository goes where cloned mod projects go, and is then
+          // treated exactly like a picked folder: nothing is built in it yet,
+          // so the mod id comes from its sources and "Build it now" is there.
+          const cloneForm = ov.querySelector('#dm-cloneform');
+          const urlEl = ov.querySelector('#dm-url');
+          const branchEl = ov.querySelector('#dm-branch');
+          const cloneInfo = ov.querySelector('#dm-cloneinfo');
+          const cloneLog = ov.querySelector('#dm-clonelog');
+          const cloneGo = ov.querySelector('#dm-clonego');
+          ov.querySelector('#dm-clone').onclick = async () => {
+            const g = await ipcRenderer.invoke('git:available').catch(() => null);
+            if (g && !g.bin) {
+              if (window.notify) window.notify('There is no Git on this computer — install it from the Git tab of a project, or yourself.', 'error');
+              return;
+            }
+            pickedEl.style.display = 'none';
+            cloneForm.style.display = '';
+            urlEl.focus();
+          };
+          let lookTimer = null;
+          urlEl.addEventListener('input', () => {
+            clearTimeout(lookTimer);
+            lookTimer = setTimeout(async () => {
+              const url = urlEl.value.trim();
+              if (!url) { cloneInfo.textContent = ''; return; }
+              const t = await ipcRenderer.invoke('git:cloneTarget', { url });
+              cloneInfo.innerHTML = !t || !t.success ? ((t && t.error) || '')
+                : t.alreadyCloned ? `Already cloned at <code>${t.dest}</code> — that copy will be used.`
+                : t.taken ? `<code>${t.dest}</code> is taken by something else.`
+                : `Into <code>${t.dest}</code>`;
+            }, 250);
+          });
+          const onProgress = (_e, m) => {
+            if (!m || !m.line) return;
+            cloneLog.style.display = '';
+            cloneLog.textContent += (cloneLog.textContent ? '\n' : '') + m.line;
+            cloneLog.scrollTop = cloneLog.scrollHeight;
+          };
+          const doClone = async () => {
+            const url = urlEl.value.trim();
+            if (!url || cloneGo.disabled) return;
+            const t = await ipcRenderer.invoke('git:cloneTarget', { url });
+            if (!t || !t.success) { cloneInfo.textContent = (t && t.error) || 'That is not a repository address'; return; }
+            let dir = t.alreadyCloned ? t.dest : null;
+            let modId = null;
+            if (!dir) {
+              if (t.taken) { cloneInfo.innerHTML = `<code>${t.dest}</code> is taken by something else.`; return; }
+              cloneGo.disabled = true; cloneGo.textContent = 'Cloning…';
+              cloneLog.textContent = '';
+              ipcRenderer.on('git-progress', onProgress);
+              let r;
+              try { r = await ipcRenderer.invoke('git:clone', { url, branch: branchEl.value.trim() || undefined }); }
+              finally { ipcRenderer.removeListener('git-progress', onProgress); cloneGo.disabled = false; cloneGo.textContent = 'Clone it'; }
+              if (!r || !r.success) {
+                cloneInfo.textContent = (r && r.error) || 'It could not be cloned';
+                if (r && r.needsAuth) cloneInfo.textContent += ' — sign in to Git (Settings → Git) for private repositories.';
+                return;
+              }
+              dir = r.dir;
+              modId = (r.project && r.project.modId) || null;
+            }
+            const pick = await ipcRenderer.invoke('devmod:inspect', { folder: dir });
+            if (!pick) return;
+            if (!pick.modId && modId) pick.modId = modId;
+            cloneForm.style.display = 'none';
+            showPicked(pick);
+          };
+          cloneGo.onclick = doClone;
+          urlEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doClone(); } });
+          branchEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doClone(); } });
+
+          function showPicked(pick) {
             pickedEl.style.display = '';
             const where = pick.root && pick.root !== pick.folder
               ? `<div class="dm-sub">project <code>${pick.root}</code></div>` : '';
@@ -3565,7 +3706,7 @@
               buildBtn.disabled = false; buildBtn.textContent = 'Build it now';
               if (br && br.success) { close(); onChange && onChange(); }
             };
-          };
+          }
 
           // ── the ones already set up ──
           const known = await ipcRenderer.invoke('devmod:known', { type, id });
@@ -3613,6 +3754,34 @@
           } finally {
             ipcRenderer.removeListener('devmod:buildLog', onLine);
           }
+        }
+
+        // The Git manager on a dev mod's own sources. After a checkout or a
+        // pull the jar in the instance is still the old build, so it offers
+        // to build again rather than leaving that to be noticed in game.
+        function openDevModGit(profileId, mod, onChange) {
+          const ov = document.createElement('div'); ov.className = 'modal-overlay active'; ov.style.zIndex = 6000;
+          ov.innerHTML = `<div class="modal-content" style="max-width:760px;width:90vw;">
+            <div class="modal-header"><h2>Git — ${mod.modId}</h2></div>
+            <div id="dmg-host" style="max-height:65vh;overflow:auto;"></div>
+            <div id="dmg-rebuild" class="dm-sub" style="display:none;margin-top:8px;">The sources changed. <button type="button" id="dmg-build">Build and swap in</button></div>
+            <pre id="dmg-log" class="dm-log" style="display:none;"></pre>
+            <div class="modal-actions" style="margin-top:12px;"><button type="button" id="dmg-close">Close</button></div></div>`;
+          document.body.appendChild(ov);
+          const close = () => { ov.remove(); onChange && onChange(); };
+          ov.querySelector('#dmg-close').onclick = close;
+          ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
+          const rb = ov.querySelector('#dmg-rebuild');
+          window.GitTab.mount(ov.querySelector('#dmg-host'), {
+            dir: mod.root || mod.folder,
+            onChanged: () => { rb.style.display = ''; },
+          });
+          ov.querySelector('#dmg-build').onclick = async (e) => {
+            const b = e.currentTarget; b.disabled = true;
+            const log = ov.querySelector('#dmg-log'); log.style.display = ''; log.textContent = '';
+            await runDevBuild('instance', profileId, mod.folder, log);
+            b.disabled = false;
+          };
         }
 
         // Change the build folder for an existing dev mod (keeps the same mod id).
@@ -3880,6 +4049,17 @@
             cv.innerHTML = `<i class="material-icons">swap_horiz</i>`;
             cv.onclick = (e) => { e.stopPropagation(); changeDevModVersion("instance", profile.id, devMod, refresh); };
             actions.appendChild(cv);
+            // Its sources' Git: branches, pull, fetch -- shown only when the
+            // folder really is in a repository.
+            const src = devMod.root || devMod.folder;
+            ipcRenderer.invoke("git:info", { dir: src }).then(g => {
+              if (!g || !g.success || !g.repo) return;
+              const gb = document.createElement("button");
+              gb.className = "card-action-btn"; gb.title = "Git (branches, pull)";
+              gb.innerHTML = `<i class="material-icons">account_tree</i>`;
+              gb.onclick = (e) => { e.stopPropagation(); openDevModGit(profile.id, devMod, refresh); };
+              actions.insertBefore(gb, cv.nextSibling);
+            }).catch(() => {});
           }
 
           // Change-version: open this project's Versions tab, pre-filtered to the
