@@ -254,7 +254,7 @@
           Shared over e4mc under our own name, there are two addresses that
           work: ours, and e4mc's own. A dropdown in place of the address then,
           and Copy copies the one picked.
-       --><select id="relayAddrPick" style="display:none;font-weight:bold;"></select><!--
+       --><button type="button" id="relayAddrSwap" title="Show e4mc's own address" style="display:none;margin-left:6px;padding:2px 6px;vertical-align:middle;"><i class="material-icons" style="font-size:16px;vertical-align:middle;">swap_horiz</i></button><!--
           Why the address is not the one that was asked for. Sharing can
           succeed while the NAME fails -- the relay may not be able to edit
           DNS -- and when that happens the address handed out is the one the
@@ -392,11 +392,11 @@
         <div class="modal-section" id="sharePortSection" style="display:none;"><label>Port</label><input id="sharePort" type="number" min="1" max="65535" placeholder="e.g. 25565" /></div>
         <div class="modal-section"><label>Address</label>
           <div style="display:flex;align-items:center;gap:4px;">
-            <input id="shareSub" style="flex:1;" placeholder="name" />
+            <input id="shareSub" style="flex:1 1 160px;min-width:140px;" placeholder="name" />
             <span id="shareDomainSuffix" style="opacity:0.8;white-space:nowrap;">.redstonemc.net</span>
             <!-- Admins only, and only when the relay manages more than one
                  domain: one entry is no choice, so there is no dropdown. -->
-            <select id="shareDomainPick" style="display:none;"></select>
+            <select id="shareDomainPick" style="display:none;flex:0 0 auto;width:auto;max-width:48%;"></select>
           </div>
           <div style="font-size:12px;opacity:0.7;margin-top:4px;">Friends join at <b><span id="sharePreview"></span></b></div>
         </div>
@@ -783,16 +783,23 @@
     $('dMenuBtn').onclick = (e) => { e.stopPropagation(); $('dMenu').classList.toggle('open'); };
 
     // ---------- Relay sharing (join over the internet, no port-forwarding) ----------
+    let relayShown = 0;
     function showRelayBanner(address, directAddress, note, addresses) {
       $('relayAddr').textContent = address + (directAddress ? `  (or directly: ${directAddress})` : '');
-      const pick = $('relayAddrPick');
+      // Two addresses that work (ours, and e4mc's own): a button switches
+      // which one is shown, and Copy copies the one shown.
+      const swap = $('relayAddrSwap');
       const list = Array.isArray(addresses) ? addresses.filter(Boolean) : [];
+      relayShown = 0;
       if (list.length > 1) {
-        pick.innerHTML = '';
-        list.forEach((a, i) => { const o = document.createElement('option'); o.value = a; o.textContent = i === 0 ? a : `${a}  (e4mc's own)`; pick.appendChild(o); });
-        pick.value = list[0];
-        pick.style.display = ''; $('relayAddr').style.display = 'none';
-      } else { pick.style.display = 'none'; $('relayAddr').style.display = ''; }
+        swap.style.display = '';
+        swap.onclick = () => {
+          relayShown = (relayShown + 1) % list.length;
+          $('relayAddr').textContent = list[relayShown];
+          swap.title = relayShown === 0 ? "Show e4mc's own address" : 'Show our address';
+        };
+        swap.title = "Show e4mc's own address";
+      } else swap.style.display = 'none';
       const noteEl = $('relayNote');
       if (noteEl) { noteEl.textContent = note || ''; noteEl.style.display = note ? 'block' : 'none'; }
       $('relayBanner').style.display = 'flex';
@@ -897,6 +904,11 @@
       if (!shareAccounts.length) { alert('Sharing over the internet needs a premium Minecraft account. Add one in the Login page first.'); return; }
       const sel = $('shareAccount');
       sel.innerHTML = shareAccounts.map(a => `<option value="${a.id}">${a.name}</option>`).join('');
+      // The account you are using, not whichever is first in the list.
+      try {
+        const cur = await ipcRenderer.invoke('get-selected-player');
+        if (cur != null && shareAccounts.some(a => String(a.id) === String(cur))) sel.value = String(cur);
+      } catch { /* the first, then */ }
       $('shareAccountSection').style.display = shareAccounts.length > 1 ? '' : 'none';
       // Port field: shown only when we can't detect the server's configured port.
       let cfgPort = 0;
@@ -925,7 +937,7 @@
     };
     $('dShare').onclick = openShareModal;
     $('relayStop').onclick = async () => { await ipcRenderer.invoke('relay:close', { name: selectedServer.name }); hideRelayBanner(); };
-    $('relayCopy').onclick = () => { try { navigator.clipboard.writeText($('relayAddrPick').style.display !== 'none' ? $('relayAddrPick').value : $('relayAddr').textContent.split('  (')[0]); $('relayCopy').textContent = 'Copied'; setTimeout(() => ($('relayCopy').textContent = 'Copy'), 1200); } catch { /* ignore */ } };
+    $('relayCopy').onclick = () => { try { navigator.clipboard.writeText($('relayAddr').textContent.split('  (')[0]); $('relayCopy').textContent = 'Copied'; setTimeout(() => ($('relayCopy').textContent = 'Copy'), 1200); } catch { /* ignore */ } };
     document.addEventListener('click', () => $('dMenu').classList.remove('open'));
     $('dFolder').onclick = () => { $('dMenu').classList.remove('open'); ipcRenderer.send('open-folder', { id: selectedServer.name, isClient: false }); };
     // ---------- Desktop shortcut ----------
