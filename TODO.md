@@ -9,6 +9,69 @@ started.
 
 ---
 
+## 0. Round 84
+
+- [x] **Instance Servers tab: "cloudOn is not defined".** A stray second copy
+      of the Worlds tab's cloud block had been left inside the Servers tab's
+      renderer, reading variables only the Worlds tab has. Removed.
+- [x] **Sharing dialog.** The domain dropdown took the subdomain box's room:
+      the box now keeps a minimum width and the dropdown sizes to its text.
+      The address list is a switch button beside the address, not a
+      dropdown. The dialog starts on the selected account, not the first.
+- [ ] **Copy uses redstonemc.net even with another domain chosen.** Not
+      reproduced: both copy buttons copy the address the relay answers with,
+      which is built from the chosen domain. Needs: which dialog's copy, and
+      what the banner showed at the time.
+- [x] **e4mc custom names (A/CNAME/SRV, the TXT record).** Read e4mc's
+      server (quiclime): it routes only by its own generated names, and the
+      TXT/"dialtone" records serve its own names only. A CNAME or A record
+      sends the game our name, which e4mc answers "Unknown server"; SRV works
+      only where the client keeps e4mc's name. Default mode is now None; the
+      relay logs what public DNS answers after making a record.
+- [x] **Renamed premium account kept its old name.** The refresh never
+      compared the profile name it got back; it does now and saves the change.
+- [x] **Dev projects.**
+      - Project icon missing from the icon picker: it lives in the project's
+        sources, not the mods folder; the picker has a "This project" section.
+      - Enter in the clone form now clones (repository or branch box).
+      - Dev instances died when the launcher quit: Gradle wrote into pipes
+        the launcher owned, so quitting broke its output and it cancelled the
+        build, game included. It is detached now and writes to a log file the
+        launcher tails.
+      - Deleting a dev instance asks: instance only, also its run folder, or
+        the whole project (both to the Recycle Bin).
+      - One "Dev" creator with Project | Dev mod tabs, each from this computer
+        or cloned from Git. A dev mod made there is an instance on the
+        project's version and loader with the mod added (built if needed).
+      - Dev mods: clone from Git when adding one; a Git button on a dev mod
+        whose sources are a repository (branches, fetch, pull, then rebuild).
+- [x] **Fabric API shown as missing for a Fabric project instance.** The
+      project run already provides it; the dependency popup is told so.
+- [x] **CurseForge into an instance:** no dependency popup and no install
+      from the "install into" page — now installs, with the same popup.
+      CurseForge worlds are browsable and installable into an instance.
+- [x] **Mod browser:** cards stay until the other source has loaded, with the
+      provider icon animating; back returns to the page you were on; page
+      changes animate; a pager at the bottom too; details opened from a
+      creator's page install properly; opened from an instance's Mods tab,
+      what is already installed shows as installed.
+- [x] **New-instance creator reworked:** Preset, Modded, Custom and Dev as
+      cards like the version picker. Presets are
+      `frontend/assets/presets/presets.json` (Modrinth modpack slug or mrpack
+      URL, icon, description, switches matched by file-name prefix, and
+      optionally a switch per mod); switched-off files are left out of the
+      install, and the chosen name and icon are used. Modded is the search
+      with "Import a file" and "From another launcher" beside it.
+      Shipped presets: Performance (Fabulously Optimized), Redstoner
+      (Technically Enhanced), PvP (ukupvp).
+- [ ] **Taskbar icon only updates on quit.** Our choice, not a Windows limit:
+      while running only the desktop shortcut is rewritten, and the Start
+      menu/pinned ones wait for quit, because rewriting the shortcut the
+      running window is matched to is what left the taskbar stuck before.
+      Open: try rewriting them live again if the owner wants it.
+
+---
+
 ## 0. Round 83
 
 - [x] **Java, libraries and Mojang's in-place fixes must update themselves.**

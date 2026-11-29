@@ -84,6 +84,16 @@
         border-radius:var(--border-radius); font-family:var(--text-font);
         color:var(--text-color); background:color-mix(in srgb, var(--text-color) 16%, transparent); }
       .ni-linkish:hover { background:color-mix(in srgb, var(--text-color) 26%, transparent); }
+      .ni-switch { display:flex; align-items:center; gap:10px; padding:8px 10px; margin:4px 0; cursor:pointer;
+        border-radius:var(--border-radius); background:color-mix(in srgb, var(--text-color) 7%, transparent); }
+      .ni-switch img { width:28px; height:28px; object-fit:contain; border-radius:6px; }
+      .ni-switch input { order:3; margin-left:auto; width:18px; height:18px; accent-color:var(--base-color); }
+      .ni-switch .ni-sw-body { display:flex; flex-direction:column; min-width:0; }
+      .ni-switch .t { font-size:13.5px; }
+      .ni-switch .d { font-size:11.5px; opacity:.72; }
+      .ni-label { font-size:12px; opacity:.7; margin:12px 0 4px; text-transform:uppercase; letter-spacing:.04em; }
+      .ni-allmods { margin-top:12px; }
+      .ni-allmods summary { cursor:pointer; font-size:13px; opacity:.85; padding:6px 0; }
       .ni-tabs { display:flex; gap:6px; margin-bottom:12px; padding:4px; border-radius:var(--border-radius);
         background:color-mix(in srgb, var(--text-color) 8%, transparent); }
       .ni-tabs button { flex:1; border:none; padding:8px 10px; cursor:pointer; border-radius:var(--border-radius);
@@ -490,6 +500,23 @@
     input.placeholder = forServer ? 'Search modpacks, plugins and mods…' : 'Search modpacks and mods…';
     card.querySelector('.ni-sub').after(input);
     setTimeout(() => input.focus(), 0);
+    // Other ways in that belong beside the search -- the Modded page puts
+    // importing a file, or an instance from another launcher, here.
+    if (Array.isArray(opts.extraActions) && opts.extraActions.length) {
+      const actions = card.querySelector('.ni-actions');
+      const first = actions.firstChild;
+      for (const a of opts.extraActions) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.innerHTML = `<i class="material-icons" style="font-size:16px;vertical-align:-3px;margin-right:4px;">${a.icon || ''}</i>`;
+        b.appendChild(document.createTextNode(a.label));
+        b.onclick = () => a.onClick(close);
+        actions.insertBefore(b, first);
+      }
+      const spacer = document.createElement('span');
+      spacer.style.flex = '1';
+      actions.insertBefore(spacer, first);
+    }
 
     let seq = 0;
     async function run() {
@@ -615,12 +642,230 @@
     return { ov, close };
   }
 
+  // ── An instance from another launcher ─────────────────────────────────────
+  // One instance, picked by clicking it -- not the bulk importer from
+  // Settings. Shared by the server chooser's row and the Modded page.
+  function fromAnotherLauncher(close, reopen) {
+    if (!window.Onboarding) return;
+    // The darkened, blurred backdrop stays where it is and the import step
+    // goes on top of it; closing this step's own would leave two for the
+    // length of the fade.
+    const ov = openShell;
+    openShell = null;
+    if (ov) { if (window.ModalFX) window.ModalFX.close(ov, () => ov.remove()); else ov.remove(); }
+    window.Onboarding.openImport(() => hideBackdrop(), {
+      single: true,
+      backdrop: false,
+      onBack: reopen,
+      onPick: async (entry) => {
+        hideBackdrop();
+        if (!entry) return;
+        if (!entry.version) {
+          return uiAlert('That instance does not say which Minecraft version it is. Type one in and pick it again.',
+            'Version needed');
+        }
+        const res = await ipcRenderer.invoke('import:instance', { entry });
+        if (!res || !res.success) {
+          return uiAlert('Could not import it: ' + ((res && res.error) || 'unknown error'), 'Import failed');
+        }
+        if (window.notify) window.notify(`Imported ${entry.name}`, 'success');
+        window.location.href = 'instances.html?i=' + encodeURIComponent(res.profileId);
+      },
+    });
+  }
+
+  // ── What kind of instance ─────────────────────────────────────────────────
+  // Cards, the same as the version and loader pages: Preset, Modded, Custom,
+  // and Dev for anybody with developer mode on.
+  function chooseKind(opts) {
+    const reopen = () => window.NewInstance.choose(opts);
+    const { list, close } = shell('New instance', 'What do you want to start from?', { wide: true });
+    list.className = 'ni-cards fill';
+    const kinds = [
+      {
+        name: 'Preset', sub: 'A ready-made setup — performance, redstone, PvP — with what is in it up to you.',
+        icon: 'assets/icons/Beacon_JE6_BE2.png',
+        go: () => { close(); openPresets(opts, reopen); },
+      },
+      {
+        name: 'Modded', sub: 'A modpack or a mod from Modrinth or CurseForge, a pack file, or another launcher.',
+        icon: 'assets/loaders/fabric.png',
+        go: () => {
+          close();
+          openSearch({
+            ...opts, onBack: reopen,
+            extraActions: [
+              { icon: 'folder_zip', label: 'Import a file…', onClick: (c) => { c(); opts.onImportFile && opts.onImportFile(() => openSearch({ ...opts, onBack: reopen })); } },
+              { icon: 'move_to_inbox', label: 'From another launcher…', onClick: (c) => fromAnotherLauncher(c, reopen) },
+            ],
+          });
+        },
+      },
+      {
+        name: 'Custom', sub: 'Pick the version, the loader, the icon and the rest yourself.',
+        icon: 'assets/icons/Java_Edition_icon.png',
+        go: () => { close(); buildFlow(opts, reopen, null); },
+      },
+    ];
+    const draw = () => {
+      list.innerHTML = '';
+      list.style.setProperty('--cols', kinds.length);
+      for (const k of kinds) {
+        const t = makeTile({ name: k.name, sub: k.sub, icon: k.icon });
+        t.onclick = k.go;
+        list.appendChild(t);
+      }
+    };
+    draw();
+    // Developer mode only. Added when the setting comes back rather than
+    // making the page wait on it.
+    ipcRenderer.invoke('get-setting', 'devMode').then((devOn) => {
+      if (!devOn || !list.isConnected) return;
+      kinds.push({
+        name: 'Dev', sub: 'A mod project as an instance, or an instance with your mod in it.',
+        icon: 'assets/icons/Impulse_Command_Block_JE5_BE2.png',
+        go: () => { close(); openDevCreator(opts, reopen); },
+      });
+      draw();
+    }).catch(() => { });
+  }
+
+  // ── Presets ───────────────────────────────────────────────────────────────
+  // presets.json, as cards. Picking one shows its switches (when it has any)
+  // and then the same last page as any modpack.
+  async function openPresets(opts, back) {
+    const { list } = shell('Presets', 'Ready-made setups. You can switch parts of them off before installing.', { onBack: back, wide: true });
+    list.className = 'ni-cards fill';
+    list.innerHTML = '<div class="ni-empty">Loading presets…</div>';
+    const r = await ipcRenderer.invoke('presets:list').catch(() => null);
+    if (!list.isConnected) return;
+    const presets = (r && r.presets) || [];
+    if (!presets.length) {
+      list.className = 'ni-cards';
+      list.innerHTML = '<div class="ni-empty">There are no presets.</div>';
+      return;
+    }
+    list.innerHTML = '';
+    list.style.setProperty('--cols', presets.length);
+    for (const p of presets) {
+      const t = makeTile({ name: p.name, sub: p.description || '', icon: p.icon || '' });
+      t.onclick = () => presetOptions(opts, p, () => openPresets(opts, back));
+      list.appendChild(t);
+    }
+  }
+
+  async function presetOptions(opts, preset, back, kept) {
+    const { card, list, close } = shell(preset.name, preset.description || '', { onBack: back });
+    list.innerHTML = '<div class="ni-empty">Finding its newest version…</div>';
+    const res = await ipcRenderer.invoke('presets:resolve', { id: preset.id }).catch(e => ({ success: false, error: e.message }));
+    if (!list.isConnected) return;
+    if (!res || !res.success) {
+      list.innerHTML = '';
+      const n = document.createElement('div'); n.className = 'ni-note';
+      n.textContent = (res && res.error) || 'That preset could not be found.';
+      list.appendChild(n);
+      return;
+    }
+    list.innerHTML = '';
+    const head = document.createElement('div'); head.className = 'ni-note';
+    head.textContent = `${res.title}${res.packVersion ? ' ' + res.packVersion : ''} · Minecraft ${res.version || '?'} · ${LOADER_NAMES[res.loader] || res.loader || '?'}`;
+    list.appendChild(head);
+
+    // Which of the pack's files each switch covers is read off the pack
+    // itself, by the start of the file name, so a newer pack still matches.
+    const preview = await ipcRenderer.invoke('modpack:preview', { url: res.url }).catch(() => null);
+    if (!list.isConnected) return;
+    const files = (preview && preview.mods) || [];
+    const base = (f) => String(f.path || '').split('/').pop().toLowerCase();
+    const off = new Set(kept || []);
+    const groups = (preset.options || []).map(o => ({
+      ...o,
+      paths: files.filter(f => (o.files || []).some(pre => base(f).startsWith(String(pre).toLowerCase()))).map(f => f.path),
+    })).filter(g => g.paths.length);
+    if (!kept) groups.forEach(g => { if (g.default === false) g.paths.forEach(x => off.add(x)); });
+
+    const sw = (title, desc, isOn, onFlip, icon) => {
+      const row = document.createElement('label');
+      row.className = 'ni-switch';
+      row.innerHTML = `<input type="checkbox"><span class="ni-sw-body"><span class="t"></span><span class="d"></span></span>`;
+      if (icon) { const i = document.createElement('img'); i.src = icon; i.onerror = () => i.remove(); row.prepend(i); }
+      row.querySelector('.t').textContent = title;
+      row.querySelector('.d').textContent = desc || '';
+      const cb = row.querySelector('input');
+      cb.checked = isOn;
+      cb.onchange = () => onFlip(cb.checked);
+      return row;
+    };
+    const groupBox = document.createElement('div');
+    const modBox = document.createElement('div');
+    const drawAll = () => {
+      groupBox.innerHTML = ''; modBox.innerHTML = '';
+      for (const g of groups) {
+        const on = g.paths.some(x => !off.has(x));
+        groupBox.appendChild(sw(g.name, g.description, on, (v) => {
+          g.paths.forEach(x => (v ? off.delete(x) : off.add(x)));
+          drawAll();
+        }));
+      }
+      if (preset.anyMod) {
+        for (const f of files) {
+          modBox.appendChild(sw(f.name || base(f), f.kind || '', !off.has(f.path), (v) => {
+            v ? off.delete(f.path) : off.add(f.path);
+            drawAll();
+          }, f.icon || null));
+        }
+      }
+    };
+    if (groups.length) {
+      const l = document.createElement('div'); l.className = 'ni-label'; l.textContent = 'Options';
+      list.append(l, groupBox);
+    }
+    if (preset.anyMod && files.length) {
+      const det = document.createElement('details'); det.className = 'ni-allmods';
+      const sum = document.createElement('summary'); sum.textContent = `Every mod in it (${files.length})`;
+      det.append(sum, modBox);
+      list.appendChild(det);
+    }
+    if (!groups.length && !(preset.anyMod && files.length)) {
+      const n = document.createElement('div'); n.className = 'ni-note';
+      n.textContent = preview && preview.error ? 'Its contents could not be read, so it is installed as it comes.' : 'Nothing in it to switch off.';
+      list.appendChild(n);
+    }
+    drawAll();
+
+    const actions = card.querySelector('.ni-actions');
+    const go = document.createElement('button');
+    go.textContent = 'Continue';
+    go.style.background = 'var(--base-color)';
+    actions.appendChild(go);
+    go.onclick = () => {
+      const skip = [...off];
+      close();
+      pickFinalize({
+        version: res.version || '',
+        loader: res.loader || 'vanilla',
+        prefill: { name: preset.name, icon: preset.icon || res.icon || null, projectTitle: null },
+        pack: true,
+        packUrl: res.url,
+        onBack: () => presetOptions(opts, preset, back, skip),
+        onCreate: (profile) => {
+          window.NewInstance.closeAll();
+          window.ModpackInstall.start(res.url, profile.name, 'instance', res.icon || null,
+            { skip, rename: profile.name, icon: profile.icon || null });
+        },
+      });
+    };
+  }
+
   // ── The chooser ───────────────────────────────────────────────────────────
   window.NewInstance = {
     search: openSearch,
     choose(opts) {
       opts = opts || {};
       const server = opts.target === 'server';
+      // An instance starts with the four kinds, as cards; a server keeps the
+      // list below, since presets and dev projects are not for servers.
+      if (!server) return chooseKind(opts);
       // Every step below can come back here.
       const reopen = () => window.NewInstance.choose(opts);
       const { list, close } = shell(
@@ -642,45 +887,6 @@
         desc: 'A .mrpack or a CurseForge .zip you already have.',
         onClick: () => { close(); opts.onImportFile && opts.onImportFile(reopen); },
       });
-      if (!server) {
-        row(list, {
-          icon: 'move_to_inbox',
-          title: 'From another launcher',
-          desc: 'Copy an instance out of Prism, MultiMC, CurseForge, the Modrinth App, Lunar Client or the vanilla launcher.',
-          onClick: () => {
-            // One instance, picked by clicking it — not the bulk importer from
-            // Settings. You came here to make ONE instance.
-            if (!window.Onboarding) return;
-            // The darkened, blurred backdrop stays where it is and the import
-            // step goes on top of it. Closing this step took its backdrop
-            // away while the import brought its own, so for the length of the
-            // fade there were two -- twice as dark and twice as blurred --
-            // until the first one finished going.
-            const ov = openShell;
-            openShell = null;
-            if (ov) { if (window.ModalFX) window.ModalFX.close(ov, () => ov.remove()); else ov.remove(); }
-            window.Onboarding.openImport(() => hideBackdrop(), {
-              single: true,
-              backdrop: false,
-              onBack: reopen,
-              onPick: async (entry) => {
-                hideBackdrop();
-                if (!entry) return;
-                if (!entry.version) {
-                  return uiAlert('That instance does not say which Minecraft version it is. Type one in and pick it again.',
-                    'Version needed');
-                }
-                const res = await ipcRenderer.invoke('import:instance', { entry });
-                if (!res || !res.success) {
-                  return uiAlert('Could not import it: ' + ((res && res.error) || 'unknown error'), 'Import failed');
-                }
-                if (window.notify) window.notify(`Imported ${entry.name}`, 'success');
-                window.location.href = 'instances.html?i=' + encodeURIComponent(res.profileId);
-              },
-            });
-          },
-        });
-      }
       row(list, {
         icon: 'tune',
         title: 'Set it up myself',
@@ -695,27 +901,6 @@
           buildFlow(opts, reopen, null);
         },
       });
-      // ── A mod project ──
-      //
-      // Developer mode only, and last, because it is for one person in a
-      // hundred: an instance that IS a Gradle mod project. Added when the
-      // setting comes back rather than before -- the list is already on
-      // screen by then, and a row appearing at the bottom of it is better
-      // than the whole chooser waiting on a disk read.
-      if (!server) {
-        ipcRenderer.invoke('get-setting', 'devMode').then((devOn) => {
-          if (!devOn || !list.isConnected) return;
-          // One way in for everything a developer makes, rather than a row
-          // per kind: see openDevCreator.
-          row(list, {
-            icon: 'code',
-            title: 'Developer',
-            desc: 'A mod project as an instance, or an instance with a mod you are working on in it — from this computer or cloned from Git.',
-            tag: 'Developer',
-            onClick: () => { close(); openDevCreator(opts, reopen); },
-          });
-        }).catch(() => { });
-      }
     },
     pickVersion,
     pickLoader,

@@ -34,12 +34,28 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
       if (ch === "git:available") return { success: true, bin: "git", how: "system" };
       if (ch === "git:cloneTarget") return { success: true, url: a.url, name: "mymod", parent: "/p", dest: "/p/mymod", taken: false };
       if (ch === "git:clone") return { success: true, dir: "/p/mymod", project: { success: true, root: "/p/mymod", modId: "mymod", version: "1.21.4", loader: "fabric", name: "My Mod" } };
+      if (ch === "presets:list") return { success: true, presets: [
+        { id: "redstoner", name: "Redstoner", description: "Technical", icon: "", modrinth: "technically-enhanced", anyMod: true,
+          options: [
+            { id: "carpet", name: "Carpet", default: true, files: ["fabric-carpet-", "carpet-tis-addition-"] },
+            { id: "shaders", name: "Shaders", default: false, files: ["iris-"] },
+            { id: "nothere", name: "Not in this pack", default: true, files: ["nope-"] },
+          ] },
+      ] };
+      if (ch === "presets:resolve") return { success: true, url: "https://cdn/te.mrpack", version: "26.3", loader: "fabric", title: "Technically Enhanced", packVersion: "3.5", icon: null };
+      if (ch === "modpack:preview") return { mods: [
+        { path: "mods/fabric-carpet-26.3+v1.jar", name: "Carpet", kind: "mod" },
+        { path: "mods/carpet-tis-addition-v1.82.jar", name: "Carpet TIS", kind: "mod" },
+        { path: "mods/iris-fabric-1.11.jar", name: "Iris", kind: "mod" },
+        { path: "mods/sodium-fabric-0.9.jar", name: "Sodium", kind: "mod" },
+      ] };
       if (ch === "devmod:inspect") return { picked: a.folder, folder: a.folder + "/build/libs", root: a.folder, modId: null };
       return null;
     },
   } });
   window.fetch = async () => ({ ok: false, status: 503, json: async () => ({}) });
   window.uiAlert = async () => {};
+  window.ModpackInstall = { start: (...a) => { window.__mp = a; } };
 <\/script>
 <script src="${path.join(FE, "modalfx.js")}"><\/script>
 <script src="${path.join(FE, "newinstance.js")}"><\/script>
@@ -61,18 +77,55 @@ await p.evaluate(() => {
   window.NewInstance.choose({ target: "instance", onCreate: (profile, from) => { window.__created = { profile, from }; }, onCustom() {} });
 });
 await p.waitForTimeout(400);
-const titles = await rows();
-check("the chooser has one Developer row, not two",
-  [titles.includes("Developer"), titles.some(t => /^A mod project/.test(t))], [true, false]);
+const kinds = await p.$$eval(".ni-overlay:not([data-rlm-closing]) .ni-tile .n", els => els.map(e => e.textContent));
+check("a new instance starts with the four kinds, as cards", kinds, ["Preset", "Modded", "Custom", "Dev"]);
+await p.screenshot({ path: path.join(OUT, "kinds.png") });
 
+const clickTile = (name) => p.evaluate((n) => {
+  [...document.querySelectorAll(".ni-overlay:not([data-rlm-closing]) .ni-tile")].find(t => t.querySelector(".n").textContent === n).click();
+}, name);
+
+// ── Modded: the search, with the file import and other launchers beside it ──
+await clickTile("Modded");
+await p.waitForTimeout(500);
+const moddedButtons = await p.$$eval(".ni-overlay:not([data-rlm-closing]) .ni-actions button", bs => bs.map(b => b.textContent.trim()));
+check("Modded is the search, with Import a file and another launcher beside it",
+  [moddedButtons.some(t => /Import a file/.test(t)), moddedButtons.some(t => /another launcher/.test(t))], [true, true]);
+
+// ── Preset ──
 await p.evaluate(() => window.NewInstance.closeAll());
-// Straight into the creator through the chooser's row.
+await p.evaluate(() => window.NewInstance.choose({ target: "instance", onCreate() {}, onCustom() {} }));
+await p.waitForTimeout(400);
+await clickTile("Preset");
+await p.waitForTimeout(500);
+check("Preset lists the presets as cards", await p.$$eval(".ni-overlay:not([data-rlm-closing]) .ni-tile .n", els => els.map(e => e.textContent)), ["Redstoner"]);
+await clickTile("Redstoner");
+await p.waitForTimeout(600);
+const sws = () => p.$$eval(".ni-overlay:not([data-rlm-closing]) .ni-switch", rs => rs.map(r => [r.querySelector(".t").textContent, r.querySelector("input").checked]));
+const got = await sws();
+check("its options are switches, a default-off one off, one matching nothing left out",
+  got.slice(0, 2), [["Carpet", true], ["Shaders", false]]);
+check("and every mod in it has a switch of its own", got.slice(2), [["Carpet", true], ["Carpet TIS", true], ["Iris", false], ["Sodium", true]]);
+await p.screenshot({ path: path.join(OUT, "preset.png") });
+// Switch Carpet off: both of its files go.
+await p.evaluate(() => [...document.querySelectorAll(".ni-overlay:not([data-rlm-closing]) .ni-switch")][0].querySelector("input").click());
+await p.waitForTimeout(100);
+await p.evaluate(() => [...document.querySelectorAll(".ni-overlay:not([data-rlm-closing]) .ni-actions button")].find(b => b.textContent === "Continue").click());
+await p.waitForTimeout(600);
+await p.evaluate(() => {
+  const card = [...document.querySelectorAll(".ni-overlay:not([data-rlm-closing]) .ni-card")].pop();
+  [...card.querySelectorAll("button")].find(b => /^Install/i.test(b.textContent.trim())).click();
+});
+await p.waitForTimeout(400);
+const mp = await p.evaluate(() => window.__mp && { url: window.__mp[0], skip: [...window.__mp[4].skip].sort(), rename: window.__mp[4].rename });
+check("installing leaves out what was switched off, under the chosen name", mp,
+  { url: "https://cdn/te.mrpack", skip: ["mods/carpet-tis-addition-v1.82.jar", "mods/fabric-carpet-26.3+v1.jar", "mods/iris-fabric-1.11.jar"], rename: "Redstoner" });
+
+// ── Dev ──
+await p.evaluate(() => window.NewInstance.closeAll());
 await p.evaluate(() => window.NewInstance.choose({ target: "instance", onCreate: (profile, from) => { window.__created = { profile, from }; }, onCustom() {} }));
 await p.waitForTimeout(400);
-await p.evaluate(() => {
-  const all = [...document.querySelectorAll(".ni-overlay:not([data-rlm-closing]) *")].filter(e => e.children.length === 0 && /^Developer$/.test(e.textContent.trim()));
-  all[0].closest(".ni-row, [class*=row]").click();
-});
+await clickTile("Dev");
 await p.waitForTimeout(500);
 check("it opens the Developer creator", await title(), "Developer");
 const tabs = await p.$$eval(".ni-overlay:not([data-rlm-closing]) .ni-tabs button", bs => bs.map(b => [b.textContent, b.classList.contains("active")]));
@@ -120,10 +173,7 @@ check("the dev mod comes with the new instance to the page", created, { folder: 
 await p.evaluate(() => { window.__calls = []; window.NewInstance.closeAll(); });
 await p.evaluate(() => window.NewInstance.choose({ target: "instance", onCreate() {}, onCustom() {} }));
 await p.waitForTimeout(400);
-await p.evaluate(() => {
-  const leaf = [...document.querySelectorAll(".ni-overlay:not([data-rlm-closing]) *")].find(e => e.children.length === 0 && /^Developer$/.test(e.textContent.trim()));
-  leaf.closest(".ni-row, [class*=row]").click();
-});
+await clickTile("Dev");
 await p.waitForTimeout(400);
 await p.evaluate(() => {
   const leaf = [...document.querySelectorAll(".ni-overlay:not([data-rlm-closing]) .ni-list *")].find(e => e.children.length === 0 && /Clone one from Git/.test(e.textContent));

@@ -1,0 +1,53 @@
+{
+  "_about": [
+    "The presets offered first when making a new instance.",
+    "Each one is a modpack: either \"modrinth\" (a Modrinth modpack's slug or id; its newest version is used, or the newest for \"gameVersion\" when that is given) or \"mrpack\" (a direct .mrpack URL, with \"version\" and \"loader\" for the cards).",
+    "\"icon\" is a path under frontend/ or a URL; without one the Modrinth project's own icon is used.",
+    "\"options\" are switches shown before installing. Each names the files it covers by the start of their file name (\"files\": [\"litematica-\"]), so they keep working when the pack updates. Switched off, those files are left out.",
+    "\"anyMod\": true also lists every file in the pack with a switch of its own."
+  ],
+  "presets": [
+    {
+      "id": "performance",
+      "name": "Performance",
+      "description": "Vanilla, but faster and better looking: Sodium, shaders, connected textures and the like.",
+      "icon": "assets/icons/Beacon_JE6_BE2.png",
+      "modrinth": "fabulously-optimized",
+      "options": [
+        { "id": "shaders", "name": "Shaders", "description": "Iris, so shader packs can be used.", "default": true, "files": ["iris-"] },
+        { "id": "lights", "name": "Dynamic lights", "description": "A torch in your hand lights up around you.", "default": true, "files": ["lambdynamiclights-"] },
+        { "id": "controller", "name": "Controller support", "description": "Controlify.", "default": true, "files": ["controlify-"] },
+        { "id": "e4mc", "name": "Open to the internet", "description": "e4mc: share a singleplayer world with anybody.", "default": true, "files": ["e4mc-"] }
+      ],
+      "anyMod": true
+    },
+    {
+      "id": "redstoner",
+      "name": "Redstoner",
+      "description": "Technical Minecraft: Carpet, Litematica, MiniHUD, Tweakeroo and the rest of the usual kit.",
+      "icon": "assets/icons/Piston_(U)_JE3.png",
+      "modrinth": "technically-enhanced",
+      "options": [
+        { "id": "carpet", "name": "Carpet", "description": "Carpet and the TIS additions, for /tick, /spawn tracking and the rest.", "default": true, "files": ["fabric-carpet-", "carpet-tis-addition-"] },
+        { "id": "litematica", "name": "Litematica", "description": "Schematics, and Syncmatica to share them on a server.", "default": true, "files": ["litematica-", "syncmatica-"] },
+        { "id": "minihud", "name": "MiniHUD", "description": "Coordinates, light levels, chunk borders and slime chunks on screen.", "default": true, "files": ["minihud-"] },
+        { "id": "tweakeroo", "name": "Tweakeroo and Item Scroller", "description": "Placement and inventory tweaks.", "default": true, "files": ["tweakeroo-", "itemscroller-"] },
+        { "id": "shaders", "name": "Shaders", "description": "Iris.", "default": false, "files": ["iris-"] }
+      ],
+      "anyMod": true
+    },
+    {
+      "id": "pvp",
+      "name": "PvP",
+      "description": "Light and quick, with the HUDs PvP players use: armour, totems, potions.",
+      "icon": "assets/icons/Block_of_Diamond_JE5_BE3.png",
+      "modrinth": "ukupvp",
+      "options": [
+        { "id": "minimap", "name": "Minimap", "description": "Xaero's Minimap. Some servers do not allow it.", "default": false, "files": ["xaerominimap-"] },
+        { "id": "discord", "name": "Discord status", "description": "CraftPresence.", "default": true, "files": ["CraftPresence-"] },
+        { "id": "menu", "name": "Custom title screen", "description": "FancyMenu, with what it needs.", "default": true, "files": ["fancymenu_", "konkrete_", "melody_"] }
+      ],
+      "anyMod": true
+    }
+  ]
+}

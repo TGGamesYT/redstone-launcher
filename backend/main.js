@@ -3079,7 +3079,10 @@ async function mrpack(mrpackPath, onProgress, hooks) {
   const mcVersion = deps["minecraft"] || "1.20.1";
 
   // Unique instance id/folder derived from the pack name.
-  const profileId = getUniqueFolderName(indexJson.name || "Imported Profile");
+  // A name chosen before installing (a preset's last page) wins over the
+  // pack's own.
+  const chosenName = hooks.name && String(hooks.name).trim() ? String(hooks.name).trim() : null;
+  const profileId = getUniqueFolderName(chosenName || indexJson.name || "Imported Profile");
 
   // Create instance folder
   const profilesDir = path.join(dataDir, "client");
@@ -3094,6 +3097,8 @@ async function mrpack(mrpackPath, onProgress, hooks) {
   // icon. Try the places packs do put one, then fall back to the project icon
   // the caller was already showing in the browser.
   let icon = await packIcon(zip, hooks.iconUrl, indexJson.name);
+  const packOwnIcon = icon;
+  if (hooks.icon) icon = hooks.icon;
 
   // Which project this pack is, when the caller knows -- the mod browser and
   // the home page both do, because they came from its page.
@@ -3101,7 +3106,7 @@ async function mrpack(mrpackPath, onProgress, hooks) {
 
   const newProfile = {
     id: profileId,
-    name: indexJson.name || "Imported Profile",
+    name: chosenName || indexJson.name || "Imported Profile",
     version: mcVersion,
     loader,
     loaderVersion,
@@ -3110,7 +3115,7 @@ async function mrpack(mrpackPath, onProgress, hooks) {
     // somebody has changed the instance's. The icon picker offers it under
     // "This version", the same as a mod's or a resource pack's -- an instance
     // made from a pack had no way back to the pack's own picture.
-    modpackIcon: icon || null,
+    modpackIcon: packOwnIcon || icon || null,
     modpackName: indexJson.name || null,
     // Which project it came from, so the launcher can later tell that an
     // instance for this pack already exists rather than offering to make a
@@ -3165,8 +3170,10 @@ async function mrpack(mrpackPath, onProgress, hooks) {
       if (typeof hooks.onExtract === "function") hooks.onExtract(exDone, entries.length);
     });
 
-    // Download files listed in indexJson.files
-    const dlList = indexJson.files || [];
+    // Download files listed in indexJson.files -- less any switched off
+    // before installing (a preset's options), by their path in the pack.
+    const skip = new Set((hooks.skip || []).map(x => String(x).replace(/\\/g, "/")));
+    const dlList = (indexJson.files || []).filter(f => !skip.has(String(f.path).replace(/\\/g, "/")));
     let dlDone = 0;
     if (typeof onProgress === "function") onProgress(0, dlList.length, "");
     for (const fileObj of dlList) {
@@ -8883,7 +8890,7 @@ function packImporter(zipPath) {
   return mrpack;
 }
 
-async function runModpackInstall({ ticket, url, name, iconUrl }) {
+async function runModpackInstall({ ticket, url, name, iconUrl, skip, rename, icon }) {
   const st = {
     ticket, name: name || "Modpack", phase: "download",
     done: 0, total: 0, detail: "", profileId: null, error: null, finished: false,
@@ -8918,6 +8925,9 @@ async function runModpackInstall({ ticket, url, name, iconUrl }) {
       (done, total, rel) => emit({ phase: "mods", done, total, detail: rel }),
       {
         iconUrl: iconUrl || null,
+        skip: Array.isArray(skip) ? skip : [],
+        name: rename || null,
+        icon: typeof icon === "string" && icon.length < 8 * 1024 * 1024 && !/^\s*javascript:/i.test(icon) ? icon : null,
         onCreated: (profile) => { emit({ profileId: profile.id, name: profile.name }); broadcastProfilesNow(); },
         onExtract: (done, total) => emit({ phase: "extract", done, total }),
       }
@@ -9132,15 +9142,69 @@ ipcMain.handle("modpack:preview", async (event, { url }) => {
   return answer;
 });
 
-ipcMain.handle("modpack:install", (event, { url, ticket, name, as, iconUrl }) => {
+ipcMain.handle("modpack:install", (event, { url, ticket, name, as, iconUrl, skip, rename, icon }) => {
   if (!url || !ticket) return { success: false, error: "missing url or ticket" };
   if (modpackInstalls.has(ticket)) return { success: true, already: true };
   if (as === "server") runModpackServerInstall({ ticket, url, name, iconUrl });
-  else runModpackInstall({ ticket, url, name, iconUrl });
+  else runModpackInstall({ ticket, url, name, iconUrl, skip, rename, icon });
   return { success: true, as: as === "server" ? "server" : "instance" };
 });
 // For a page that loads after some progress has already gone by.
 ipcMain.handle("modpack:installState", (event, { ticket }) => modpackInstalls.get(ticket) || null);
+
+// ── Presets ──────────────────────────────────────────────────────────────────
+//
+// The packs offered first when making an instance: frontend/assets/presets/
+// presets.json, which says what each is and which of its mods can be switched
+// off. A preset names a Modrinth modpack rather than a fixed file, so it is
+// the pack's newest version that is installed and the list does not go stale.
+const PRESETS_FILE = () => path.join(app.getAppPath(), "frontend", "assets", "presets", "presets.json");
+ipcMain.handle("presets:list", () => {
+  try {
+    const j = JSON.parse(fs.readFileSync(PRESETS_FILE(), "utf8"));
+    return { success: true, presets: Array.isArray(j.presets) ? j.presets : [] };
+  } catch (e) { return { success: false, error: String(e && e.message || e), presets: [] }; }
+});
+const _presetResolved = new Map();
+ipcMain.handle("presets:resolve", async (event, { id } = {}) => {
+  let preset = null;
+  try { preset = (JSON.parse(fs.readFileSync(PRESETS_FILE(), "utf8")).presets || []).find(p => p.id === id); }
+  catch { /* below */ }
+  if (!preset) return { success: false, error: "No such preset" };
+  if (preset.mrpack) {
+    return { success: true, url: preset.mrpack, version: preset.version || null, loader: preset.loader || null, icon: null, title: preset.name };
+  }
+  if (!preset.modrinth) return { success: false, error: "That preset names no pack" };
+  const key = preset.modrinth + "|" + (preset.gameVersion || "");
+  const was = _presetResolved.get(key);
+  if (was && Date.now() - was.at < 30 * 60 * 1000) return was.answer;
+  try {
+    const slug = encodeURIComponent(preset.modrinth);
+    const head = { headers: { "User-Agent": "RedstoneLauncher" } };
+    const [proj, versions] = await Promise.all([
+      fetch(`https://api.modrinth.com/v2/project/${slug}`, head).then(r => r.ok ? r.json() : null),
+      fetch(`https://api.modrinth.com/v2/project/${slug}/version`, head).then(r => r.ok ? r.json() : []),
+    ]);
+    const fits = (versions || []).filter(v => !preset.gameVersion || (v.game_versions || []).includes(preset.gameVersion));
+    // Releases first; a pack whose newest is a beta still has something.
+    const pick = fits.find(v => v.version_type === "release") || fits[0];
+    const file = pick && ((pick.files || []).find(f => f.primary && /\.mrpack$/i.test(f.filename))
+      || (pick.files || []).find(f => /\.mrpack$/i.test(f.filename)));
+    if (!file) return { success: false, error: "That pack has no version to install" };
+    const gv = pick.game_versions || [];
+    const answer = {
+      success: true, url: file.url,
+      version: preset.gameVersion || gv[gv.length - 1] || null,
+      loader: (pick.loaders || [])[0] || null,
+      packVersion: pick.version_number || null,
+      icon: (proj && proj.icon_url) || null,
+      title: (proj && proj.title) || preset.name,
+      projectId: (proj && proj.id) || null,
+    };
+    _presetResolved.set(key, { at: Date.now(), answer });
+    return answer;
+  } catch (e) { return { success: false, error: "Modrinth could not be reached: " + (e && e.message || e) }; }
+});
 
 // ---------------- install-mrpack-url ----------------
 ipcMain.handle("install-mrpack-url", async (event, url) => {
