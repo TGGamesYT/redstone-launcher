@@ -925,7 +925,10 @@ const DEFAULT_SETTINGS = {
   verifyGameFiles: true,
   // How a name of ours is pointed at an e4mc share: "srv", "cname", "a", or
   // "none" for e4mc's own address. DNS only, never through our relay.
-  e4mcDnsMode: "srv",
+  // "none" by default: e4mc routes only its own names, by the exact name in
+  // the handshake, so none of the records reliably gets a player in (see
+  // relay-server/relay.js). The others stay for testing.
+  e4mcDnsMode: "none",
   discordPresence: true,
   autoThird: true,
   gridView: false,
@@ -8447,7 +8450,7 @@ ipcMain.handle("relay:e4mcDnsMode", (event, { mode } = {}) => {
     if (!["none", "srv", "cname", "a"].includes(m)) return { success: false, error: "Unknown mode" };
     settings.set("e4mcDnsMode", m);
   }
-  return { success: true, mode: settings.get("e4mcDnsMode", "srv") };
+  return { success: true, mode: settings.get("e4mcDnsMode", "none") };
 });
 ipcMain.handle("relay:backend", () => ({
   setting: String(settings.get("relayBackend", "auto") || "auto"),
@@ -8508,7 +8511,7 @@ async function openViaE4mc({ k, name, localPort, accountId, subdomain, domain })
   // e4mc routes by the name in the player's handshake, so whether players
   // get in depends on what the client puts there for each -- which is the
   // thing being tested. e4mc's own address is offered beside ours either way.
-  const mode = String(settings.get("e4mcDnsMode", "srv") || "srv").toLowerCase();
+  const mode = String(settings.get("e4mcDnsMode", "none") || "none").toLowerCase();
   let ours = null, aliasNote = null, sub = null;
   const account = (mode !== "none") ? await accountCredsByIdFresh(accountId) : null;
   if (mode !== "none") {

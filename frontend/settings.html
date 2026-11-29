@@ -1159,10 +1159,11 @@
              never carries e4mc's traffic. One of four, to try each. -->
         <h4 style="margin-top:16px;">e4mc and our names</h4>
         <p class="relay-backend-about">
-          Shared over e4mc, the world can still be given one of our names, by a DNS
-          record pointing at e4mc's. Players connect to e4mc directly either way.
-          Whether they get in depends on the name their game sends, which differs by
-          kind of record -- e4mc's own address is always shown beside ours.
+          For testing. e4mc only lets a player in when their game asks for e4mc's own
+          name, exactly: a CNAME or an A record makes the game ask for ours, and e4mc
+          answers "Unknown server". An SRV record works only if the game drops the
+          trailing dot from e4mc's name. None gives out e4mc's address, which always
+          works; the relay logs what public DNS returns for each record it makes.
         </p>
         <div class="relay-backend-row" id="e4mc-dns-row">
           <label class="setting-toggle" data-tip="_minecraft._tcp.<our name> points at e4mc's name and port."><input type="checkbox" name="e4mc-dns" value="srv"> SRV record</label>
@@ -2247,8 +2248,8 @@
         };
         // How our names reach an e4mc share: one of four, like the above.
         const dnsChoices = [...wrap.querySelectorAll('input[name="e4mc-dns"]')];
-        let dnsNow = 'srv';
-        try { dnsNow = (await ipcRenderer.invoke('relay:e4mcDnsMode', {})).mode || 'srv'; } catch { /* default */ }
+        let dnsNow = 'none';
+        try { dnsNow = (await ipcRenderer.invoke('relay:e4mcDnsMode', {})).mode || 'none'; } catch { /* default */ }
         for (const el of dnsChoices) {
           el.checked = el.value === dnsNow;
           el.addEventListener('change', async () => {

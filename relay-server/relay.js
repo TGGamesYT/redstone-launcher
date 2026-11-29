@@ -277,7 +277,28 @@ async function handleAlias(req, who, isAdmin) {
   }
   if (!r || !r.ok) return refuse((r && r.error) || "The DNS record could not be made.");
   log(`alias: ${who && who.name} points ${fullHost} at ${name}${port !== 25565 ? ":" + port : ""} by ${mode.toUpperCase()} record`);
+  // What the world sees for it a few seconds later, asked of public DNS, so
+  // "it still goes to our server" can be told apart: the record not there
+  // yet, a resolver still holding the old answer, or the record working and
+  // e4mc refusing the name the game sends (e4mc routes only its own names,
+  // exactly as they appear in the handshake).
+  setTimeout(() => { publicDnsReport(fullHost).catch(() => { /* only a report */ }); }, 8000);
   return { ok: true, host: fullHost, target: name, mode };
+}
+
+// How Cloudflare's public resolver answers for a name: A, CNAME and the
+// Minecraft SRV record. Logged, nothing else.
+async function publicDnsReport(fullHost) {
+  const ask = async (name, type) => {
+    try {
+      const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=${type}`,
+        { headers: { accept: "application/dns-json" }, signal: AbortSignal.timeout(8000) });
+      const j = await r.json();
+      return (j.Answer || []).filter(a => a.type === ({ A: 1, CNAME: 5, SRV: 33 })[type]).map(a => a.data).join(", ") || "none";
+    } catch (e) { return `could not ask (${e && e.message || e})`; }
+  };
+  const [a, cname, srv] = await Promise.all([ask(fullHost, "A"), ask(fullHost, "CNAME"), ask(`_minecraft._tcp.${fullHost}`, "SRV")]);
+  log(`alias: public DNS for ${fullHost} now -- A: ${a}; CNAME: ${cname}; SRV: ${srv}`);
 }
 
 
