@@ -206,7 +206,11 @@
           // Handed over exactly the way the search results hand a project
           // over, so the project page needs to know nothing about this one.
           localStorage.setItem('selectedModrinthProject', JSON.stringify({
+            // Its type too: the project page offers installing only for a
+            // type it knows, so without it a project opened from here had
+            // nowhere to install to.
             project_id: p.id, slug: p.slug, title: p.title, description: p.description,
+            project_type: p.project_type,
             icon_url: p.icon_url, author: (who && (who.username || who.name)) || null,
             downloads: p.downloads, follows: p.followers,
           }));

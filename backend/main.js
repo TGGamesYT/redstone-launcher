@@ -13258,6 +13258,21 @@ ipcMain.handle("join:addMods", async (event, { name, profileId, filenames } = {}
   }
 });
 
+// Mods an instance has without them being files in its mods folder, so a
+// dependency on one is not offered as missing. A Fabric dev project's own
+// build puts Fabric API on the game's classpath, so a mod that needs it is
+// already satisfied there.
+const FABRIC_API = { modrinth: "P7dR8mSH", curseforge: 306612 };
+ipcMain.handle("instance:providedMods", async (event, { profileId } = {}) => {
+  try {
+    const profile = (await loadProfiles()).find(p => String(p.id) === String(profileId));
+    if (profile && profile.project && String(profile.loader || "").toLowerCase() === "fabric") {
+      return { modrinth: [FABRIC_API.modrinth], curseforge: [FABRIC_API.curseforge] };
+    }
+  } catch { /* nothing known, then */ }
+  return { modrinth: [], curseforge: [] };
+});
+
 ipcMain.handle("get-instance-mods", async (event, { profileId, tab }) => {
   const basePath = path.join(instanceRoot(profileId), tab);
   if (!fs.existsSync(basePath)) return [];

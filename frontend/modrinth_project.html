@@ -509,8 +509,10 @@ if (downloadBtn.textContent == "Back") {
   const installArea = document.getElementById("installArea");
 
 
-  const projType = mod.project_type?.toLowerCase();
   const selectedType = localStorage.getItem("selectedProjectType") || "mod";
+  // Whoever opened the page may not have said (a creator's page, an older
+  // link): the type the browser recorded stands in for it.
+  const projType = (mod.project_type || selectedType || "").toLowerCase();
 
   // --- Handle modpacks ---
   // One picker for both routes: the same modal the search results open, so

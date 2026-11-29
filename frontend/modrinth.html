@@ -248,6 +248,20 @@
       name: mrParams.get('name') || ''
     } : null;
 
+    // What the instance already has, by provider and project, so a card for
+    // something installed says so instead of offering it again. Loaded once;
+    // an install from this page adds to it.
+    const INSTALL_TAB = { mod: 'mods', resourcepack: 'resourcepacks', shader: 'shaderpacks' };
+    const installedHere = new Set();
+    const installedKey = (source, id) => `${source}:${String(id)}`;
+    const installedReady = (async () => {
+      if (!installMode || !installInstance || installInstance.isServer || !INSTALL_TAB[installType]) return;
+      try {
+        const list = await ipcRenderer.invoke('get-instance-mods', { profileId: installInstance.id, tab: INSTALL_TAB[installType] });
+        for (const m of (list || [])) if (m && m.source && m.projectId) installedHere.add(installedKey(m.source, m.projectId));
+      } catch { /* nothing marked, then */ }
+    })();
+
     // Content that is not version-locked the way a mod is. A resource pack
     // is textures and a sound file: one built for an older version loads on a
     // newer one and almost always works, with at worst a few textures falling
@@ -312,7 +326,12 @@
     // marking any that are ALREADY installed in the target instance so the modal
     // can show them as satisfied instead of re-offering them.
     async function resolveDependencies(version) {
-      const deps = (version.dependencies || []).filter(d => d.project_id && (d.dependency_type === 'required' || d.dependency_type === 'optional'));
+      // Not what the instance already has without a file for it (Fabric API
+      // on a Fabric dev project).
+      let have = new Set();
+      try { have = new Set(((await window.DepPrompt.provided(installInstance)).modrinth || []).map(String)); } catch { }
+      const deps = (version.dependencies || []).filter(d => d.project_id && (d.dependency_type === 'required' || d.dependency_type === 'optional'))
+        .filter(d => !have.has(String(d.project_id)));
       const out = [];
       for (const d of deps) {
         try {
@@ -372,8 +391,58 @@
           } catch { /* continue */ }
         }
 
+        if (!(result && result.success === false)) installedHere.add(installedKey('modrinth', projectId));
         btn.textContent = result && result.success === false ? "Failed" : (deps.length ? `Installed +${deps.length}` : "Installed");
         if (result && result.success === false) btn.disabled = false;
+      } catch (e) {
+        console.error("Install failed:", e);
+        btn.textContent = "Failed";
+        btn.disabled = false;
+      }
+    }
+
+    // CurseForge, into the instance this page was opened for. There was no
+    // such thing: in install mode a CurseForge card's button had nothing
+    // behind it, so it opened the project page instead of installing.
+    const CF_WORKER = "https://curseforge.tgdoescode.workers.dev";
+    function cfFileFits(f) {
+      const gv = (f.gameVersions || []).map(x => String(x).toLowerCase());
+      const named = gv.filter(x => !/^\d/.test(x));
+      const want = String(installInstance.loader || '').toLowerCase();
+      const versionOk = !lockedToTarget() || gv.includes(String(installInstance.version).toLowerCase());
+      const loaderOk = installType !== 'mod' || want === 'vanilla' || !named.length || named.includes(want);
+      return versionOk && loaderOk;
+    }
+    async function cfUrlFor(modId, fileId, fileName) {
+      const r = await ipcRenderer.invoke('curseforge:downloadUrl', { projectID: modId, fileID: fileId, fileName });
+      return (r && r.success) ? r.url : null;
+    }
+    async function installCfToInstance(proj, btn) {
+      btn.textContent = "Installing...";
+      btn.disabled = true;
+      try {
+        const res = await fetch(`${CF_WORKER}/files?projectID=${encodeURIComponent(proj.id)}`);
+        const files = res.ok ? ((await res.json()).data || []) : [];
+        const fits = files.filter(cfFileFits).sort((a, b) => new Date(b.fileDate) - new Date(a.fileDate));
+        // A resource pack or shader for another version still loads; the
+        // newest one at all, when none names this version.
+        const pick = fits[0] || (installType !== 'mod' ? files.sort((a, b) => new Date(b.fileDate) - new Date(a.fileDate))[0] : null);
+        if (!pick) { btn.textContent = "Unavailable"; return; }
+        const url = await cfUrlFor(proj.id, pick.id, pick.fileName);
+        if (!url) { btn.textContent = "Failed"; btn.disabled = false; return; }
+        const result = await ipcRenderer.invoke("mod-download", {
+          server: !!installInstance.isServer, id: installInstance.id, fileUrl: url, projectType: installType,
+        });
+        if (result && result.success === false) { btn.textContent = "Failed"; btn.disabled = false; return; }
+        installedHere.add(installedKey('curseforge', proj.id));
+        btn.textContent = "Installed";
+        // What it needs, the same popup as everywhere else.
+        if (installType === 'mod' && window.DepPrompt) {
+          const target = { id: installInstance.id, isServer: !!installInstance.isServer };
+          const deps = await window.DepPrompt.fromCurseForge({ file: pick, gameVersion: installInstance.version, loader: installInstance.loader, target, downloadUrl: cfUrlFor });
+          const chosen = await window.DepPrompt.offer(deps, target);
+          if (chosen && chosen.length) btn.textContent = `Installed +${chosen.length}`;
+        }
       } catch (e) {
         console.error("Install failed:", e);
         btn.textContent = "Failed";
@@ -645,7 +714,19 @@
 
         card.append(left, actions);
 
-        if (installMode && api === "modrinth") {
+        const alreadyHere = installMode && installedHere.has(installedKey(api, api === "modrinth" ? proj.project_id : proj.id));
+        if (alreadyHere) {
+          // Already in the instance: said, not offered again.
+          installBtn.textContent = "Installed";
+          installBtn.disabled = true;
+          installBtn.title = `Already in ${installInstance.name || 'this instance'}`;
+        } else if (installMode && api === "curseforge") {
+          installBtn.textContent = "Install Here";
+          installBtn.onclick = (e) => { e.stopPropagation(); installCfToInstance(proj, installBtn); };
+        }
+        if (alreadyHere || (installMode && api === "curseforge")) {
+          /* handled above */
+        } else if (installMode && api === "modrinth") {
           if (isHitCompatible(proj)) {
             installBtn.textContent = "Install Here";
             const other = builtForAnotherVersion(proj);
@@ -780,7 +861,7 @@
       const mine = ++loadSeq;
       const type = document.querySelector('#typeTabs .tab.active') ? document.querySelector('#typeTabs .tab.active').dataset.type : 'mod';
       const search = searchInput.value.trim();
-      const projects = await fetchProjects(type, currentPage, search);
+      const [projects] = await Promise.all([fetchProjects(type, currentPage, search), installedReady]);
       if (mine !== loadSeq) return;
       renderProjects(projects);
     }

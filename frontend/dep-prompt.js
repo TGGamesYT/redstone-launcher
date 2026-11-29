@@ -22,11 +22,21 @@
     catch { return false; }
   };
 
+  // What the instance already has without it being a file in its mods
+  // folder -- Fabric API on a Fabric dev project, whose own build provides it.
+  async function provided(target) {
+    if (!target || target.isServer) return { modrinth: [], curseforge: [] };
+    try { return await ipcRenderer.invoke('instance:providedMods', { profileId: target.id }); }
+    catch { return { modrinth: [], curseforge: [] }; }
+  }
+
   // A Modrinth version's required and optional dependencies, each as the
   // newest file for this game version and loader.
   async function fromModrinth({ version, gameVersion, loader, target }) {
+    const have = new Set(((await provided(target)).modrinth || []).map(String));
     const deps = ((version && version.dependencies) || [])
-      .filter(d => d.project_id && (d.dependency_type === 'required' || d.dependency_type === 'optional'));
+      .filter(d => d.project_id && (d.dependency_type === 'required' || d.dependency_type === 'optional'))
+      .filter(d => !have.has(String(d.project_id)));
     const out = [];
     for (const d of deps) {
       try {
@@ -52,7 +62,9 @@
   // A CurseForge file's required (3) and optional (2) dependencies.
   async function fromCurseForge({ file, gameVersion, loader, target, downloadUrl }) {
     const lc = (x) => String(x || '').toLowerCase();
-    const deps = ((file && file.dependencies) || []).filter(d => d && d.modId && (d.relationType === 3 || d.relationType === 2));
+    const have = new Set(((await provided(target)).curseforge || []).map(String));
+    const deps = ((file && file.dependencies) || []).filter(d => d && d.modId && (d.relationType === 3 || d.relationType === 2))
+      .filter(d => !have.has(String(d.modId)));
     const out = [];
     for (const d of deps) {
       try {
@@ -125,5 +137,5 @@
     return chosen;
   }
 
-  window.DepPrompt = { fromModrinth, fromCurseForge, ask, install, offer };
+  window.DepPrompt = { fromModrinth, fromCurseForge, ask, install, offer, provided };
 })();
