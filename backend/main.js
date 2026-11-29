@@ -2021,6 +2021,16 @@ async function refreshPlayer(player, opts = {}) {
       player.lastRefresh = Date.now();
       _refreshAt.set(key, player.lastRefresh);
       _refreshCooldown.delete(key);
+      // The name Mojang has now. A premium account that was renamed kept the
+      // name it was added under everywhere in the launcher -- `username`
+      // was written once, at sign-in, and never looked at again, though
+      // every refresh brings back the current one.
+      const nowCalled = player.auth && typeof player.auth.name === "string" ? player.auth.name.trim() : "";
+      if (nowCalled && nowCalled !== player.username) {
+        devtoolsLog(`[accounts] ${player.username || "an account"} is now called ${nowCalled}`);
+        player.username = nowCalled;
+        persistPlayer(player);
+      }
       // It worked, so whatever was wrong before isn't any more.
       if (player.needsReauth) { delete player.needsReauth; persistPlayer(player); }
       return player;
@@ -18058,6 +18068,13 @@ ipcMain.handle("mc:getProfile", async (event, opts) => {
       if (response.ok) {
         data = await response.json();
         fetched = true;
+        // The profile says what the account is called now, too.
+        if (obj1 && typeof data.name === "string" && data.name && data.name !== obj1.username) {
+          devtoolsLog(`[accounts] ${obj1.username || "an account"} is now called ${data.name}`);
+          obj1.username = data.name;
+          if (obj1.auth) obj1.auth.name = data.name;
+          persistPlayer(obj1);
+        }
       } else {
         devtoolsLog("Mojang profile fetch returned HTTP", response.status);
       }
