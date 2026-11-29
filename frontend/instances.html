@@ -5252,45 +5252,6 @@
                     if (tabButtons.logs) tabButtons.logs.click();
                   };
                   actions.appendChild(play);
-                  if (cloudOn) seenHere.add(w.folder);
-
-                  if (cloudOn) {
-                    // Where this world stands with the cloud, on the row,
-                    // rather than somewhere else that has to be gone and
-                    // looked at.
-                    const open = openNow.get(w.folder);
-                    const have = synced.get(w.folder);
-                    if (open) {
-                      const mark = document.createElement("span");
-                      mark.className = "profile-details";
-                      mark.style.cssText = "margin-right:8px;opacity:0.9;";
-                      mark.textContent = `Open on ${open.deviceName}`;
-                      mark.title = `Since ${open.since ? new Date(open.since).toLocaleString() : "a while ago"}.`
-                        + " Playing it here too means whichever syncs second wins.";
-                      actions.appendChild(mark);
-                    }
-                    const sync = document.createElement("button");
-                    sync.className = "card-action-btn";
-                    sync.innerHTML = `<i class="material-icons">${have ? "cloud_done" : "cloud_upload"}</i>`;
-                    sync.title = have
-                      ? `In the cloud, from ${have.deviceName}. Click to send this computer's copy.`
-                      : "Keep this world in the cloud.";
-                    sync.onclick = async (e) => {
-                      e.stopPropagation();
-                      sync.disabled = true;
-                      const r = await ipcRenderer.invoke("cloud:pushWorld",
-                        { instanceId: profile.id, world: w.folder });
-                      sync.disabled = false;
-                      if (r && r.conflict) {
-                        alert(`"${w.name}" also changed on ${(r.theirs && r.theirs.deviceName) || "another computer"}.`
-                          + " Nothing has been overwritten.");
-                      } else if (r && !r.ok) {
-                        alert(r.error || "Could not sync that world.");
-                      }
-                      renderWorlds();
-                    };
-                    actions.appendChild(sync);
-                  }
 
                   const editBtn = document.createElement("button");
                   editBtn.className = "card-action-btn";
