@@ -216,6 +216,22 @@ function nudgeChangedScript() {
     + "foreach($p in $u){$t::SHChangeNotify(0x00002000,0x0005,$p,[IntPtr]::Zero)}}";
 }
 
+// Only the pictures the shortcuts USED to show are thrown out of the shell's
+// shared icon cache -- Shell_GetCachedImageIndex finds where each one sits,
+// and SHUpdateImage says that slot changed -- so what shows the launcher's
+// old icon redraws and nothing else does. ("Associations changed" reloads
+// every icon on screen.) $o holds each changed shortcut's previous
+// IconLocation, "path,index".
+function updateOldImagesScript() {
+  return "if($o.Count -gt 0){"
+    + "$sig='[DllImport(\"shell32.dll\",CharSet=CharSet.Unicode,EntryPoint=\"Shell_GetCachedImageIndexW\")]public static extern int Idx(string p,int i,uint f);"
+    + "[DllImport(\"shell32.dll\",CharSet=CharSet.Unicode,EntryPoint=\"SHUpdateImageW\")]public static extern void Upd(string p,int i,uint f,int img);';"
+    + "$t=Add-Type -MemberDefinition $sig -Name ShImg -Namespace W -PassThru;"
+    + "foreach($l in ($o | Select-Object -Unique)){ if(-not $l){continue}; $k=$l.LastIndexOf(',');"
+    + "$p=$(if($k -gt 0){$l.Substring(0,$k)}else{$l}); $n=$(if($k -gt 0){[int]$l.Substring($k+1)}else{0});"
+    + "$x=$t::Idx($p,$n,0); if($x -ge 0){$t::Upd($p,$n,0,$x); Write-Output ('IMG ' + $l + ' -> ' + $x)} else {Write-Output ('IMG ' + $l + ' not cached')} }}";
+}
+
 // The app's icon as a new .ico, for a window's taskbar button. The previous
 // ones are swept, but only those of this kind, so a shortcut's .ico that is
 // still being pointed at is left alone.
@@ -243,6 +259,7 @@ export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launch
   const updated = [], skipped = [];
   const refs = new Set();          // every icon a shortcut points at, lower-cased
   const seen = [];                 // every shortcut looked at, for the log
+  const refreshedImages = [];      // "image" refresh: which cached icons were renewed
   const dir = iconsDir();
   const desktop = (() => { try { return app.getPath("desktop"); } catch { return null; } })();
   const home = os.homedir();
@@ -310,20 +327,21 @@ export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launch
         // Every shortcut's icon is reported back (REF), changed or not, so the
         // tidy-up below never deletes a file a shortcut still points at.
         const mine = q(dir);
-        const ps = "$sh=New-Object -ComObject WScript.Shell;$u=@();"
+        const ps = "$sh=New-Object -ComObject WScript.Shell;$u=@();$o=@();"
           + links.map(lnk => `try{$s=$sh.CreateShortcut('${q(lnk)}');`
             + `$i=($s.IconLocation -split ',')[0];`
             + `$gone=($i -and $i.ToLower().StartsWith('${mine}'.ToLower()) -and -not (Test-Path -LiteralPath $i));`
             + `$ours=([IO.Path]::GetFullPath($s.TargetPath) -ieq [IO.Path]::GetFullPath('${target}'));`
             + (onlyBroken ? `$do=$gone;` : `$do=($ours -or $gone);`)
-            + `if($do){$s.IconLocation='${q(ico)},0';$s.Save();$u+='${q(lnk)}';$i='${q(ico)}';Write-Output ('OK ' + '${q(lnk)}')}`
+            + `if($do){$o+=$s.IconLocation;$s.IconLocation='${q(ico)},0';$s.Save();$u+='${q(lnk)}';$i='${q(ico)}';Write-Output ('OK ' + '${q(lnk)}')}`
             + `else{Write-Output ('SKIP ' + '${q(lnk)}')}`
             + `if($i){Write-Output ('REF ' + $i)}`
             // What each one IS, for the log: which program it starts, which
             // icon it shows and whether that file exists.
             + `Write-Output ('SEEN ' + '${q(lnk)}' + '|' + $s.TargetPath + '|' + $s.IconLocation + '|' + $(if($i){Test-Path -LiteralPath $i}else{'no icon set'}))`
             + `}catch{Write-Output ('FAIL ' + '${q(lnk)}' + ': ' + $_.Exception.Message)};`).join("")
-          + nudgeChangedScript();
+          + nudgeChangedScript()
+          + (refresh === "image" ? updateOldImagesScript() : "");
         try {
           const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps],
             { windowsHide: true, timeout: 30000 });
@@ -337,6 +355,7 @@ export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launch
               seen.push({ link: lnk, target: tgt || "", icon: iconLoc || "", iconExists: exists });
               continue;
             }
+            if (t.startsWith("IMG ")) { refreshedImages.push(t.slice(4)); continue; }
             if (t.startsWith("OK ")) updated.push(t.slice(3));
             // Repairing, a shortcut left alone is simply one that was fine.
             else if (t.startsWith("SKIP ") && !onlyBroken) skipped.push(`${path.basename(t.slice(5))}: starts another copy of the launcher`);
@@ -362,7 +381,7 @@ export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launch
       // `refresh`: "item" -- only the changed shortcuts are named to the shell
       // (done above, always); "ie4" -- and ie4uinit; "assoc" -- and the
       // associations-changed broadcast, which reloads every icon on screen.
-      if (updated.length && !onlyDesktop && refresh !== "item") {
+      if (updated.length && !onlyDesktop && refresh !== "item" && refresh !== "image") {
         const ie4 = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "ie4uinit.exe");
         try { await run(ie4, ["-show"], { windowsHide: true, timeout: 15000 }); refreshed = "ie4uinit ok"; }
         catch (e) { refreshed = "ie4uinit failed: " + (e && e.message || e); }
@@ -377,6 +396,7 @@ export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launch
           refreshed += ", associations-changed sent";
         } catch (e) { refreshed += ", associations-changed failed: " + (e && e.message || e); }
       }
+      if (refresh === "image" && updated.length) refreshed = "old icons renewed: " + (refreshedImages.join("; ") || "none");
       return { updated, skipped, icon: ico, refreshed, seen, places: links.length ? null : places };
     }
 
