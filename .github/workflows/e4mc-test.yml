@@ -1,0 +1,32 @@
+name: e4mc name test
+
+# By hand only. Opens a real e4mc share and checks which names reach it the
+# way the real game connects. See scripts/e4mc-vanilla-test.mjs.
+on:
+  workflow_dispatch:
+    inputs:
+      names:
+        description: "Names of ours to try, space separated"
+        default: "latest-release.tgdoescode.redstonemc.net"
+
+jobs:
+  e4mc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the quiclime sidecar
+        run: cargo build --release --manifest-path sidecar/quiclime/Cargo.toml
+      - name: Run the test
+        env:
+          NAMES: ${{ inputs.names }}
+          QUICLIME: sidecar/quiclime/target/release/quiclime
+        run: node scripts/e4mc-vanilla-test.mjs
