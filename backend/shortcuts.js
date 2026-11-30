@@ -232,6 +232,26 @@ function updateOldImagesScript() {
     + "$x=$t::Idx($p,$n,0); if($x -ge 0){$t::Upd($p,$n,0,$x); Write-Output ('IMG ' + $l + ' -> ' + $x)} else {Write-Output ('IMG ' + $l + ' not cached')} }}";
 }
 
+// The folders the changed shortcuts are in, named to the shell as changed:
+// the Start menu's, the desktop and the pinned folder, nothing else.
+function updateDirsScript() {
+  return "if($u.Count -gt 0){"
+    + "$sigD='[DllImport(\"shell32.dll\",CharSet=CharSet.Unicode)]public static extern void SHChangeNotify(int e,uint f,string a,IntPtr b);';"
+    + "$td=Add-Type -MemberDefinition $sigD -Name ShDir -Namespace W -PassThru;"
+    + "foreach($d in ($u | ForEach-Object { Split-Path $_ } | Select-Object -Unique)){ $td::SHChangeNotify(0x00001000,0x0005,$d,[IntPtr]::Zero); Write-Output ('IMG dir ' + $d) }}";
+}
+// Each changed shortcut -- never the pinned one, whose deletion would unpin
+// it -- taken away and put back, so the shell sees a new item rather than an
+// edited one.
+function recreateLinksScript() {
+  return "if($u.Count -gt 0){"
+    + "$sigR='[DllImport(\"shell32.dll\",CharSet=CharSet.Unicode)]public static extern void SHChangeNotify(int e,uint f,string a,IntPtr b);';"
+    + "$tr=Add-Type -MemberDefinition $sigR -Name ShRe -Namespace W -PassThru;"
+    + "foreach($p in $u){ if($p -like '*User Pinned*'){continue}; $b=[IO.File]::ReadAllBytes($p); Remove-Item -LiteralPath $p -Force;"
+    + "$tr::SHChangeNotify(0x00000004,0x0005,$p,[IntPtr]::Zero); [IO.File]::WriteAllBytes($p,$b);"
+    + "$tr::SHChangeNotify(0x00000002,0x0005,$p,[IntPtr]::Zero); Write-Output ('IMG recreated ' + $p) }}";
+}
+
 // The app's icon as a new .ico, for a window's taskbar button. The previous
 // ones are swept, but only those of this kind, so a shortcut's .ico that is
 // still being pointed at is left alone.
@@ -341,7 +361,9 @@ export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launch
             + `Write-Output ('SEEN ' + '${q(lnk)}' + '|' + $s.TargetPath + '|' + $s.IconLocation + '|' + $(if($i){Test-Path -LiteralPath $i}else{'no icon set'}))`
             + `}catch{Write-Output ('FAIL ' + '${q(lnk)}' + ': ' + $_.Exception.Message)};`).join("")
           + nudgeChangedScript()
-          + (refresh === "image" ? updateOldImagesScript() : "");
+          + (["image", "dir", "recreate"].includes(refresh) ? updateOldImagesScript() : "")
+          + (refresh === "recreate" ? recreateLinksScript() : "")
+          + (["dir", "recreate"].includes(refresh) ? updateDirsScript() : "");
         try {
           const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps],
             { windowsHide: true, timeout: 30000 });
@@ -381,7 +403,7 @@ export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launch
       // `refresh`: "item" -- only the changed shortcuts are named to the shell
       // (done above, always); "ie4" -- and ie4uinit; "assoc" -- and the
       // associations-changed broadcast, which reloads every icon on screen.
-      if (updated.length && !onlyDesktop && refresh !== "item" && refresh !== "image") {
+      if (updated.length && !onlyDesktop && !["item", "image", "dir", "recreate"].includes(refresh)) {
         const ie4 = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "ie4uinit.exe");
         try { await run(ie4, ["-show"], { windowsHide: true, timeout: 15000 }); refreshed = "ie4uinit ok"; }
         catch (e) { refreshed = "ie4uinit failed: " + (e && e.message || e); }
@@ -396,7 +418,7 @@ export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launch
           refreshed += ", associations-changed sent";
         } catch (e) { refreshed += ", associations-changed failed: " + (e && e.message || e); }
       }
-      if (refresh === "image" && updated.length) refreshed = "old icons renewed: " + (refreshedImages.join("; ") || "none");
+      if (["image", "dir", "recreate"].includes(refresh) && updated.length) refreshed = "old icons renewed: " + (refreshedImages.join("; ") || "none");
       return { updated, skipped, icon: ico, refreshed, seen, places: links.length ? null : places };
     }
 
