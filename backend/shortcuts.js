@@ -238,7 +238,7 @@ export function writeFreshAppIco(pngBuffer) {
 //              and rewriting them while it runs was measured on Windows 11 to
 //              update the button every time (.github/workflows/icon-test.yml).
 //   "desktop"  only the desktop's.
-export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launcher", exec, scope = "all", onlyBroken = false } = {}) {
+export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launcher", exec, scope = "all", onlyBroken = false, refresh = "assoc" } = {}) {
   if (!pngBuffer) return { updated: [], skipped: ["no icon given"] };
   const updated = [], skipped = [];
   const refs = new Set();          // every icon a shortcut points at, lower-cased
@@ -359,7 +359,10 @@ export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launch
       // Every time a shortcut changed, and waited for, so the next change
       // cannot start while this one is still going.
       let refreshed = null;
-      if (updated.length && !onlyDesktop) {
+      // `refresh`: "item" -- only the changed shortcuts are named to the shell
+      // (done above, always); "ie4" -- and ie4uinit; "assoc" -- and the
+      // associations-changed broadcast, which reloads every icon on screen.
+      if (updated.length && !onlyDesktop && refresh !== "item") {
         const ie4 = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "ie4uinit.exe");
         try { await run(ie4, ["-show"], { windowsHide: true, timeout: 15000 }); refreshed = "ie4uinit ok"; }
         catch (e) { refreshed = "ie4uinit failed: " + (e && e.message || e); }
@@ -369,7 +372,7 @@ export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launch
         const assoc = "$sig='[DllImport(\"shell32.dll\")]public static extern void SHChangeNotify(int e,uint f,IntPtr a,IntPtr b);';"
           + "$t=Add-Type -MemberDefinition $sig -Name ShA -Namespace W -PassThru;"
           + "$t::SHChangeNotify(0x08000000,0x0000,[IntPtr]::Zero,[IntPtr]::Zero)";
-        try {
+        if (refresh === "assoc") try {
           await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", assoc], { windowsHide: true, timeout: 15000 });
           refreshed += ", associations-changed sent";
         } catch (e) { refreshed += ", associations-changed failed: " + (e && e.message || e); }

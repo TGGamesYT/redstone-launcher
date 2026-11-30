@@ -6,6 +6,9 @@ name: Taskbar icon test (Windows)
 on:
   workflow_dispatch:
     inputs:
+      refresh:
+        description: "JSON list of iconRefreshMode values ('' = the default)"
+        default: '[""]'
       pins:
         description: "JSON list: 0 = not pinned, 1 = pinned first"
         default: '["0","1"]'
@@ -48,7 +51,8 @@ jobs:
       fail-fast: false
       matrix:
         pin: ${{ fromJSON(inputs.pins) }}
-    name: icon (pin=${{ matrix.pin }})
+        refresh: ${{ fromJSON(inputs.refresh) }}
+    name: icon (pin=${{ matrix.pin }}, refresh=${{ matrix.refresh }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -61,6 +65,7 @@ jobs:
       - name: Run the test
         env:
           PIN: ${{ matrix.pin }}
+          REFRESH: ${{ matrix.refresh }}
           QUIT: ${{ inputs.quit }}
           WAIT_MS: ${{ inputs.wait_ms }}
         run: |
@@ -69,5 +74,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: icon-test-pin${{ matrix.pin }}
+          name: icon-test-pin${{ matrix.pin }}-${{ matrix.refresh }}
           path: icon-test-out
