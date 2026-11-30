@@ -11,7 +11,6 @@
 //
 //   PIN=1         pin the Start-menu shortcut to the taskbar first
 //   QUIT=1        also quit and relaunch at the end, and look again
-//   STRATEGY=...  the launcher's hidden iconLiveStrategy setting to test
 import fs from "fs";
 import path from "path";
 import os from "os";
@@ -161,9 +160,6 @@ if (process.env.PIN === "1") {
 let { browser, page } = await launch();
 await sleep(6000);
 say("window up:", await page.title());
-const STRATEGY = process.env.STRATEGY || "desktop";
-await page.evaluate((v) => window.require("electron").ipcRenderer.invoke("set-setting", "iconLiveStrategy", v), STRATEGY);
-say("strategy:", STRATEGY);
 say("before any change:", windowIdentity());
 const base = await taskbar(await shot("00-start"));
 console.log("[icon-test] CROP 00-start " + base.toString("base64"));
@@ -214,5 +210,5 @@ if (process.env.QUIT === "1") {
 
 await browser.close().catch(() => {});
 const followed = results.filter(r => r.hits > 40).length;
-say(`SUMMARY [${STRATEGY}${process.env.PIN === "1" ? ", pinned" : ""}]: the taskbar showed the new colour after ${followed} of ${results.length} changes`);
+say(`SUMMARY [${process.env.PIN === "1" ? "pinned" : "not pinned"}]: the taskbar showed the new colour after ${followed} of ${results.length} changes`);
 say("RESULTS " + JSON.stringify(results));

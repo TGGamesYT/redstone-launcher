@@ -7970,8 +7970,8 @@ const DESKTOP_ICON_SETTLE = 1500;
 // the shortcuts had just been pointed at, and the taskbar was left holding
 // the picture it had cached, for good.
 let _desktopIconBusy = null;
-// Whether the Start menu's and the pinned shortcuts still show an older icon
-// than the window does. They are brought up to date as the launcher quits.
+// A change still waiting for its rewrite (the colour has not settled yet),
+// so quitting in that moment can finish it rather than drop it.
 let _shortcutsOwed = false;
 // What happened to the shortcuts, in a file: the rewrite that matters most
 // runs as the launcher closes, when there is no console left to say anything
@@ -7989,11 +7989,15 @@ function iconLog(line) {
 }
 let _shortcutsSettled = false;
 let _desktopIconNext = null;
+let _desktopIconPending = null;
 function updateDesktopIconSoon(png) {
+  _desktopIconPending = png;
+  _shortcutsOwed = true;
   if (_desktopIconSoon) clearTimeout(_desktopIconSoon);
   _desktopIconSoon = setTimeout(() => {
     _desktopIconSoon = null;
     _desktopIconNext = png;
+    _shortcutsOwed = false;
     if (!_desktopIconBusy) _desktopIconBusy = rewriteDesktopIcons().finally(() => { _desktopIconBusy = null; });
   }, DESKTOP_ICON_SETTLE);
 }
@@ -8006,15 +8010,14 @@ async function rewriteDesktopIcons() {
     // window.
     // The desktop's only, while running: see setAppShortcutIcon's `scope`.
     // The rest follow when the launcher closes.
-    // How much is rewritten while running is a hidden setting for now, so
-    // a Windows test run can compare the candidates on the installed build
-    // (scripts/icon-taskbar-test.mjs): "desktop" (only the desktop's), "all"
-    // (every shortcut, cache refreshed), "relaunch"/"all+relaunch" (also a
-    // per-window relaunch icon, see applyAppIcon).
-    const strategy = String(settings.get("iconLiveStrategy", "desktop"));
-    const liveAll = strategy.startsWith("all");
-    if (!liveAll) _shortcutsOwed = true;
-    await Promise.resolve(shortcuts.setAppShortcutIcon(png, { appName: app.getName() || "Redstone Launcher", scope: liveAll ? "all" : "desktop" }))
+    // Every shortcut that starts the launcher, now: the desktop's, the
+    // Start menu's and the pinned one. The taskbar button of the installed
+    // launcher is drawn from the Start menu / pinned shortcut (they carry its
+    // app id), not from the window's icon, so rewriting only the desktop's
+    // while running left the button as it was until the launcher closed.
+    // Checked on Windows 11 with the installed build, pinned and not, five
+    // changes in a row (.github/workflows/icon-test.yml).
+    await Promise.resolve(shortcuts.setAppShortcutIcon(png, { appName: app.getName() || "Redstone Launcher", scope: "all" }))
       .then((r) => {
         // Said in the console, because "the desktop icon did not change" has
         // two very different answers: no shortcut starts THIS program (a run
@@ -8026,17 +8029,16 @@ async function rewriteDesktopIcons() {
         if (r.skipped && r.skipped.length) said.push(`left ${r.skipped.join("; ")}`);
         if (r.refreshed) said.push(`icon cache refreshed (${r.refreshed})`);
         devtoolsLog(`[icon] shortcuts (this program is ${process.execPath}): ${said.join(" -- ") || "none found"}`);
-        iconLog(`while running (${strategy}): ${said.join(" -- ") || "none found"}`);
+        iconLog(`while running: ${said.join(" -- ") || "none found"}`);
       })
       .catch((e) => devtoolsLog("[icon] shortcuts could not be changed:", e && e.message || e));
   }
 }
 
-// The taskbar button follows the window's own icon (setIcon, below), and a
-// pinned one follows its shortcut, which updateDesktopIconSoon rewrites. A
-// per-window "relaunch icon" was tried on top of that and taken out again: it
-// gave Windows a second picture to hold on to, and the button stopped
-// changing after the first time.
+// A launcher run from source has no shortcut with its app id, so its
+// taskbar button follows the window's own icon (setIcon, below). The
+// installed one's follows its shortcuts, which updateDesktopIconSoon
+// rewrites. A per-window relaunch icon was measured too and changed nothing.
 // The window icon at the sizes Windows actually draws it at. Given only the
 // 256px picture, the small icon of the taskbar button and the title bar is a
 // shrink Windows makes once and may keep; handing over each size is what
@@ -8067,21 +8069,8 @@ async function applyAppIcon(icon, { desktop = true } = {}) {
     // The window icon IS the taskbar button while the app is running, so this
     // is the one that has to happen now rather than in a moment.
     const img = await windowIconImage(png);
-    const strategy = String(settings.get("iconLiveStrategy", "desktop"));
-    const relaunchIco = process.platform === "win32" && strategy.endsWith("relaunch") ? shortcuts.writeFreshAppIco(png) : null;
     for (const w of BrowserWindow.getAllWindows()) {
-      try {
-        if (w.isDestroyed()) continue;
-        if (relaunchIco) {
-          w.setAppDetails({
-            appId: settings.get("iconTestAppId", null) || "com.redstone-launcher.app",
-            appIconPath: relaunchIco, appIconIndex: 0,
-            relaunchCommand: `"${process.execPath}"`,
-            relaunchDisplayName: app.getName() || "Redstone Launcher",
-          });
-        }
-        w.setIcon(img);
-      } catch { /* not every platform takes one */ }
+      try { if (!w.isDestroyed()) w.setIcon(img); } catch { /* not every platform takes one */ }
     }
     // A window's icon is the taskbar and nothing else, which is why the one
     // on the desktop stayed as it was. That entry is told separately, and
@@ -17198,35 +17187,23 @@ function headProfilesChanged() {
 }
 app.on("will-quit", () => { try { saveHeadProfiles(); } catch { /* going away anyway */ } });
 
-// The icon changed while running: the Start menu's and the pinned shortcut
-// are rewritten now, on the way out, when nothing is left for the taskbar to
-// latch on to. Held up for at most a few seconds -- a PowerShell run -- and
-// never more than once.
+// Quitting within the moment between an icon change and its shortcut
+// rewrite (the settle delay) would drop that change: finish it first, for
+// at most a few seconds.
 app.on("before-quit", (e) => {
-  if (process.platform === "win32" && !_shortcutsSettled) {
-    iconLog(`quitting: ${_shortcutsOwed ? "the icon changed this session, rewriting the other shortcuts" : "the icon did not change this session"}`);
-  }
-  if (process.platform !== "win32" || !_shortcutsOwed || _shortcutsSettled) return;
+  if (process.platform !== "win32" || _shortcutsSettled) return;
+  if (!_shortcutsOwed && !_desktopIconBusy) return;
   _shortcutsSettled = true;
   e.preventDefault();
-  let png = null;
-  try { png = fs.readFileSync(ICON_OUT()); } catch { /* nothing drawn */ }
+  if (_desktopIconSoon) { clearTimeout(_desktopIconSoon); _desktopIconSoon = null; }
+  if (_shortcutsOwed && _desktopIconPending) {
+    _shortcutsOwed = false;
+    _desktopIconNext = _desktopIconPending;
+    if (!_desktopIconBusy) _desktopIconBusy = rewriteDesktopIcons().finally(() => { _desktopIconBusy = null; });
+  }
   const done = () => { try { app.quit(); } catch { /* going anyway */ } };
-  if (!png) return done();
-  // The windows are already closed by now, so this wait is not seen; long
-  // enough for two PowerShell runs and ie4uinit on a slow machine.
-  const timer = setTimeout(done, 25000);
-  Promise.resolve(_desktopIconBusy)
-    .then(() => shortcuts.setAppShortcutIcon(png, { appName: app.getName() || "Redstone Launcher", scope: "all" }))
-    .then((r) => {
-      const said = [];
-      if (r && r.updated && r.updated.length) said.push(`changed ${r.updated.map(f => path.basename(f)).join(", ")}`);
-      if (r && r.skipped && r.skipped.length) said.push(`left ${r.skipped.join("; ")}`);
-      if (r && r.refreshed) said.push(r.refreshed);
-      iconLog(`on quit, all shortcuts: ${said.join(" -- ") || "none found"}`);
-    })
-    .catch((err) => { iconLog(`on quit, failed: ${err && err.message || err}`); })
-    .finally(() => { clearTimeout(timer); done(); });
+  const timer = setTimeout(done, 20000);
+  Promise.resolve(_desktopIconBusy).catch(() => {}).finally(() => { clearTimeout(timer); iconLog("quitting: the last icon change was finished first"); done(); });
 });
 
 /**

@@ -232,14 +232,12 @@ export function writeFreshAppIco(pngBuffer) {
 }
 
 // `scope`:
-//   "all"      every shortcut that starts this program (the default)
-//   "desktop"  only the desktop's. While the launcher is running the Start
-//              menu's and the pinned one are left alone: once Explorer is told
-//              those changed, the running window's taskbar button stops
-//              following the window's own icon and shows the shortcut's cached
-//              one for the rest of the session -- which is "it changes the
-//              first time and never again". They are rewritten as the
-//              launcher closes instead (see main.js).
+//   "all"      every shortcut that starts this program (the default). This is
+//              what runs on every icon change: the installed launcher's
+//              taskbar button is drawn from its Start menu / pinned shortcut,
+//              and rewriting them while it runs was measured on Windows 11 to
+//              update the button every time (.github/workflows/icon-test.yml).
+//   "desktop"  only the desktop's.
 export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launcher", exec, scope = "all", onlyBroken = false } = {}) {
   if (!pngBuffer) return { updated: [], skipped: ["no icon given"] };
   const updated = [], skipped = [];
@@ -365,12 +363,9 @@ export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launch
         const ie4 = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "ie4uinit.exe");
         try { await run(ie4, ["-show"], { windowsHide: true, timeout: 15000 }); refreshed = "ie4uinit ok"; }
         catch (e) { refreshed = "ie4uinit failed: " + (e && e.message || e); }
-        // And the heavy one. ie4uinit got the pinned button to change the
-        // first time and not again: the taskbar keeps its own copy of the
-        // pinned shortcut's picture, and only "associations changed" makes
-        // Explorer throw every cached icon away and read them again. It
-        // redraws the desktop's icons too, which is why it is not done while
-        // the launcher is running -- only here, on the way out.
+        // And the heavy one: the taskbar keeps its own copy of the pinned
+        // shortcut's picture, and "associations changed" is what makes
+        // Explorer read it again. It also redraws the desktop's icons.
         const assoc = "$sig='[DllImport(\"shell32.dll\")]public static extern void SHChangeNotify(int e,uint f,IntPtr a,IntPtr b);';"
           + "$t=Add-Type -MemberDefinition $sig -Name ShA -Namespace W -PassThru;"
           + "$t::SHChangeNotify(0x08000000,0x0000,[IntPtr]::Zero,[IntPtr]::Zero)";

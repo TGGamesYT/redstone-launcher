@@ -6,9 +6,6 @@ name: Taskbar icon test (Windows)
 on:
   workflow_dispatch:
     inputs:
-      strategies:
-        description: "JSON list of iconLiveStrategy values to test"
-        default: '["desktop","all","relaunch","all+relaunch"]'
       pins:
         description: "JSON list: 0 = not pinned, 1 = pinned first"
         default: '["0","1"]'
@@ -50,9 +47,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        strategy: ${{ fromJSON(inputs.strategies) }}
         pin: ${{ fromJSON(inputs.pins) }}
-    name: icon (${{ matrix.strategy }}, pin=${{ matrix.pin }})
+    name: icon (pin=${{ matrix.pin }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -67,12 +63,11 @@ jobs:
           PIN: ${{ matrix.pin }}
           QUIT: ${{ inputs.quit }}
           WAIT_MS: ${{ inputs.wait_ms }}
-          STRATEGY: ${{ matrix.strategy }}
         run: |
           npm i --no-save --ignore-scripts sharp@0.33.5 playwright-core@1.48.2
           node scripts/icon-taskbar-test.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: icon-test-${{ matrix.strategy }}-pin${{ matrix.pin }}
+          name: icon-test-pin${{ matrix.pin }}
           path: icon-test-out
