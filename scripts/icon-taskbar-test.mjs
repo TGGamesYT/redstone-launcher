@@ -9,8 +9,9 @@
 // printed as base64 after each step so the pictures can be looked at from the
 // log alone.
 //
-//   PIN=1   pin the Start-menu shortcut to the taskbar first
-//   QUIT=1  also quit and relaunch at the end, and look again
+//   PIN=1         pin the Start-menu shortcut to the taskbar first
+//   QUIT=1        also quit and relaunch at the end, and look again
+//   STRATEGY=...  the launcher's hidden iconLiveStrategy setting to test
 import fs from "fs";
 import path from "path";
 import os from "os";
@@ -113,9 +114,37 @@ async function launch() {
   }
   throw new Error("the launcher did not open a debugging port");
 }
+// What Windows knows the window as: its AppUserModelID and relaunch icon,
+// read off the window's own property store.
+const windowIdentity = () => { try { return ps(`
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class WinProps {
+  [StructLayout(LayoutKind.Sequential, Pack=4)] public struct PK { public Guid f; public uint p; }
+  [StructLayout(LayoutKind.Sequential)] public struct PV { public ushort vt; public ushort a, b, c; public IntPtr p; public IntPtr p2; }
+  [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  public interface IPS { int GetCount(out uint c); int GetAt(uint i, out PK k); int GetValue(ref PK k, out PV v); int SetValue(ref PK k, ref PV v); int Commit(); }
+  [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPS ps);
+  public static string Get(IntPtr h, uint pid) {
+    Guid iid = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"); IPS ps;
+    if (SHGetPropertyStoreForWindow(h, ref iid, out ps) != 0) return "error";
+    PK k = new PK(); k.f = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"); k.p = pid; PV v;
+    ps.GetValue(ref k, out v);
+    return v.vt == 31 ? Marshal.PtrToStringUni(v.p) : "(not set)";
+  }
+}
+'@
+Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -like '*Redstone*' } | ForEach-Object {
+  "window $($_.MainWindowTitle): aumid=$([WinProps]::Get($_.MainWindowHandle, 5)) relaunchIcon=$([WinProps]::Get($_.MainWindowHandle, 3))"
+}`); } catch (e) { return "could not read: " + e.message; } };
+
 let { browser, page } = await launch();
 await sleep(6000);
 say("window up:", await page.title());
+const STRATEGY = process.env.STRATEGY || "desktop";
+await page.evaluate((v) => window.require("electron").ipcRenderer.invoke("set-setting", "iconLiveStrategy", v), STRATEGY);
+say("strategy:", STRATEGY);
+say("before any change:", windowIdentity());
 const base = await taskbar(await shot("00-start"));
 console.log("[icon-test] CROP 00-start " + base.toString("base64"));
 
@@ -142,6 +171,7 @@ for (const [name, rgb] of COLOURS) {
   console.log(`[icon-test] CROP ${name} ` + crop.toString("base64"));
 }
 
+say("after the changes:", windowIdentity());
 say("shortcuts after the changes:\n" + shortcutReport());
 try {
   const log = path.join(process.env.APPDATA || "", "redstone-launcher", "logs", "icon.log");
@@ -164,5 +194,5 @@ if (process.env.QUIT === "1") {
 
 await browser.close().catch(() => {});
 const followed = results.filter(r => r.hits > 40).length;
-say(`SUMMARY: the taskbar showed the new colour after ${followed} of ${results.length} changes`);
+say(`SUMMARY [${STRATEGY}${process.env.PIN === "1" ? ", pinned" : ""}]: the taskbar showed the new colour after ${followed} of ${results.length} changes`);
 say("RESULTS " + JSON.stringify(results));

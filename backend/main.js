@@ -8006,8 +8006,15 @@ async function rewriteDesktopIcons() {
     // window.
     // The desktop's only, while running: see setAppShortcutIcon's `scope`.
     // The rest follow when the launcher closes.
-    _shortcutsOwed = true;
-    await Promise.resolve(shortcuts.setAppShortcutIcon(png, { appName: app.getName() || "Redstone Launcher", scope: "desktop" }))
+    // How much is rewritten while running is a hidden setting for now, so
+    // a Windows test run can compare the candidates on the installed build
+    // (scripts/icon-taskbar-test.mjs): "desktop" (only the desktop's), "all"
+    // (every shortcut, cache refreshed), "relaunch"/"all+relaunch" (also a
+    // per-window relaunch icon, see applyAppIcon).
+    const strategy = String(settings.get("iconLiveStrategy", "desktop"));
+    const liveAll = strategy.startsWith("all");
+    if (!liveAll) _shortcutsOwed = true;
+    await Promise.resolve(shortcuts.setAppShortcutIcon(png, { appName: app.getName() || "Redstone Launcher", scope: liveAll ? "all" : "desktop" }))
       .then((r) => {
         // Said in the console, because "the desktop icon did not change" has
         // two very different answers: no shortcut starts THIS program (a run
@@ -8019,7 +8026,7 @@ async function rewriteDesktopIcons() {
         if (r.skipped && r.skipped.length) said.push(`left ${r.skipped.join("; ")}`);
         if (r.refreshed) said.push(`icon cache refreshed (${r.refreshed})`);
         devtoolsLog(`[icon] shortcuts (this program is ${process.execPath}): ${said.join(" -- ") || "none found"}`);
-        iconLog(`while running, desktop only: ${said.join(" -- ") || "none found"}`);
+        iconLog(`while running (${strategy}): ${said.join(" -- ") || "none found"}`);
       })
       .catch((e) => devtoolsLog("[icon] shortcuts could not be changed:", e && e.message || e));
   }
@@ -8060,8 +8067,21 @@ async function applyAppIcon(icon, { desktop = true } = {}) {
     // The window icon IS the taskbar button while the app is running, so this
     // is the one that has to happen now rather than in a moment.
     const img = await windowIconImage(png);
+    const strategy = String(settings.get("iconLiveStrategy", "desktop"));
+    const relaunchIco = process.platform === "win32" && strategy.endsWith("relaunch") ? shortcuts.writeFreshAppIco(png) : null;
     for (const w of BrowserWindow.getAllWindows()) {
-      try { if (!w.isDestroyed()) w.setIcon(img); } catch { /* not every platform takes one */ }
+      try {
+        if (w.isDestroyed()) continue;
+        if (relaunchIco) {
+          w.setAppDetails({
+            appId: settings.get("iconTestAppId", null) || "com.redstone-launcher.app",
+            appIconPath: relaunchIco, appIconIndex: 0,
+            relaunchCommand: `"${process.execPath}"`,
+            relaunchDisplayName: app.getName() || "Redstone Launcher",
+          });
+        }
+        w.setIcon(img);
+      } catch { /* not every platform takes one */ }
     }
     // A window's icon is the taskbar and nothing else, which is why the one
     // on the desktop stayed as it was. That entry is told separately, and

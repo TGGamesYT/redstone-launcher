@@ -1,14 +1,17 @@
 name: Taskbar icon test (Windows)
 
-# By hand only. Builds the installer, installs it, and checks that the
-# installed launcher's taskbar button follows the app icon while it runs.
-# See scripts/icon-taskbar-test.mjs.
+# By hand only. Builds the installer once, then in a fresh Windows machine per
+# case installs it and checks whether the installed launcher's taskbar button
+# follows the app icon while it runs. See scripts/icon-taskbar-test.mjs.
 on:
   workflow_dispatch:
     inputs:
-      pin:
-        description: "Pin the launcher to the taskbar first (1/0)"
-        default: "0"
+      strategies:
+        description: "JSON list of iconLiveStrategy values to test"
+        default: '["desktop","all","relaunch","all+relaunch"]'
+      pins:
+        description: "JSON list: 0 = not pinned, 1 = pinned first"
+        default: '["0","1"]'
       quit:
         description: "Also quit and relaunch, and look again (1/0)"
         default: "1"
@@ -17,19 +20,16 @@ on:
         default: "12000"
 
 jobs:
-  icon:
+  build:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-
       - name: Install dependencies
         run: npm i
-
       # The quiclime sidecar is not what is being tested; an empty folder
       # stands in for it so the packaging step has something to copy.
       - name: Build the installer (no sidecar)
@@ -38,18 +38,41 @@ jobs:
           New-Item -ItemType Directory -Force sidecar/dist/current | Out-Null
           if (-not (Get-ChildItem sidecar/dist/current)) { Set-Content sidecar/dist/current/.keep "" }
           npx electron-builder --win --publish=never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/*.exe
 
+  icon:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        strategy: ${{ fromJSON(inputs.strategies) }}
+        pin: ${{ fromJSON(inputs.pins) }}
+    name: icon (${{ matrix.strategy }}, pin=${{ matrix.pin }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: dist
       - name: Run the test
         env:
-          PIN: ${{ inputs.pin }}
+          PIN: ${{ matrix.pin }}
           QUIT: ${{ inputs.quit }}
           WAIT_MS: ${{ inputs.wait_ms }}
+          STRATEGY: ${{ matrix.strategy }}
         run: |
-          npm i --no-save playwright-core@1.48.2
+          npm i --no-save --ignore-scripts sharp@0.33.5 playwright-core@1.48.2
           node scripts/icon-taskbar-test.mjs
-
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: icon-test-screens
+          name: icon-test-${{ matrix.strategy }}-pin${{ matrix.pin }}
           path: icon-test-out
