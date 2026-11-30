@@ -27,10 +27,10 @@
 
       container.innerHTML = `
         <div style="display:flex; flex-direction:column; height:100%; min-height:0;">
-          <div class="tab-action-bar" style="display:flex; gap:6px; margin-bottom:8px;">
-            <button class="fb-explorer" title="Open in file explorer"><i class="material-icons" style="font-size:16px;vertical-align:middle;">folder_open</i></button>
-            <button class="fb-newfile" title="New file"><i class="material-icons" style="font-size:16px;vertical-align:middle;">note_add</i></button>
-            <button class="fb-newfolder" title="New folder"><i class="material-icons" style="font-size:16px;vertical-align:middle;">create_new_folder</i></button>
+          <div class="tab-action-bar">
+            <button class="fb-explorer tab-install-btn secondary" title="Open in file explorer"><i class="material-icons">folder_open</i>Open folder</button>
+            <button class="fb-newfile tab-install-btn secondary" title="New file"><i class="material-icons">note_add</i>New file</button>
+            <button class="fb-newfolder tab-install-btn secondary" title="New folder"><i class="material-icons">create_new_folder</i>New folder</button>
           </div>
           <div class="fb-breadcrumb" style="display:flex; align-items:center; gap:4px; margin-bottom:8px; flex-wrap:wrap; font-size:13px;"></div>
           <div style="flex:1; min-height:0; display:flex; flex-direction:column;">

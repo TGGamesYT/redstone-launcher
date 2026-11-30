@@ -144,26 +144,46 @@
   margin-bottom: 10px;
 }
 
-.tab-install-btn {
+/* The buttons under every tab look the same: the main one in the base
+   colour, the rest a step lighter than the page so they do not disappear
+   into it (they were the secondary colour, which often IS the page). Doubled
+   class for the same reason as the tabs: the blanket `button:hover` rule
+   outranks a single class. */
+.tab-install-btn.tab-install-btn {
   background: var(--base-color);
   color: var(--text-color);
-  border: none;
+  border: 1px solid transparent;
   padding: 8px 14px;
   border-radius: var(--border-radius);
   cursor: pointer;
   font-family: var(--text-font);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: none;
 }
+.tab-install-btn.tab-install-btn .material-icons { font-size: 16px; }
 
-.tab-install-btn:hover {
+.tab-install-btn.tab-install-btn:hover {
   background: var(--third-color);
+  border-color: transparent;
+  box-shadow: none;
 }
 
-.tab-install-btn.secondary {
-  background: var(--secondary-color);
+.tab-install-btn.tab-install-btn.secondary {
+  background: color-mix(in srgb, var(--text-color) 10%, var(--menu-bg));
+  border-color: color-mix(in srgb, var(--text-color) 16%, transparent);
 }
 
-.tab-install-btn.secondary:hover {
-  background: var(--third-color);
+.tab-install-btn.tab-install-btn.secondary:hover {
+  background: color-mix(in srgb, var(--text-color) 18%, var(--menu-bg));
+}
+
+/* What a tab says when it has nothing in it -- the same everywhere. */
+.tab-empty {
+  opacity: 0.65;
+  font-size: 13px;
+  padding: 14px 4px;
 }
 
 /* ── Launch progress bar ── */

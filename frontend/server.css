@@ -1670,15 +1670,21 @@ html.blur-instance-logs #logs {
   backdrop-filter: blur(var(--interface-backdrop-blur));
 }
 
-html.blur-instance-files #instance-tab-content.files-active {
+/* The Files tab has its backgrounds whether blur is on or not: blur only
+   blurs what is behind them. It used to be the blur setting that GAVE the tab
+   a background, so turning blur on changed what the page looked like rather
+   than only softening it. */
+#instance-tab-content.files-active {
   background: color-mix(in srgb, var(--very-dark) 24%, transparent);
-  -webkit-backdrop-filter: blur(var(--interface-backdrop-blur));
-  backdrop-filter: blur(var(--interface-backdrop-blur));
+  border-radius: var(--border-radius);
 }
-
+#instance-tab-content.files-active .fb-area,
+#instance-tab-content.files-active .fb-list {
+  background: color-mix(in srgb, var(--very-dark) 72%, transparent);
+}
+html.blur-instance-files #instance-tab-content.files-active,
 html.blur-instance-files #instance-tab-content.files-active .fb-area,
 html.blur-instance-files #instance-tab-content.files-active .fb-list {
-  background: color-mix(in srgb, var(--very-dark) 72%, transparent);
   -webkit-backdrop-filter: blur(var(--interface-backdrop-blur));
   backdrop-filter: blur(var(--interface-backdrop-blur));
 }
@@ -2157,16 +2163,21 @@ body.app-offline [data-needs-net] {
    the page's blanket `button:hover` to paint the background, the border and
    the shadow underneath -- so a hovered tab still lit up, which is the whole
    thing this rule exists to stop. Each of them is turned off by name. */
-.tabstrip > button:hover {
+/* `.tabstrip.tabstrip` on purpose: the blanket rule is
+   `button:not(.toolbar-buttons button):hover`, and the selector inside :not()
+   counts towards its specificity -- (0,2,2) -- which beat a plain
+   `.tabstrip > button:hover` at (0,2,1). That is why the hovered tab still lit
+   up in the selected tab's colour. */
+.tabstrip.tabstrip > button:hover {
   opacity: 1;
   background: none;
   border-color: transparent;
   box-shadow: none;
 }
-.tabstrip > button.active { opacity: 1; font-weight: bold; background: none; }
+.tabstrip.tabstrip > button.active { opacity: 1; font-weight: bold; background: none; }
 
 /* The fallback, for before tabstrip.js has measured anything. */
-.tabstrip:not(.measured) > button.active { background: var(--base-color); }
+.tabstrip.tabstrip:not(.measured) > button.active { background: var(--base-color); }
 
 /* A strip that must stay on one line, however many tabs it has. */
 .tabstrip.nowrap { flex-wrap: nowrap; overflow-x: auto; }

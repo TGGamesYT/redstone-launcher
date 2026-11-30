@@ -3974,6 +3974,24 @@
           return li;
         }
 
+        // What a tab says when it has nothing in it: one look, one kind of
+        // sentence, on every tab.
+        const EMPTY_TEXT = {
+          mods: "No mods yet. Install some with the buttons above, or add a .jar from a file.",
+          resourcepacks: "No resource packs yet. Install some with the buttons above, or add a .zip from a file.",
+          shaderpacks: "No shader packs yet. Install some with the buttons above, or add a .zip from a file.",
+          datapacks: "No data packs yet.",
+          worlds: "No worlds yet. Create one in game, or import a .zip or a folder.",
+          servers: "No servers yet. Add one with the button above.",
+          screenshots: "No screenshots yet. Press F2 in game to take one.",
+        };
+        function emptyNote(tabName) {
+          const d = document.createElement("div");
+          d.className = "tab-empty";
+          d.textContent = EMPTY_TEXT[tabName] || "Nothing here yet.";
+          return d;
+        }
+
         function createContentCard(p, tabName, refresh, running, devMods, devOn, genPacks) {
           const li = document.createElement("li");
           li.className = "profile-item";
@@ -4772,7 +4790,10 @@
             }
 
             tabContent.classList.remove("logs-active", "files-active");
-            tabContent.style.height = ""; // reset (the Files tab sets its own)
+            // The height is fitheight.js's and is left alone: clearing it here
+            // (a leftover from when the Files tab set its own) let the content
+            // take its natural height for a moment on every switch, which put a
+            // scrollbar on the page until fitheight measured it again.
             clearInterval(window.__logTailTimer); // stop log tailing from a prior Logs view
             if (!refreshing) tabContent.innerHTML = "Loading...";
             logsEl.style.display = "none";
@@ -4785,6 +4806,22 @@
               // both used to write into this one console interleaved, with no
               // way to tell whose line was whose. A strip above it picks which
               // process to read, named by when it was started.
+              // The same bar of buttons every other tab has.
+              const logBar = document.createElement("div");
+              logBar.className = "tab-action-bar";
+              const openLogs = document.createElement("button");
+              openLogs.className = "tab-install-btn secondary";
+              openLogs.innerHTML = '<i class="material-icons">folder_open</i>Open logs folder';
+              openLogs.onclick = () => ipcRenderer.send("open-folder", { id: profile.id, isClient: true, sub: "logs" });
+              const copyLog = document.createElement("button");
+              copyLog.className = "tab-install-btn secondary";
+              copyLog.innerHTML = '<i class="material-icons">content_copy</i>Copy log';
+              copyLog.onclick = async () => {
+                try { await navigator.clipboard.writeText(logsEl.innerText || ""); if (window.notify) window.notify("Log copied", "success"); }
+                catch { if (window.notify) window.notify("Could not copy the log", "error"); }
+              };
+              logBar.append(openLogs, copyLog);
+              tabContent.appendChild(logBar);
               const runStrip = document.createElement("div");
               runStrip.className = "tabstrip log-runs";
               runStrip.style.display = "none";
@@ -5095,6 +5132,7 @@
                   // "(devmod)" and gets the change-folder / change-version controls.
                   for (const p of items) ul.appendChild(createContentCard(p, tabName, renderContentTab, running, devMods, devOn, genPacks));
                   tabContent.appendChild(ul);
+                  if (!ul.children.length) tabContent.appendChild(emptyNote(tabName));
                   tabContent.scrollTop = keepScroll;   // a refresh shouldn't jump to the top
                   if (window.fitHeights) window.fitHeights();
                 };
@@ -5234,12 +5272,7 @@
                 const seenHere = new Set();
                 const ul = document.createElement("ul");
                 ul.className = "profile-list";
-                if (!worlds.length) {
-                  const empty = document.createElement("div");
-                  empty.style.opacity = "0.6"; empty.style.padding = "10px";
-                  empty.textContent = "No worlds yet — create one in-game or import a .zip/folder.";
-                  tabContent.appendChild(empty);
-                }
+                if (!worlds.length) tabContent.appendChild(emptyNote("worlds"));
                 for (const w of worlds) {
                   const li = document.createElement("li");
                   li.className = "profile-item";
@@ -5440,6 +5473,7 @@
                 }
                 tabContent.appendChild(bar);
 
+                if (!servers.length) tabContent.appendChild(emptyNote("servers"));
                 const ul = document.createElement("ul");
                 ul.className = "profile-list";
                 servers.forEach((s) => {
@@ -5657,6 +5691,7 @@
                 ul.appendChild(li);
               }
               if (!ensureStillActive()) return;
+              if (!screenshots.length) tabContent.appendChild(emptyNote("screenshots"));
               tabContent.appendChild(ul);
 
             } else if (tab.toLowerCase() === "git") {
