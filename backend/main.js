@@ -14257,7 +14257,8 @@ function isLocalAddress(host) {
 
 // ── Minecraft Server List Ping (SLP) — used for LAN/localhost servers that a
 // public status API can't reach. Speaks the modern handshake+status protocol.
-function pingMinecraft(host, port, timeout = 4000) {
+// `sayHost`: the name put in the handshake, when it is not the one dialled.
+function pingMinecraft(host, port, timeout = 4000, sayHost = null) {
   return new Promise((resolve) => {
     const sock = net.connect({ host, port }, () => {
       // VarInt encoder.
@@ -14265,7 +14266,7 @@ function pingMinecraft(host, port, timeout = 4000) {
       const str = (s) => { const d = Buffer.from(s, "utf8"); return Buffer.concat([varint(d.length), d]); };
       const packet = (id, payload) => { const body = Buffer.concat([varint(id), payload]); return Buffer.concat([varint(body.length), body]); };
       const portBuf = Buffer.alloc(2); portBuf.writeUInt16BE(port & 0xffff, 0);
-      const handshake = packet(0x00, Buffer.concat([varint(765), str(host), portBuf, varint(1)])); // 765≈1.20.5 proto; server ignores exact value for status
+      const handshake = packet(0x00, Buffer.concat([varint(765), str(sayHost || host), portBuf, varint(1)])); // 765≈1.20.5 proto; server ignores exact value for status
       sock.write(Buffer.concat([handshake, packet(0x00, Buffer.alloc(0))])); // + status request
     });
     sock.setTimeout(timeout);
@@ -14292,6 +14293,7 @@ function pingMinecraft(host, port, timeout = 4000) {
 ipcMain.handle("get-server-status", async (event, { ip }) => {
   if (!ip) return { online: false };
   let { host, port } = splitHostPort(ip);
+  let sayHost = null;
   const hadExplicitPort = /:\d+$/.test(String(ip).trim());
   const isIpLiteral = /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(":");
 
@@ -14300,7 +14302,13 @@ ipcMain.handle("get-server-status", async (event, { ip }) => {
   if (!hadExplicitPort && !isLocalAddress(host) && !isIpLiteral) {
     try {
       const rec = await dns.promises.resolveSrv(`_minecraft._tcp.${host}`);
-      if (rec && rec.length) { host = rec[0].name; port = rec[0].port; }
+      // The game, having followed an SRV record, says the target WITH the
+      // DNS root dot in its handshake ("x.example." -- it is what Java's
+      // resolver hands back). Node strips it, so the ping has to put it back,
+      // or it reaches servers the game is refused by: e4mc answers
+      // "Unknown server" to a dotted name, which is exactly why a name of
+      // ours pointed at e4mc by SRV pinged here and failed in game.
+      if (rec && rec.length) { host = rec[0].name; port = rec[0].port; sayHost = host.replace(/\.?$/, "."); }
     } catch { /* no SRV — use host:25565 */ }
   }
 
@@ -14308,7 +14316,7 @@ ipcMain.handle("get-server-status", async (event, { ip }) => {
   // middle. This returns the real MOTD component, so gradient/per-character
   // colours survive instead of being collapsed by a status API.
   try {
-    const r = await pingMinecraft(host, port);
+    const r = await pingMinecraft(host, port, 4000, sayHost);
     if (r.online) {
       const d = r.raw || {};
       return {

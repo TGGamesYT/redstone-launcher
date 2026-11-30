@@ -215,6 +215,7 @@ async function handleAlias(req, who, isAdmin) {
   const fullHost = `${sub}.${domain}`;
   if (op === "clear") {
     log(`alias: ${who && who.name} cleared ${fullHost}`);
+    if (typeof rememberName === "function") rememberName(fullHost, who);
     if (CF.enabled) { try { await cfClearAlias(fullHost, domain); } catch { /* the wildcard covers it */ } }
     return { ok: true };
   }
@@ -277,6 +278,7 @@ async function handleAlias(req, who, isAdmin) {
   }
   if (!r || !r.ok) return refuse((r && r.error) || "The DNS record could not be made.");
   log(`alias: ${who && who.name} points ${fullHost} at ${name}${port !== 25565 ? ":" + port : ""} by ${mode.toUpperCase()} record`);
+  if (typeof rememberName === "function") rememberName(fullHost, who);
   // What the world sees for it a few seconds later, asked of public DNS, so
   // "it still goes to our server" can be told apart: the record not there
   // yet, a resolver still holding the old answer, or the record working and
@@ -483,6 +485,26 @@ const recentSubEntry = (host) => {
   return typeof v === "object" ? v : { last: Number(v) || 0, uuid: null, name: null };
 };
 const recentSubUsed = (host) => { const e = recentSubEntry(host); return e ? e.last : 0; };
+// A name given out as a DNS record (an e4mc alias) is remembered too, so a
+// player who tries it after the share has ended is told it is offline rather
+// than that it never existed.
+function rememberName(host, who) {
+  recentSubs[host] = { last: Date.now(), uuid: (who && who.uuid) || null, name: (who && who.name) || null };
+  saveState();
+}
+// Offline rather than "doesn't exist": the name itself was used, or it sits
+// under somebody's own name (x.<them>.redstonemc.net) that was.
+function nameWasUsed(host) {
+  if (Date.now() - recentSubUsed(host) < RECENT_MS) return true;
+  const suffix = "." + DOMAIN;
+  if (!host.endsWith(suffix)) return false;
+  const labels = host.slice(0, -suffix.length).split(".");
+  const owner = labels[labels.length - 1];
+  if (!owner) return false;
+  const ownerHost = owner + suffix;
+  return Object.keys(recentSubs).some(h => (h === ownerHost || h.endsWith("." + ownerHost))
+    && Date.now() - recentSubUsed(h) < RECENT_MS);
+}
 
 // ───────────────────────── Mojang hasJoined auth ────────────────────────
 function hasJoined(username, serverId) {
@@ -1778,8 +1800,7 @@ const mc = net.createServer((client) => {
       client.on("error", () => {});
     } else {
       // Not live: "offline" if used recently, else "doesn't exist".
-      const recent = Date.now() - recentSubUsed(fullHost) < RECENT_MS;
-      servePlaceholder(client, hs, recent ? "offline" : "missing");
+      servePlaceholder(client, hs, nameWasUsed(fullHost) ? "offline" : "missing");
       // Re-feed any bytes that arrived after the handshake to the placeholder reader.
       const extra = acc.subarray(hs.consumed);
       if (extra.length) client.emit("data", extra);

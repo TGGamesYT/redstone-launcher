@@ -1161,9 +1161,11 @@
         <p class="relay-backend-about">
           For testing. e4mc only lets a player in when their game asks for e4mc's own
           name, exactly: a CNAME or an A record makes the game ask for ours, and e4mc
-          answers "Unknown server". An SRV record works only if the game drops the
-          trailing dot from e4mc's name. None gives out e4mc's address, which always
-          works; the relay logs what public DNS returns for each record it makes.
+          answers "Unknown server". With an SRV record the game asks for e4mc's name
+          with a dot on the end ("x.e4mc.link."), and e4mc refuses that too: tested
+          with Minecraft 26.3's own resolver against a live e4mc share. So none of the
+          three works in game today; None gives out e4mc's address, which always does.
+          The relay logs what public DNS returns for each record it makes.
         </p>
         <div class="relay-backend-row" id="e4mc-dns-row">
           <label class="setting-toggle" data-tip="_minecraft._tcp.<our name> points at e4mc's name and port."><input type="checkbox" name="e4mc-dns" value="srv"> SRV record</label>
