@@ -194,7 +194,7 @@ for (const [name, rgb] of COLOURS) {
 say("after the changes:", windowIdentity());
 say("shortcuts after the changes:\n" + shortcutReport());
 try {
-  const log = path.join(process.env.APPDATA || "", "redstone-launcher", "logs", "icon.log");
+  const log = path.join(process.env.APPDATA || "", "Redstone Launcher", "logs", "icon.log");
   say("icon.log:\n" + (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").slice(-40).join("\n") : "(none at " + log + ")"));
 } catch (e) { say("icon.log unreadable", e.message); }
 
