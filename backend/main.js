@@ -2533,7 +2533,7 @@ ipcMain.on('create-profile', async (event, profile) => {
     // instance made this way carried a remote address around forever.
     icon: profile.icon || null,
     alwaysUpdate: !!profile.alwaysUpdate,
-    autoUpdateVersion: !!profile.alwaysUpdate,
+    autoUpdateVersion: !!(profile.autoUpdateVersion || profile.alwaysUpdate),
     launchArgs: profile.launchArgs || "",
     ramMin: profile.ramMin || null,
     ramMax: profile.ramMax || null,

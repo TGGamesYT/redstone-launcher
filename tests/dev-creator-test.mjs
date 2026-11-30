@@ -49,6 +49,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
         { path: "mods/iris-fabric-1.11.jar", name: "Iris", kind: "mod" },
         { path: "mods/sodium-fabric-0.9.jar", name: "Sodium", kind: "mod" },
       ] };
+      if (ch === "icon:pickerVersions") return { releases: [{ id: "26.3" }], snapshots: [], latest: { release: "26.3", snapshot: "26.4-snapshot-1" } };
       if (ch === "devmod:inspect") return { picked: a.folder, folder: a.folder + "/build/libs", root: a.folder, modId: null };
       return null;
     },
@@ -56,6 +57,26 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
   window.fetch = async () => ({ ok: false, status: 503, json: async () => ({}) });
   window.uiAlert = async () => {};
   window.ModpackInstall = { start: (...a) => { window.__mp = a; } };
+  window.Onboarding = { openImport: (done, o) => { window.__importBack = o.onBack; } };
+  // The two sites, for the searches: the same mod on both, and a mod with more
+  // downloads than any pack.
+  window.fetch = async (u, init) => {
+    u = String(u);
+    if (u.includes("api.modrinth.com/v2/search")) {
+      const facets = decodeURIComponent(u);
+      const type = /project_type:([a-z]+)/.exec(facets)[1];
+      const hits = type === "modpack" ? [{ project_id: "fo", title: "Fabulously Optimized", downloads: 19e6 }]
+        : type === "mod" ? [{ project_id: "sod", title: "Sodium", downloads: 60e6 }]
+        : type === "resourcepack" ? [{ project_id: "fa", title: "Faithful 32x", downloads: 5e6 }] : [];
+      return { ok: true, json: async () => ({ hits }) };
+    }
+    if (u.includes("/search")) {
+      const body = JSON.parse(init.body);
+      const data = body.classId === 4471 ? [] : body.classId === 6 ? [{ id: 1, name: "Sodium", downloadCount: 30e6 }, { id: 2, name: "JEI", downloadCount: 400e6 }] : [];
+      return { ok: true, json: async () => ({ data }) };
+    }
+    return { ok: false, status: 503, json: async () => ({}) };
+  };
 <\/script>
 <script src="${path.join(FE, "modalfx.js")}"><\/script>
 <script src="${path.join(FE, "newinstance.js")}"><\/script>
@@ -187,6 +208,50 @@ await p.press(".ni-branch", "Enter");
 await p.waitForTimeout(500);
 const withBranch = await p.evaluate(() => (window.__calls.find(c => c[0] === "git:clone") || [])[1]);
 check("Enter in the branch box clones that branch", withBranch && withBranch.branch, "dev");
+
+// ── one button layout: never Back and Cancel side by side ──
+await p.evaluate(() => window.NewInstance.closeAll());
+await p.evaluate(() => window.NewInstance.choose({ target: "instance", onCreate() {}, onCustom() {}, onImportFile() {} }));
+await p.waitForTimeout(400);
+await clickTile("Modded");
+await p.waitForTimeout(800);
+const bar = () => p.$$eval(".ni-overlay:not([data-rlm-closing]) .ni-actions button", bs => bs.filter(b => b.offsetParent).map(b => b.textContent.trim()));
+const modBar = await bar();
+check("a step with a way back has Back and no Cancel", [modBar[0], modBar.includes("Cancel")], ["Back", false]);
+const searchRows = await rows();
+check("the search is one list, most downloaded first, a mod above a pack with fewer",
+  searchRows, ["JEI", "Sodium", "Fabulously Optimized"]);
+const tags = await p.$$eval(".ni-overlay:not([data-rlm-closing]) .ni-row .tag", ts => ts.map(t => t.textContent));
+check("and a mod on both sites under one name is one row", tags[1], "mod · Modrinth + CurseForge");
+// From another launcher, then Back: back to Modded, not the four cards.
+await p.evaluate(() => [...document.querySelectorAll(".ni-overlay:not([data-rlm-closing]) .ni-actions button")].find(b => /another launcher/.test(b.textContent)).click());
+await p.waitForTimeout(300);
+await p.evaluate(() => window.__importBack());
+await p.waitForTimeout(600);
+check("Back from another launcher returns to Modded", await title(), "Find a modpack or mod");
+
+// ── the last page: newest-release toggle and an install section ──
+await p.evaluate(() => window.NewInstance.closeAll());
+await p.evaluate(() => window.NewInstance.pickFinalize({ version: "26.3", loader: "fabric", prefill: {}, onBack() {},
+  onCreate: (profile, from) => { window.__fin = { profile, from }; } }));
+await p.waitForTimeout(800);
+check("the newest release offers to keep it on the newest release",
+  await p.$eval(".ni-autoupdate .t", e => e.textContent).catch(() => null), "Keep it on the newest release");
+const finBar = await bar();
+check("the last page has Back on the left and no Cancel", [finBar[0], finBar.includes("Cancel")], ["Back", false]);
+const addRows = await p.$$eval(".ni-addresults .ni-row .t", ts => ts.map(t => t.textContent));
+check("and a search to add things, mods first", addRows, ["JEI", "Sodium"]);
+await p.evaluate(() => document.querySelector(".ni-addresults .ni-row").click());
+await p.selectOption(".ni-addbar select", "resourcepack");
+await p.waitForTimeout(500);
+await p.evaluate(() => document.querySelector(".ni-addresults .ni-row").click());
+await p.click(".ni-autoupdate input");
+await p.screenshot({ path: path.join(OUT, "finalize.png") });
+await p.evaluate(() => [...document.querySelectorAll(".ni-overlay:not([data-rlm-closing]) .ni-actions button")].find(b => b.textContent === "Create").click());
+await p.waitForTimeout(300);
+const fin = await p.evaluate(() => window.__fin && { auto: window.__fin.profile.autoUpdateVersion, extras: (window.__fin.from.extras || []).map(x => [x.source, x.type, x.title]) });
+check("what was added and the toggle go with the new instance", fin,
+  { auto: true, extras: [["curseforge", "mod", "JEI"], ["modrinth", "resourcepack", "Faithful 32x"]] });
 
 check("no page errors", errors, []);
 await browser.close();

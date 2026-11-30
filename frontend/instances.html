@@ -1404,6 +1404,8 @@
             // A dev mod chosen in the Developer creator goes in once the
             // instance exists, the same moment the mod above would.
             modalCreateBtn._prefillDevMod = (from && from.devMod) || null;
+            // Mods, resource packs and shaders added on the last page.
+            modalCreateBtn._prefillExtras = (from && Array.isArray(from.extras)) ? from.extras : null;
             ipcRenderer.send('create-profile', profile);
           },
           onImportFile: (onBack) => {
@@ -1787,10 +1789,12 @@
     // The download link for a mod's build for this exact version and loader,
     // from whichever site the instance was started from. Null when the mod has
     // no build for it.
-    async function modrinthModUrl(projectId, version, loader) {
+    // `type`: a resource pack or a shader is not built for a mod loader, so
+    // only a mod is filtered by one.
+    async function modrinthModUrl(projectId, version, loader, type = 'mod') {
       const res = await fetch(`https://api.modrinth.com/v2/project/${projectId}/version`
         + `?game_versions=${encodeURIComponent(JSON.stringify([version]))}`
-        + `&loaders=${encodeURIComponent(JSON.stringify([loader]))}`);
+        + (type === 'mod' ? `&loaders=${encodeURIComponent(JSON.stringify([loader]))}` : ''));
       const versions = res.ok ? await res.json() : [];
       const first = versions[0];
       const file = first && ((first.files || []).find(f => f.primary) || first.files[0]);
@@ -1843,6 +1847,30 @@
             if (window.notify) window.notify(b && b.success ? 'Built and swapped in.' : ('The build failed: ' + ((b && b.error) || '')), b && b.success ? 'success' : 'error');
           }).catch(() => {});
         } else if (window.notify) window.notify('Dev mod added to the new instance', 'success');
+      }
+      const extrasFrom = modalCreateBtn._prefillExtras;
+      modalCreateBtn._prefillExtras = null;
+      if (extrasFrom && extrasFrom.length) {
+        // One after another, so a failure names the one that failed rather
+        // than all of them vanishing together.
+        (async () => {
+          let done = 0;
+          const missed = [];
+          for (const x of extrasFrom) {
+            try {
+              const got = x.source === 'curseforge'
+                ? await curseforgeModUrl(x.id, newProfile.version, newProfile.loader)
+                : await modrinthModUrl(x.id, newProfile.version, newProfile.loader, x.type);
+              if (!got) { missed.push(x.title); continue; }
+              await ipcRenderer.invoke('mod-download', { server: false, id: newProfile.id, fileUrl: got.url, projectType: x.type });
+              done++;
+            } catch { missed.push(x.title); }
+          }
+          if (window.notify) {
+            if (done) window.notify(`Added ${done} item${done === 1 ? '' : 's'} to the new instance`, 'success');
+            if (missed.length) window.notify(`No build for this version: ${missed.join(', ')}`, 'error');
+          }
+        })();
       }
       const from = modalCreateBtn._prefillProject;
       modalCreateBtn._prefillProject = null;
