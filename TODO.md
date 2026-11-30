@@ -49,6 +49,11 @@ started.
       ping stripped the dot, so it showed a MOTD the game never gets; it now
       pings as the game does. No DNS record can work until e4mc ignores the
       trailing dot (one line in quiclime's normalized_address).
+- [x] **"Just use e4mc's address; no account or name for it until further
+      notice."** e4mc shares give out e4mc's own address and make no DNS
+      record. Both share dialogs skip the account and name (and the premium
+      account check) when sharing goes over e4mc, and share at once when the
+      port is known. The "e4mc and our names" setting is gone.
 - [x] **Relay: "doesn't exist" for a name that was used; old logo.** Names made
       as DNS records were never remembered; now they are, and anything under
       a known owner's name reads "offline". Icon redrawn from the current logo.

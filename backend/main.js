@@ -926,12 +926,6 @@ const DEFAULT_SETTINGS = {
   // Hash what is already on disk against Mojang's checksums before every
   // launch. Off launches faster and trusts the files as they are.
   verifyGameFiles: true,
-  // How a name of ours is pointed at an e4mc share: "srv", "cname", "a", or
-  // "none" for e4mc's own address. DNS only, never through our relay.
-  // "none" by default: e4mc routes only its own names, by the exact name in
-  // the handshake, so none of the records reliably gets a player in (see
-  // relay-server/relay.js). The others stay for testing.
-  e4mcDnsMode: "none",
   discordPresence: true,
   autoThird: true,
   gridView: false,
@@ -8501,14 +8495,6 @@ function relayBackendInUse(asked) {
   return e4mc.available() ? "e4mc" : "own";
 }
 
-ipcMain.handle("relay:e4mcDnsMode", (event, { mode } = {}) => {
-  if (mode !== undefined) {
-    const m = String(mode || "").toLowerCase();
-    if (!["none", "srv", "cname", "a"].includes(m)) return { success: false, error: "Unknown mode" };
-    settings.set("e4mcDnsMode", m);
-  }
-  return { success: true, mode: settings.get("e4mcDnsMode", "none") };
-});
 ipcMain.handle("relay:backend", () => ({
   setting: String(settings.get("relayBackend", "auto") || "auto"),
   inUse: relayBackendInUse(),
@@ -8556,39 +8542,13 @@ async function openViaE4mc({ k, name, localPort, accountId, subdomain, domain })
   try { target = await e4mc.resolveTarget(session.domain); }
   catch (e) { devtoolsLog(`[e4mc] ${session.domain} could not be looked up: ${e.message}`); }
 
-  // A name of ours pointed at e4mc's by DNS -- never through our relay,
-  // which would be relaying e4mc's relay. Which kind of record is a setting
-  // (Settings -> Advanced, "e4mc and our names"), so each can be tried:
-  //
-  //   none   e4mc's own address, nothing of ours
-  //   srv    _minecraft._tcp.<ours> -> e4mc's name:port
-  //   cname  <ours> -> e4mc's name
-  //   a      <ours> -> the IP e4mc's name resolves to
-  //
-  // e4mc routes by the name in the player's handshake, so whether players
-  // get in depends on what the client puts there for each -- which is the
-  // thing being tested. e4mc's own address is offered beside ours either way.
-  const mode = String(settings.get("e4mcDnsMode", "none") || "none").toLowerCase();
-  let ours = null, aliasNote = null, sub = null;
-  const account = (mode !== "none") ? await accountCredsByIdFresh(accountId) : null;
-  if (mode !== "none") {
-    if (!account) aliasNote = "Sign in with a Microsoft account to get a name of your own; e4mc's works either way.";
-    else {
-      sub = subdomain || subLabel(account.name);
-      try {
-        const r = await relayClient.aliasRelay({
-          host: RELAY_DEFAULTS.host, controlPort: RELAY_DEFAULTS.controlPort,
-          account, rejectUnauthorized: settings.get("relayVerifyTls", true) !== false,
-          req: { op: "set", mode, subdomain: sub, domain: domain || DOMAIN_BASE, host: target.host, port: target.port, name: session.domain },
-        });
-        if (r && r.ok) ours = r.host;
-        else aliasNote = (r && r.error) || "the name could not be pointed at it";
-      } catch (e) { aliasNote = String(e && e.message || e); }
-      if (aliasNote) devtoolsLog(`[e4mc] ${aliasNote}`);
-    }
-    if (!ours && aliasNote) aliasNote = `Showing e4mc's address: ${aliasNote}`;
-    else if (ours) aliasNote = `${ours} points at e4mc by a ${mode.toUpperCase()} record (DNS takes up to a minute).`;
-  }
+  // e4mc's own address, and nothing of ours. A name of ours cannot reach an
+  // e4mc share: e4mc routes by the exact name in the player's handshake, a
+  // CNAME or A record makes the game send ours, and after following an SRV
+  // record the game sends e4mc's name with a trailing dot, which e4mc also
+  // refuses (measured: .github/workflows/e4mc-test.yml). Until e4mc accepts
+  // that dot there is nothing to ask for, so nothing is.
+  const ours = null, aliasNote = null, sub = null, account = null;
   const shownAddr = ours || session.address;
   const shownPort = target.port;
   const addresses = ours ? [ours, session.domain] : [session.address];

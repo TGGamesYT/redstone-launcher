@@ -390,7 +390,7 @@
       <div id="shareIceFields">
         <div class="modal-section" id="shareAccountSection"><label>Account</label><select id="shareAccount"></select></div>
         <div class="modal-section" id="sharePortSection" style="display:none;"><label>Port</label><input id="sharePort" type="number" min="1" max="65535" placeholder="e.g. 25565" /></div>
-        <div class="modal-section"><label>Address</label>
+        <div class="modal-section" id="shareAddrSection"><label>Address</label>
           <div style="display:flex;align-items:center;gap:4px;">
             <input id="shareSub" style="flex:1 1 160px;min-width:140px;" placeholder="name" />
             <span id="shareDomainSuffix" style="opacity:0.8;white-space:nowrap;">.redstonemc.net</span>
@@ -907,10 +907,30 @@
         refreshShareRelay();
       });
     }
+    let shareViaE4mc = false;
     async function openShareModal() {
       $('dMenu').classList.remove('open');
       const st = await ipcRenderer.invoke('relay:status', { name: selectedServer.name });
       if (st && st.active) { await ipcRenderer.invoke('relay:close', { name: selectedServer.name }); hideRelayBanner(); return; }
+      // Over e4mc there is nothing to choose: the address is e4mc's own (a
+      // name of ours cannot reach it), so no account and no name are asked
+      // for. With the server's port known it simply shares.
+      let viaE4mc = false;
+      try { const b = await ipcRenderer.invoke('relay:backend'); viaE4mc = !!(b && b.inUse === 'e4mc'); } catch { /* own relay */ }
+      shareViaE4mc = viaE4mc;
+      $('shareAddrSection').style.display = viaE4mc ? 'none' : '';
+      if (viaE4mc) {
+        $('shareAccountSection').style.display = 'none';
+        let port = 0;
+        try { const info = await ipcRenderer.invoke('get-server-info', selectedServer.name); port = (info && info.port) || 0; } catch { }
+        if (!port) port = selectedServer.port || 0;
+        $('sharePort').value = port || '';
+        $('sharePortSection').style.display = port ? 'none' : '';
+        if (port) { $('shareGo').onclick(); return; }
+        $('shareModal').classList.add('active');
+        setTimeout(() => $('sharePort').focus(), 60);
+        return;
+      }
       shareAccounts = await ipcRenderer.invoke('relay:accounts');
       shareBaseDomain = await ipcRenderer.invoke('relay:domain');
       if (!shareAccounts.length) { alert('Sharing over the internet needs a premium Minecraft account. Add one in the Login page first.'); return; }
@@ -940,7 +960,8 @@
       if ($('sharePortSection').style.display !== 'none' && (!cfgPort || cfgPort < 1 || cfgPort > 65535)) { alert('Enter the port your server runs on (e.g. 25565).'); return; }
       $('shareGo').disabled = true; $('shareGo').textContent = 'Connecting…';
       try {
-        const payload = { name: selectedServer.name, subdomain: fullSubdomain(), domain: selectedDomain(), accountId: $('shareAccount').value };
+        const payload = shareViaE4mc ? { name: selectedServer.name }
+          : { name: selectedServer.name, subdomain: fullSubdomain(), domain: selectedDomain(), accountId: $('shareAccount').value };
         if (cfgPort) payload.localPort = cfgPort;
         const res = await ipcRenderer.invoke('relay:open', payload);
         if (res && res.success) { showRelayBanner(res.address, res.directAddress, res.note, res.addresses); $('shareModal').classList.remove('active'); }

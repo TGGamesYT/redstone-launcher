@@ -717,7 +717,7 @@
       <div style="font-size:13px;opacity:0.85;margin-bottom:12px;">Let friends join your world from anywhere using a simple web address — no IP sharing or port-forwarding. Open your world to LAN in-game first, then share.</div>
       <div class="modal-section" id="instShareAccountSection"><label>Account</label><select id="instShareAccount"></select></div>
       <div class="modal-section" id="instSharePortSection" style="display:none;"><label>Port</label><input id="instSharePort" type="number" min="1" max="65535" placeholder="e.g. 25565" /></div>
-      <div class="modal-section"><label>Address</label>
+      <div class="modal-section" id="instShareAddrSection"><label>Address</label>
         <div style="display:flex;align-items:center;gap:4px;">
           <input id="instShareSub" style="flex:1 1 160px;min-width:140px;" placeholder="name" />
           <span id="instShareDomainSuffix" style="opacity:0.8;white-space:nowrap;">.redstonemc.net</span>
@@ -1197,8 +1197,27 @@
       try { _instShare.admin = await ipcRenderer.invoke('relay:adminInfo', { accountId: a.id }); } catch { /* stays non-admin */ }
       _instApplyShareMode();
     }
+    // Over e4mc there is nothing to choose: the address is e4mc's own (a name
+    // of ours cannot reach it -- see TODO round 85), so no account and no
+    // name are asked for. With the port already known it simply shares.
+    async function shareGoesOverE4mc() {
+      try { const b = await ipcRenderer.invoke('relay:backend'); return !!(b && b.inUse === 'e4mc'); }
+      catch { return false; }
+    }
     async function openInstanceShareModal(opts) {
       _instShare.opts = opts;
+      _instShare.e4mc = await shareGoesOverE4mc();
+      document.getElementById('instShareAddrSection').style.display = _instShare.e4mc ? 'none' : '';
+      if (_instShare.e4mc) {
+        document.getElementById('instShareAccountSection').style.display = 'none';
+        if (opts.localPort) { document.getElementById('instShareGo').onclick(); return; }
+        const portSec = document.getElementById('instSharePortSection');
+        portSec.style.display = '';
+        document.getElementById('instSharePort').value = '';
+        document.getElementById('instShareModal').classList.add('active');
+        setTimeout(() => document.getElementById('instSharePort').focus(), 60);
+        return;
+      }
       _instShare.accounts = await ipcRenderer.invoke('relay:accounts');
       _instShare.baseDomain = await ipcRenderer.invoke('relay:domain');
       if (!_instShare.accounts.length) { alert('Sharing over the internet needs a premium Minecraft account. Add one in the Login page first.'); return; }
@@ -1229,7 +1248,7 @@
       if (!localPort || localPort < 1 || localPort > 65535) { alert('Enter the port your world/server is open on (e.g. 25565).'); return; }
       btn.disabled = true; btn.textContent = 'Connecting…';
       try {
-        const res = await ipcRenderer.invoke('relay:open', {
+        const res = await ipcRenderer.invoke('relay:open', _instShare.e4mc ? { key: o.relayKey, localPort } : {
           key: o.relayKey, localPort,
           subdomain: _instFullSubdomain(), domain: _instSelectedDomain(),
           accountId: document.getElementById('instShareAccount').value,
