@@ -9,6 +9,52 @@ started.
 
 ---
 
+## 0. Round 85
+
+- [x] **Preset options: Cancel and Back did the same thing.** Every step now
+      has one layout: Back (or Cancel on a first page) on the left, the rest
+      on the right; a step with Back has no Cancel.
+- [x] **Modded -> From another launcher -> Back went to the four cards.** Its
+      Back (and Import a file's) was "reopen the chooser"; it reopens Modded.
+- [x] **Button positions inconsistent; Custom's Back in the middle, "Select a
+      snapshot" in Back's place.** The snapshot button took the left slot
+      with its own auto margin. Same one layout as above.
+- [x] **Modpack-or-mod search sorted oddly and showed one mod twice.** It
+      listed every modpack before any mod; now one list by downloads. A
+      project on both sites under the same name is one row (from Modrinth,
+      both download counts).
+- [x] **Last page: auto-update for the newest release/snapshot, and an install
+      section.** Shown when the picked version is the newest; adds mods,
+      resource packs and shaders for that version/loader, installed after.
+- [x] **Scrollbar flashes when switching instance tabs.** Every switch cleared
+      the height fitheight.js sets on the tab content.
+- [x] **Blur gave the Files tab a background it lacks without blur.** It now
+      has the background either way; blur only blurs it.
+- [x] **Hovered tab shows the selected colour.** The blanket button hover rule
+      outranked the tab strip's (the selector in its :not() counts).
+- [x] **Buttons under the tabs inconsistent (Logs none, Files different).** One
+      style everywhere, lighter than the page; Logs got a bar.
+- [x] **Empty tabs inconsistent.** One note, same style, on every list tab.
+- [ ] **Icon change reloads every desktop icon.** That is the "associations
+      changed" broadcast; naming the shortcuts or ie4uinit alone does not
+      update the taskbar (measured, 0/5). Testing renewing only the old icon
+      in the shell's cache.
+- [x] **e4mc/our-address switch button moves when clicked.** It sat after
+      addresses of different lengths; the slot is now as wide as the longest.
+- [x] **e4mc under our name: why SRV pings in the launcher but not in game.**
+      Measured (.github/workflows/e4mc-test.yml): Minecraft 26.3, after
+      following an SRV record, sends the target with a trailing dot
+      ("x.e4mc.link."); e4mc refuses that with "Unknown server" and accepts
+      the exact name. CNAME/A send our name, unknown to e4mc. The launcher's
+      ping stripped the dot, so it showed a MOTD the game never gets; it now
+      pings as the game does. No DNS record can work until e4mc ignores the
+      trailing dot (one line in quiclime's normalized_address).
+- [x] **Relay: "doesn't exist" for a name that was used; old logo.** Names made
+      as DNS records were never remembered; now they are, and anything under
+      a known owner's name reads "offline". Icon redrawn from the current logo.
+
+---
+
 ## 0. Round 84
 
 - [x] **Instance Servers tab: "cloudOn is not defined".** A stray second copy
