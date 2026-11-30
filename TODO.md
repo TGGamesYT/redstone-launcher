@@ -64,12 +64,17 @@ started.
       with "Import a file" and "From another launcher" beside it.
       Shipped presets: Performance (Fabulously Optimized), Redstoner
       (Technically Enhanced), PvP (ukupvp).
-- [ ] **Taskbar icon only updates on quit.** Our choice, not a Windows limit:
-      while running only the desktop shortcut is rewritten, and the Start
-      menu/pinned ones wait for quit, because rewriting the shortcut the
-      running window is matched to is what left the taskbar stuck before.
-      Open: try rewriting them live again if the owner wants it.
-
+- [x] **Taskbar icon only updates on quit.** Deferring the Start-menu and
+      pinned shortcuts to quit was a workaround, not a fix. Measured on
+      Windows 11 with the installed build (`.github/workflows/icon-test.yml`:
+      builds the installer, installs it silently, starts the installed exe,
+      five icon changes in a row, taskbar photographed after each): the
+      installed launcher's button is drawn from its Start-menu / pinned
+      shortcut (same app id), not the window icon, so it changed 0 of 5
+      times. Rewriting every shortcut on each change, with the icon cache
+      refreshed, changed it 5 of 5 times, pinned and not, and it stays right
+      after quit and relaunch. A per-window relaunch icon changed nothing.
+      The "rewriting live latches the button" theory did not hold.
 ---
 
 ## 0. Round 83
