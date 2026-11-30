@@ -791,7 +791,19 @@
       const swap = $('relayAddrSwap');
       const list = Array.isArray(addresses) ? addresses.filter(Boolean) : [];
       relayShown = 0;
+      const addrEl = $('relayAddr');
+      addrEl.style.display = ''; addrEl.style.minWidth = '';
       if (list.length > 1) {
+        // The slot is as wide as the longest address, so switching does not
+        // move the button.
+        addrEl.style.display = 'inline-block';
+        addrEl.textContent = list[0];
+        requestAnimationFrame(() => {
+          let widest = 0;
+          for (const a of list) { addrEl.textContent = a; widest = Math.max(widest, addrEl.getBoundingClientRect().width); }
+          addrEl.textContent = list[relayShown];
+          addrEl.style.minWidth = Math.ceil(widest) + 'px';
+        });
         swap.style.display = '';
         swap.onclick = () => {
           relayShown = (relayShown + 1) % list.length;

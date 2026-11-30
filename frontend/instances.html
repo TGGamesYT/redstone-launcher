@@ -2568,6 +2568,15 @@
               swap.title = at === 0 ? "Show e4mc's own address" : 'Show our address';
             };
             lanMsg.appendChild(swap);
+            // The slot is as wide as the longest address, so switching does
+            // not move the button. Measured once the bar is on screen.
+            requestAnimationFrame(() => {
+              b.style.display = 'inline-block';
+              let widest = 0;
+              for (const a of lanAddrs) { b.textContent = a; widest = Math.max(widest, b.getBoundingClientRect().width); }
+              b.textContent = lanAddrs[at];
+              b.style.minWidth = Math.ceil(widest) + 'px';
+            });
           } else {
             lanMsg.textContent = 'Friends can join at ';
             const b = document.createElement('b'); b.textContent = address; lanMsg.appendChild(b);

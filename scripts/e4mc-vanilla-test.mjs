@@ -52,7 +52,9 @@ function ping(connectHost, port, handshakeHost, timeoutMs = 10000) {
       const sl = readVarint(buf, id[1]);
       const text = buf.slice(sl[1], sl[1] + sl[0]).toString("utf8");
       // A status reply is packet 0 with JSON; a refusal is a disconnect.
-      end({ ok: id[0] === 0 && /"version"|"description"/.test(text), packet: id[0], text: text.slice(0, 300) });
+      // Reached means OUR server answered: e4mc's own "Unknown server" is a
+      // status reply too, so being answered at all proves nothing.
+      end({ ok: id[0] === 0 && text.includes("REDSTONE-E4MC-TEST-OK"), packet: id[0], text: text.replace(/\s+/g, " ").slice(0, 400) });
     });
   });
 }
