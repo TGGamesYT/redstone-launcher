@@ -1,0 +1,55 @@
+name: Taskbar icon test (Windows)
+
+# By hand only. Builds the installer, installs it, and checks that the
+# installed launcher's taskbar button follows the app icon while it runs.
+# See scripts/icon-taskbar-test.mjs.
+on:
+  workflow_dispatch:
+    inputs:
+      pin:
+        description: "Pin the launcher to the taskbar first (1/0)"
+        default: "0"
+      quit:
+        description: "Also quit and relaunch, and look again (1/0)"
+        default: "1"
+      wait_ms:
+        description: "How long to wait after each change, in ms"
+        default: "12000"
+
+jobs:
+  icon:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm i
+
+      # The quiclime sidecar is not what is being tested; an empty folder
+      # stands in for it so the packaging step has something to copy.
+      - name: Build the installer (no sidecar)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force sidecar/dist/current | Out-Null
+          if (-not (Get-ChildItem sidecar/dist/current)) { Set-Content sidecar/dist/current/.keep "" }
+          npx electron-builder --win --publish=never
+
+      - name: Run the test
+        env:
+          PIN: ${{ inputs.pin }}
+          QUIT: ${{ inputs.quit }}
+          WAIT_MS: ${{ inputs.wait_ms }}
+        run: |
+          npm i --no-save playwright-core@1.48.2
+          node scripts/icon-taskbar-test.mjs
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: icon-test-screens
+          path: icon-test-out
