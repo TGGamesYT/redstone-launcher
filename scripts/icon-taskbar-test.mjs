@@ -54,22 +54,37 @@ foreach ($d in $dirs) { if (Test-Path $d) { Get-ChildItem $d -Recurse -Filter *.
 say("shortcuts after install:\n" + shortcutReport());
 
 if (process.env.PIN === "1") {
-  // Pinning has no API any more; the verb is what Explorer itself used.
+  // Windows 11 has no "Pin to taskbar" verb for a script to use. Its
+  // supported way is a taskbar layout given by policy, which Explorer
+  // applies when it starts -- so the layout is written, the policy pointed
+  // at it, and Explorer restarted.
   const r = ps(`
-$lnk = Get-ChildItem ([Environment]::GetFolderPath('StartMenu')) -Recurse -Filter 'Redstone Launcher.lnk' | Select-Object -First 1
-if (-not $lnk) { 'no start menu shortcut'; return }
-$item = (New-Object -ComObject Shell.Application).NameSpace($lnk.DirectoryName).ParseName($lnk.Name)
-$verbs = $item.Verbs() | ForEach-Object { $_.Name.Replace('&','') }
-"verbs: " + ($verbs -join ', ')
-$pin = $item.Verbs() | Where-Object { $_.Name.Replace('&','') -match 'Pin to taskbar' }
-if ($pin) { $pin.DoIt(); 'pinned by verb' } else {
-  $dest = "$env:APPDATA\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar"
-  New-Item -ItemType Directory -Force $dest | Out-Null
-  Copy-Item $lnk.FullName $dest -Force
-  'copied into User Pinned (no verb)'
-}`);
+$lnk = Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs\\Redstone Launcher.lnk'
+if (-not (Test-Path $lnk)) { 'no start menu shortcut at ' + $lnk; return }
+$xml = @"
+<?xml version="1.0" encoding="utf-8"?>
+<LayoutModificationTemplate xmlns="http://schemas.microsoft.com/Start/2014/LayoutModification" xmlns:defaultlayout="http://schemas.microsoft.com/Start/2014/FullDefaultLayout" xmlns:start="http://schemas.microsoft.com/Start/2014/StartLayout" xmlns:taskbar="http://schemas.microsoft.com/Start/2014/TaskbarLayout" Version="1">
+  <CustomTaskbarLayoutCollection PinListPlacement="Replace">
+    <defaultlayout:TaskbarLayout>
+      <taskbar:TaskbarPinList>
+        <taskbar:DesktopApp DesktopApplicationLinkPath="$lnk" />
+      </taskbar:TaskbarPinList>
+    </defaultlayout:TaskbarLayout>
+  </CustomTaskbarLayoutCollection>
+</LayoutModificationTemplate>
+"@
+$file = "$env:LOCALAPPDATA\\taskbar-layout.xml"
+Set-Content -Path $file -Value $xml -Encoding UTF8
+$key = 'HKCU:\\Software\\Policies\\Microsoft\\Windows\\Explorer'
+New-Item -Path $key -Force | Out-Null
+Set-ItemProperty -Path $key -Name StartLayoutFile -Value $file
+Set-ItemProperty -Path $key -Name LockedStartLayout -Value 1 -Type DWord
+Stop-Process -Name explorer -Force
+Start-Sleep -Seconds 8
+if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep -Seconds 8 }
+'layout policy written, explorer restarted'`);
   say("pin:", r);
-  await sleep(3000);
+  await sleep(4000);
 }
 
 // ── the screen ──
@@ -138,6 +153,11 @@ Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -like '*Reds
   "window $($_.MainWindowTitle): aumid=$([WinProps]::Get($_.MainWindowHandle, 5)) relaunchIcon=$([WinProps]::Get($_.MainWindowHandle, 3))"
 }`); } catch (e) { return "could not read: " + e.message; } };
 
+if (process.env.PIN === "1") {
+  // The pin is only real if the button is there before the launcher is.
+  const pre = await taskbar(await shot("pinned-before-launch"));
+  console.log("[icon-test] CROP pinned-before-launch " + pre.toString("base64"));
+}
 let { browser, page } = await launch();
 await sleep(6000);
 say("window up:", await page.title());
