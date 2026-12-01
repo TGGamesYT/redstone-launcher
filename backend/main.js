@@ -8011,10 +8011,7 @@ async function rewriteDesktopIcons() {
     // while running left the button as it was until the launcher closed.
     // Checked on Windows 11 with the installed build, pinned and not, five
     // changes in a row (.github/workflows/icon-test.yml).
-    // How hard the shell is told: a hidden setting only while the Windows
-    // test picks the lightest one that still updates the taskbar.
-    const refresh = String(settings.get("iconRefreshMode", "assoc"));
-    await Promise.resolve(shortcuts.setAppShortcutIcon(png, { appName: app.getName() || "Redstone Launcher", scope: "all", refresh }))
+    await Promise.resolve(shortcuts.setAppShortcutIcon(png, { appName: app.getName() || "Redstone Launcher", scope: "all" }))
       .then((r) => {
         // Said in the console, because "the desktop icon did not change" has
         // two very different answers: no shortcut starts THIS program (a run

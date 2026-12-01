@@ -216,42 +216,6 @@ function nudgeChangedScript() {
     + "foreach($p in $u){$t::SHChangeNotify(0x00002000,0x0005,$p,[IntPtr]::Zero)}}";
 }
 
-// Only the pictures the shortcuts USED to show are thrown out of the shell's
-// shared icon cache -- Shell_GetCachedImageIndex finds where each one sits,
-// and SHUpdateImage says that slot changed -- so what shows the launcher's
-// old icon redraws and nothing else does. ("Associations changed" reloads
-// every icon on screen.) $o holds each changed shortcut's previous
-// IconLocation, "path,index".
-function updateOldImagesScript() {
-  return "if($o.Count -gt 0){"
-    + "$sig='[DllImport(\"shell32.dll\",CharSet=CharSet.Unicode,EntryPoint=\"Shell_GetCachedImageIndexW\")]public static extern int Idx(string p,int i,uint f);"
-    + "[DllImport(\"shell32.dll\",CharSet=CharSet.Unicode,EntryPoint=\"SHUpdateImageW\")]public static extern void Upd(string p,int i,uint f,int img);';"
-    + "$t=Add-Type -MemberDefinition $sig -Name ShImg -Namespace W -PassThru;"
-    + "foreach($l in ($o | Select-Object -Unique)){ if(-not $l){continue}; $k=$l.LastIndexOf(',');"
-    + "$p=$(if($k -gt 0){$l.Substring(0,$k)}else{$l}); $n=$(if($k -gt 0){[int]$l.Substring($k+1)}else{0});"
-    + "$x=$t::Idx($p,$n,0); if($x -ge 0){$t::Upd($p,$n,0,$x); Write-Output ('IMG ' + $l + ' -> ' + $x)} else {Write-Output ('IMG ' + $l + ' not cached')} }}";
-}
-
-// The folders the changed shortcuts are in, named to the shell as changed:
-// the Start menu's, the desktop and the pinned folder, nothing else.
-function updateDirsScript() {
-  return "if($u.Count -gt 0){"
-    + "$sigD='[DllImport(\"shell32.dll\",CharSet=CharSet.Unicode)]public static extern void SHChangeNotify(int e,uint f,string a,IntPtr b);';"
-    + "$td=Add-Type -MemberDefinition $sigD -Name ShDir -Namespace W -PassThru;"
-    + "foreach($d in ($u | ForEach-Object { Split-Path $_ } | Select-Object -Unique)){ $td::SHChangeNotify(0x00001000,0x0005,$d,[IntPtr]::Zero); Write-Output ('IMG dir ' + $d) }}";
-}
-// Each changed shortcut -- never the pinned one, whose deletion would unpin
-// it -- taken away and put back, so the shell sees a new item rather than an
-// edited one.
-function recreateLinksScript() {
-  return "if($u.Count -gt 0){"
-    + "$sigR='[DllImport(\"shell32.dll\",CharSet=CharSet.Unicode)]public static extern void SHChangeNotify(int e,uint f,string a,IntPtr b);';"
-    + "$tr=Add-Type -MemberDefinition $sigR -Name ShRe -Namespace W -PassThru;"
-    + "foreach($p in $u){ if($p -like '*User Pinned*'){continue}; $b=[IO.File]::ReadAllBytes($p); Remove-Item -LiteralPath $p -Force;"
-    + "$tr::SHChangeNotify(0x00000004,0x0005,$p,[IntPtr]::Zero); [IO.File]::WriteAllBytes($p,$b);"
-    + "$tr::SHChangeNotify(0x00000002,0x0005,$p,[IntPtr]::Zero); Write-Output ('IMG recreated ' + $p) }}";
-}
-
 // The app's icon as a new .ico, for a window's taskbar button. The previous
 // ones are swept, but only those of this kind, so a shortcut's .ico that is
 // still being pointed at is left alone.
@@ -274,12 +238,11 @@ export function writeFreshAppIco(pngBuffer) {
 //              and rewriting them while it runs was measured on Windows 11 to
 //              update the button every time (.github/workflows/icon-test.yml).
 //   "desktop"  only the desktop's.
-export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launcher", exec, scope = "all", onlyBroken = false, refresh = "assoc" } = {}) {
+export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launcher", exec, scope = "all", onlyBroken = false } = {}) {
   if (!pngBuffer) return { updated: [], skipped: ["no icon given"] };
   const updated = [], skipped = [];
   const refs = new Set();          // every icon a shortcut points at, lower-cased
   const seen = [];                 // every shortcut looked at, for the log
-  const refreshedImages = [];      // "image" refresh: which cached icons were renewed
   const dir = iconsDir();
   const desktop = (() => { try { return app.getPath("desktop"); } catch { return null; } })();
   const home = os.homedir();
@@ -347,23 +310,20 @@ export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launch
         // Every shortcut's icon is reported back (REF), changed or not, so the
         // tidy-up below never deletes a file a shortcut still points at.
         const mine = q(dir);
-        const ps = "$sh=New-Object -ComObject WScript.Shell;$u=@();$o=@();"
+        const ps = "$sh=New-Object -ComObject WScript.Shell;$u=@();"
           + links.map(lnk => `try{$s=$sh.CreateShortcut('${q(lnk)}');`
             + `$i=($s.IconLocation -split ',')[0];`
             + `$gone=($i -and $i.ToLower().StartsWith('${mine}'.ToLower()) -and -not (Test-Path -LiteralPath $i));`
             + `$ours=([IO.Path]::GetFullPath($s.TargetPath) -ieq [IO.Path]::GetFullPath('${target}'));`
             + (onlyBroken ? `$do=$gone;` : `$do=($ours -or $gone);`)
-            + `if($do){$o+=$s.IconLocation;$s.IconLocation='${q(ico)},0';$s.Save();$u+='${q(lnk)}';$i='${q(ico)}';Write-Output ('OK ' + '${q(lnk)}')}`
+            + `if($do){$s.IconLocation='${q(ico)},0';$s.Save();$u+='${q(lnk)}';$i='${q(ico)}';Write-Output ('OK ' + '${q(lnk)}')}`
             + `else{Write-Output ('SKIP ' + '${q(lnk)}')}`
             + `if($i){Write-Output ('REF ' + $i)}`
             // What each one IS, for the log: which program it starts, which
             // icon it shows and whether that file exists.
             + `Write-Output ('SEEN ' + '${q(lnk)}' + '|' + $s.TargetPath + '|' + $s.IconLocation + '|' + $(if($i){Test-Path -LiteralPath $i}else{'no icon set'}))`
             + `}catch{Write-Output ('FAIL ' + '${q(lnk)}' + ': ' + $_.Exception.Message)};`).join("")
-          + nudgeChangedScript()
-          + (["image", "dir", "recreate"].includes(refresh) ? updateOldImagesScript() : "")
-          + (refresh === "recreate" ? recreateLinksScript() : "")
-          + (["dir", "recreate"].includes(refresh) ? updateDirsScript() : "");
+          + nudgeChangedScript();
         try {
           const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps],
             { windowsHide: true, timeout: 30000 });
@@ -377,7 +337,6 @@ export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launch
               seen.push({ link: lnk, target: tgt || "", icon: iconLoc || "", iconExists: exists });
               continue;
             }
-            if (t.startsWith("IMG ")) { refreshedImages.push(t.slice(4)); continue; }
             if (t.startsWith("OK ")) updated.push(t.slice(3));
             // Repairing, a shortcut left alone is simply one that was fine.
             else if (t.startsWith("SKIP ") && !onlyBroken) skipped.push(`${path.basename(t.slice(5))}: starts another copy of the launcher`);
@@ -400,25 +359,28 @@ export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launch
       // Every time a shortcut changed, and waited for, so the next change
       // cannot start while this one is still going.
       let refreshed = null;
-      // `refresh`: "item" -- only the changed shortcuts are named to the shell
-      // (done above, always); "ie4" -- and ie4uinit; "assoc" -- and the
-      // associations-changed broadcast, which reloads every icon on screen.
-      if (updated.length && !onlyDesktop && !["item", "image", "dir", "recreate"].includes(refresh)) {
+      if (updated.length && !onlyDesktop) {
         const ie4 = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "ie4uinit.exe");
         try { await run(ie4, ["-show"], { windowsHide: true, timeout: 15000 }); refreshed = "ie4uinit ok"; }
         catch (e) { refreshed = "ie4uinit failed: " + (e && e.message || e); }
-        // And the heavy one: the taskbar keeps its own copy of the pinned
-        // shortcut's picture, and "associations changed" is what makes
-        // Explorer read it again. It also redraws the desktop's icons.
+        // And the heavy one: the taskbar keeps its own copy of the launcher's
+        // picture, and "associations changed" is what makes Explorer read it
+        // again. It also redraws every other icon on the desktop, which is
+        // the cost. Everything narrower was measured on the installed build
+        // (.github/workflows/icon-test.yml, five changes, pinned and not) and
+        // did not move the taskbar: naming the changed shortcuts (0/5),
+        // ie4uinit (0/5), renewing the old icon's slot in the shell's shared
+        // image cache (0/5), naming their folders (0/5), deleting and
+        // re-creating the Start-menu and desktop shortcuts (3/5 unpinned, 0/5
+        // pinned). This one: 5/5 both.
         const assoc = "$sig='[DllImport(\"shell32.dll\")]public static extern void SHChangeNotify(int e,uint f,IntPtr a,IntPtr b);';"
           + "$t=Add-Type -MemberDefinition $sig -Name ShA -Namespace W -PassThru;"
           + "$t::SHChangeNotify(0x08000000,0x0000,[IntPtr]::Zero,[IntPtr]::Zero)";
-        if (refresh === "assoc") try {
+        try {
           await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", assoc], { windowsHide: true, timeout: 15000 });
           refreshed += ", associations-changed sent";
         } catch (e) { refreshed += ", associations-changed failed: " + (e && e.message || e); }
       }
-      if (["image", "dir", "recreate"].includes(refresh) && updated.length) refreshed = "old icons renewed: " + (refreshedImages.join("; ") || "none");
       return { updated, skipped, icon: ico, refreshed, seen, places: links.length ? null : places };
     }
 

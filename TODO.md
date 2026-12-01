@@ -35,10 +35,14 @@ started.
 - [x] **Buttons under the tabs inconsistent (Logs none, Files different).** One
       style everywhere, lighter than the page; Logs got a bar.
 - [x] **Empty tabs inconsistent.** One note, same style, on every list tab.
-- [ ] **Icon change reloads every desktop icon.** That is the "associations
-      changed" broadcast; naming the shortcuts or ie4uinit alone does not
-      update the taskbar (measured, 0/5). Testing renewing only the old icon
-      in the shell's cache.
+- [ ] **Icon change reloads every desktop icon.** Left as it is, measured:
+      the taskbar keeps its own copy of the launcher's icon and only the
+      "associations changed" broadcast makes it re-read it (5/5, pinned and
+      not). Everything narrower, on the installed build, five changes each:
+      naming the changed shortcuts 0/5; + ie4uinit 0/5; renewing the old
+      icon's slot in the shell's image cache 0/5 (it ran, slot 50); naming
+      their folders 0/5; re-creating the Start-menu/desktop shortcuts 3/5
+      unpinned, 0/5 pinned. Open if another way turns up.
 - [x] **e4mc/our-address switch button moves when clicked.** It sat after
       addresses of different lengths; the slot is now as wide as the longest.
 - [x] **e4mc under our name: why SRV pings in the launcher but not in game.**

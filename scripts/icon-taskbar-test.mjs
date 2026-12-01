@@ -161,10 +161,6 @@ let { browser, page } = await launch();
 await sleep(6000);
 say("window up:", await page.title());
 say("before any change:", windowIdentity());
-if (process.env.REFRESH) {
-  await page.evaluate((v) => window.require("electron").ipcRenderer.invoke("set-setting", "iconRefreshMode", v), process.env.REFRESH);
-  say("refresh mode:", process.env.REFRESH);
-}
 const base = await taskbar(await shot("00-start"));
 console.log("[icon-test] CROP 00-start " + base.toString("base64"));
 
@@ -214,5 +210,5 @@ if (process.env.QUIT === "1") {
 
 await browser.close().catch(() => {});
 const followed = results.filter(r => r.hits > 40).length;
-say(`SUMMARY [${process.env.PIN === "1" ? "pinned" : "not pinned"}${process.env.REFRESH ? ", refresh=" + process.env.REFRESH : ""}]: the taskbar showed the new colour after ${followed} of ${results.length} changes`);
+say(`SUMMARY [${process.env.PIN === "1" ? "pinned" : "not pinned"}]: the taskbar showed the new colour after ${followed} of ${results.length} changes`);
 say("RESULTS " + JSON.stringify(results));
