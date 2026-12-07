@@ -15,6 +15,8 @@ const fs = require("fs");
 
 app.commandLine.appendSwitch("disable-lcd-text");
 app.commandLine.appendSwitch("disable-font-subpixel-positioning");
+// One CSS pixel to one captured pixel, whatever the runner's display says.
+app.commandLine.appendSwitch("force-device-scale-factor", "1");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const fonts = {
@@ -27,7 +29,7 @@ const OUT = process.env.FONT_OUT || path.join(__dirname, "out");
 fs.mkdirSync(OUT, { recursive: true });
 
 app.whenReady().then(async () => {
-  const win = new BrowserWindow({ width: 700, height: 80 * SIZES.length, show: true, webPreferences: { backgroundThrottling: false } });
+  const win = new BrowserWindow({ width: 700, height: 80 * SIZES.length, useContentSize: true, show: true, webPreferences: { backgroundThrottling: false } });
   const lines = [];
   for (const [name, file] of Object.entries(fonts)) {
     const url = "file:///" + file.replace(/\\/g, "/");
