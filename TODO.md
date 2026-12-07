@@ -9,6 +9,19 @@ started.
 
 ---
 
+## 0. Round 90
+
+- [x] **The cape has no collision with the head and can get stuck in it.** It
+      only had a body box, and that was in the wrong frame: the animation code
+      puts the cape on the body, not the player, so "the player's" box was
+      never where the body was. Head (with its hat layer), body and legs are
+      now boxes measured off the model each step, in the frame the cloth is
+      simulated in. Flung over the head: 3.46px into it before, 0.64 now (the
+      strip at the shoulders, where the pinned edge bends up past the head's
+      lower corner) -- no point of the cloth stays inside.
+
+---
+
 ## 0. Round 89
 
 - [x] **Cape glitches at its top and bottom.** The edge strips shared the

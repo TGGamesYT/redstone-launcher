@@ -38,12 +38,9 @@
   const GRAVITY = 260;               // model px / s^2
   const DRAG = 0.985;                // velocity kept per step
   const BEND = 0.35;                 // how hard it resists folding (0..1)
-  // The body, in the figure's own frame (model px): the torso and the legs
-  // under it, a box the cloth may not enter.
-  // The back is at z -2; the sheet's middle is kept 0.75 behind it, so its
-  // inner face stays a quarter of a pixel clear. Closer, the two surfaces
-  // fought over the same pixels and the cape flickered where it lay flat.
-  const BODY = { x: 4.6, zFront: 2.75, zBack: -2.75, yTop: 8.6, yBottom: -16 };
+  // How far the cloth's surface is kept off the model: a quarter of a pixel.
+  // Closer, the two surfaces fought over the same pixels and the cape
+  // flickered where it lay flat on the back.
   const CLEAR = 0.25;
 
   function ensure(group) {
@@ -305,16 +302,63 @@
       const k = angle / sin / dt;
       return [qd.x * k, qd.y * k, qd.z * k];
     }
+    // ── what it cannot go through ──
+    // Boxes around the head, the body and the legs, measured off the model
+    // each step in the figure's frame -- the head turns and bobs -- and made
+    // larger by the cloth's half thickness and its clearance, since what is
+    // kept outside them is the middle of the sheet. The head is measured with
+    // its hat layer, which stands out from it; the body and legs without their
+    // jacket layers, as before, or the cape would stand off the back. Arms
+    // are left out: they swing through where the cape hangs and would snag it.
+    const PAD = THICK / 2 + CLEAR;
+    const boxes = [];
+    const bMin = new V3(), bMax = new V3(), bv = new V3(), rel = new M4(), figInv = new M4();
+    const measureBoxes = () => {
+      boxes.length = 0;
+      // The cloth is simulated in its parent's frame -- which the animation
+      // code makes the body, not the player -- so the boxes are measured in
+      // that frame. The model is found by walking up to whatever holds `skin`.
+      const frame = group.parent;
+      let player = frame;
+      while (player && !player.skin) player = player.parent;
+      const skin = player && player.skin;
+      if (!frame || !skin) return;
+      player.updateMatrixWorld(true);
+      figInv.copy(frame.matrixWorld).invert();
+      const boxOf = (parts, outer) => {
+        bMin.set(Infinity, Infinity, Infinity); bMax.set(-Infinity, -Infinity, -Infinity);
+        for (const part of parts) {
+          if (!part) continue;
+          for (const layer of [part.innerLayer, outer ? part.outerLayer : null]) {
+            if (!layer || !layer.geometry) continue;
+            rel.multiplyMatrices(figInv, layer.matrixWorld);
+            const pos = layer.geometry.getAttribute('position');
+            for (let i = 0; i < pos.count; i++) {
+              bv.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(rel);
+              bMin.min(bv); bMax.max(bv);
+            }
+          }
+        }
+        if (bMin.x > bMax.x) return;
+        boxes.push([bMin.x - PAD, bMin.y - PAD, bMin.z - PAD, bMax.x + PAD, bMax.y + PAD, bMax.z + PAD]);
+      };
+      boxOf([skin.head], true);
+      boxOf([skin.body], false);
+      boxOf([skin.leftLeg, skin.rightLeg], false);
+    };
+    // Out of a box through its nearest face.
     const collide = (a) => {
       const k = a * 3;
-      const x = P[k], y = P[k + 1], z = P[k + 2];
-      if (y > BODY.yTop || y < BODY.yBottom || Math.abs(x) > BODY.x || z > BODY.zFront || z < BODY.zBack) return;
-      // Out through the nearest face of the body.
-      const dBack = z - BODY.zBack, dFront = BODY.zFront - z, dSide = BODY.x - Math.abs(x);
-      const m = Math.min(dBack, dFront, dSide);
-      if (m === dBack) P[k + 2] = BODY.zBack;
-      else if (m === dFront) P[k + 2] = BODY.zFront;
-      else P[k] = Math.sign(x || 1) * BODY.x;
+      for (const [x0, y0, z0, x1, y1, z1] of boxes) {
+        const x = P[k], y = P[k + 1], z = P[k + 2];
+        if (x <= x0 || x >= x1 || y <= y0 || y >= y1 || z <= z0 || z >= z1) continue;
+        const d = [x - x0, x1 - x, y - y0, y1 - y, z - z0, z1 - z];
+        let m = 0;
+        for (let i = 1; i < 6; i++) if (d[i] < d[m]) m = i;
+        if (m === 0) P[k] = x0; else if (m === 1) P[k] = x1;
+        else if (m === 2) P[k + 1] = y0; else if (m === 3) P[k + 1] = y1;
+        else if (m === 4) P[k + 2] = z0; else P[k + 2] = z1;
+      }
     };
     // One step in the figure's frame, which turns at angular velocity
     // W = (wx, wy, wz) and speeds up or slows at A: centrifugal (-W x (W x r))
@@ -383,6 +427,7 @@
           gTmp.set(0, -1, 0);
           gDir.copy(gTmp).transformDirection(inv.copy(parent.matrixWorld).invert());
         } else gDir.set(0, -1, 0);
+        measureBoxes();
         const W = measureTurn(dt);
         const A = dt > 0 ? W.map((w, i) => Math.max(-80, Math.min(80, (w - lastWv[i]) / dt))) : [0, 0, 0];
         lastWv = W;
@@ -394,6 +439,7 @@
       },
       // Straight to hanging still, as after a long rest.
       settle() {
+        measureBoxes();
         for (let s = 0; s < 360; s++) { refreshMatrices(); gDir.set(0, -1, 0); substep([0, 0, 0], [0, 0, 0], SUB); }
         writeMesh();
         cloth.rested = true;
