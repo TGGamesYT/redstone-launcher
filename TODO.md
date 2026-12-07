@@ -15,8 +15,15 @@ started.
       that is the font, otherwise the chosen one.**
 - [ ] **A "Sharp font" toggle by the font settings: the Minecraft font's
       squares come out slightly blurred.**
-- [ ] **The cape should act like a cape (cloth, like Lunar's cloak), not a
-      block with a weight.**
+- [x] **The cape should act like a cape (cloth, like Lunar's cloak), not a
+      block with a weight.** cape-cloth.js: the rigid box is replaced by a
+      sheet -- a 4x9 grid hanging from the shoulders, Verlet-simulated in the
+      figure's frame at the spin code's turn rate: gravity, centrifugal,
+      Coriolis and the turn's own acceleration, distance/shear/bend
+      constraints, air drag, collision with the body. Drawn a pixel thick
+      with the cape texture on both faces and the edges, so it hangs flat on
+      the back, flies out in a fast spin, swings and twists after a stop, and
+      settles; the figure is not "at rest" until the cloth is.
 
 ---
 

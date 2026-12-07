@@ -605,6 +605,16 @@
       const still = CAPE_PARTS.has(n) ? [0.02, 0.1] : [0.004, 0.02];
       if (Math.abs(v[n]) > still[0] || Math.abs(state[n].v) > still[1]) { rested = false; break; }
     }
+    // The cape is cloth (cape-cloth.js) wherever that is loaded: simulated
+    // in the figure's frame at the same turn rate, every frame, moving or
+    // not -- it is still swinging after everything else has stopped, and the
+    // figure is not at rest until it has stopped too.
+    const capeGroup = (rest.find(x => x.name === 'cape') || {}).part;
+    const cloth = capeGroup && typeof window !== 'undefined' && window.CapeCloth ? window.CapeCloth.ensure(capeGroup) : null;
+    if (cloth) {
+      cloth.step(w, dt);
+      if (!cloth.rested) rested = false;
+    }
     state.rested = rested;
     if (!moving) return;
 
@@ -635,7 +645,7 @@
     // The cape is cloth in moving air: it lifts away from the back, streams
     // out to the side the turn is coming from and twists as it goes, with a
     // flutter on top that grows with the speed of the turn and dies with it.
-    const cp = part('cape');
+    const cp = cloth ? null : part('cape');
     if (cp) {
       state.flutterT = (state.flutterT || 0) + dt;
       const air = Math.min(1, Math.abs(w) / 6) + Math.min(1, Math.abs(state.capeSway.v) / 3) * 0.5;
