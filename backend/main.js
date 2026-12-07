@@ -1144,6 +1144,20 @@ ipcMain.handle('plugins:pickAndInstall', async (event) => {
   if (r.canceled || !r.filePaths || !r.filePaths[0]) return { canceled: true };
   return launcherPlugins.install(r.filePaths[0]);
 });
+// Restart the launcher, for a setting Chromium only reads at start (Sharp
+// font). Not while something is being installed or launched: that work
+// would be cut off. Games and servers carry on -- they are detached -- and
+// the window reopens on Settings.
+ipcMain.handle('app:relaunch', () => {
+  if (launchWorkers.size || [...modpackInstalls.values()].some(st => st && !st.finished)) {
+    return { success: false, error: 'Something is being installed or launched. Restart once it has finished.' };
+  }
+  try { storage.set('reopenPage', 'settings.html'); } catch { /* opens on the home page then */ }
+  app.relaunch();
+  app.quit();
+  return { success: true };
+});
+
 // A font file for the launcher's text: picked, checked to be a font, and
 // copied into the launcher's own data folder so it does not depend on the
 // original staying where it was.
@@ -1516,6 +1530,15 @@ function createWindow() {
   // The shell, not a page. It holds the bars and frames whichever page is
   // open, so navigating stops throwing the bars away and building them again.
   win.loadFile('frontend/shell.html');
+  // Restarted from a page that asked to come back to it (app:relaunch):
+  // that page, once, instead of the home page.
+  try {
+    const back = storage.get('reopenPage', null);
+    if (back && /^[\w.-]+\.html$/i.test(back)) {
+      storage.delete('reopenPage');
+      win.webContents.once('did-finish-load', () => { try { win.webContents.send('shell-navigate', back); } catch { } });
+    }
+  } catch { /* the home page, then */ }
   // The window IS the shell, and nothing may replace it.
   //
   // A page lives in the shell's frame; the shell itself stays put, which is

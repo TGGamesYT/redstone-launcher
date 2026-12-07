@@ -18,9 +18,12 @@ started.
       Custom: a .ttf/.otf/.woff/.woff2, checked and copied into
       <userData>/fonts, loaded with an @font-face on every page; the name tag
       uses it too (tests/font-choice-test.mjs).
-- [ ] **Sharp font without a restart.** Chromium's NoFontAntialiasing is read
+- [x] **Sharp font without a restart.** Chromium's NoFontAntialiasing is read
       once, at start, for the whole app: given to one window alone it replaced
       Chromium's other feature settings and the page did not load at all.
+      Asked, and chose: keep the restart note, with a "Restart now" button
+      (app:relaunch) that restarts the launcher back onto Settings -- not
+      while something is being installed or launched.
 
 ---
 

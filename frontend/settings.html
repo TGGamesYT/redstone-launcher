@@ -1006,7 +1006,8 @@
            NoFontAntialiasing feature, set at start -- backend/main.js), and
            hard pixels on what the launcher draws itself (name tags). -->
       <label class="setting-toggle" data-tip="Draws all text with hard pixel edges and no smoothing -- right for the launcher's pixel font, jagged for a normal typeface, so switch it off if you have chosen one. Takes a restart."><input type="checkbox" id="sharp-font"> Sharp font</label>
-      <span id="font-smoothing-note" class="slider-value" style="display:none;opacity:0.75;font-size:12px;margin-left:8px;">Restart the launcher to see this</span>
+      <span id="font-smoothing-note" class="slider-value" style="display:none;opacity:0.75;font-size:12px;margin-left:8px;">Restart the launcher to see this
+        <button type="button" id="font-smoothing-restart" style="margin-left:8px;">Restart now</button></span>
       <br>
       <!-- Not "border radius": it rounds the panels, the buttons, the
            cards, the modals, the corner where the two bars meet and the
@@ -2076,6 +2077,14 @@
       const sharpFontCb = document.getElementById('sharp-font');
       const sharpWas = getSetting('sharpFont') !== false && (getSetting('fontSmoothing') || 'sharp') === 'sharp';
       sharpFontCb.checked = sharpWas;
+      // Chromium reads it once, at start, for the whole app, so it takes a
+      // restart -- which this button does, back to this page.
+      document.getElementById('font-smoothing-restart').addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        const r = await ipcRenderer.invoke('app:relaunch').catch(err => ({ success: false, error: err.message }));
+        if (r && r.success === false) { btn.disabled = false; alert(r.error); }
+      });
       sharpFontCb.addEventListener('change', () => {
         const on = sharpFontCb.checked;
         document.documentElement.dataset.smoothing = on ? 'sharp' : 'smooth';
