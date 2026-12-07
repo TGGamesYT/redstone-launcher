@@ -1,0 +1,8 @@
+{
+  "id": "compact-sidebar",
+  "name": "Compact sidebar",
+  "version": "1.0.0",
+  "description": "A narrower sidebar with smaller buttons. Styles only: no script, no permissions.",
+  "author": "Example",
+  "styles": ["style.css"]
+}

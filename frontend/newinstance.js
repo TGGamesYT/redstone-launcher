@@ -115,6 +115,8 @@
       .ni-fin label.ni-switch { display:flex; font-size:inherit; text-transform:none; letter-spacing:normal;
         opacity:1; margin:0; }
       .ni-fin .ni-contents .list li .t { flex:1; }
+      .ni-fin .lp-creator > label { display:block; font-size:11px; text-transform:uppercase; letter-spacing:0.05em;
+        opacity:0.65; margin-bottom:6px; }
       .ni-tabs { display:flex; gap:6px; margin-bottom:12px; padding:4px; border-radius:var(--border-radius);
         background:color-mix(in srgb, var(--text-color) 8%, transparent); }
       .ni-tabs button { flex:1; border:none; padding:8px 10px; cursor:pointer; border-radius:var(--border-radius);
@@ -1009,7 +1011,7 @@
       // An empty name is carried as empty -- clearing the field is a choice --
       // but there is no way to clear an ICON here, so a page that never had
       // one picked falls back to whatever the mod or pack brought.
-      prefill: carry ? { ...pre, name: carry.name, icon: carry.icon || pre.icon || null, extras: carry.extras || pre.extras } : pre,
+      prefill: carry ? { ...pre, name: carry.name, icon: carry.icon || pre.icon || null, extras: carry.extras || pre.extras, pluginSettings: carry.pluginSettings || pre.pluginSettings } : pre,
       server: isServer,
       // Back is the step before this one -- but when no loader has a build
       // for this version the loader step was skipped, so going back to it
@@ -1470,7 +1472,7 @@
     // one filled in for it: coming back should still show the placeholder.
     // `extras` rides along too, so a detour to change the version does not
     // throw away what was added.
-    const state = () => ({ name: name.value, icon, extras: extras.slice() });
+    const state = () => ({ name: name.value, icon, extras: extras.slice(), pluginSettings });
 
     const vChip = chip('Minecraft', version || 'from the pack', null,
       !opts.pack && opts.onChangeVersion ? () => opts.onChangeVersion(state()) : null);
@@ -1543,6 +1545,15 @@
         cb.onchange = () => { autoUpdate = cb.checked; };
         chipWrap.after(row);
       }).catch(() => { });
+    }
+
+    // ── launcher plugins' updaters ──
+    // The options plugins add for a new instance or server, the same cards
+    // as in its settings. Kept through detours like the rest.
+    const pluginSettings = pre.pluginSettings ? JSON.parse(JSON.stringify(pre.pluginSettings)) : {};
+    if (!opts.pack && !opts.project && window.LauncherPlugins) {
+      const sec = window.LauncherPlugins.creatorSection(opts.server ? 'server' : 'instance', pluginSettings);
+      if (sec) fields.appendChild(sec);
     }
 
     // ── what is going in ──
@@ -1693,6 +1704,9 @@
         icon: finalIcon || null,
         ...(autoUpdate ? { autoUpdateVersion: true } : {}),
         ...(jarPath ? { jarPath } : {}),
+        // Only the updaters switched on.
+        ...(Object.values(pluginSettings).some(c => c && c.enabled)
+          ? { pluginSettings: Object.fromEntries(Object.entries(pluginSettings).filter(([, c]) => c && c.enabled)) } : {}),
         // Only a dev instance has one, and it is what makes it one.
         ...(opts.project ? { project: opts.project } : {}),
       }, extras.length ? { ...pre, extras: extras.slice() } : pre);

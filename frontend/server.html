@@ -781,9 +781,10 @@
     $('dRestart').onclick = async () => { await ipcRenderer.invoke('restart-server', selectedServer.name); setTimeout(refreshDetailStatus, 600); };
     // The same settings as an instance's, in the creator's look
     // (instance-settings.js); the old form only if that did not load.
-    $('dEdit').onclick = () => {
+    $('dEdit').onclick = async () => {
       const srv = selectedServer;
       if (!srv) return;
+      try { if (window.LauncherPlugins) await window.LauncherPlugins.ready; } catch { }
       if (!(window.InstanceSettings && window.NewInstance)) return openServerModal(srv);
       $('dMenu').classList.remove('open');
       window.InstanceSettings.open({
@@ -1708,6 +1709,10 @@
             if (r && r.error) throw new Error(r.error);
             // Started from a plugin or a mod: put it in, which is the whole
             // reason that project was picked.
+            // Plugin updaters switched on on the last page.
+            if (profile.pluginSettings) {
+              await ipcRenderer.invoke('edit-server', { name, pluginSettings: profile.pluginSettings }).catch(() => { });
+            }
             const put = await installCarried(name, type, profile.version, carried);
             // And what was added on the last page, one after another so a
             // miss names the one that missed.
@@ -1839,6 +1844,7 @@
   <script src="iconpicker.js"></script>
   <script src="fitheight.js"></script>
   <script src="modpack-install.js"></script>
+  <script src="plugins.js"></script>
   <script src="newinstance.js"></script>
   <script src="instance-settings.js"></script>
   <script src="sidebar.js"></script>

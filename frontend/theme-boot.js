@@ -211,6 +211,33 @@
     if (blurOn(area) && blur > 0) root.classList.add(className);
   }
 
+  // ── launcher plugins' style sheets ──
+  // Every enabled plugin's CSS, cached from the last time the main process
+  // gave it (sidebar.js refreshes it), so a page does not flash without it.
+  // Before the user's own style sheet, which has the last word.
+  const pluginStyle = document.createElement('style');
+  pluginStyle.id = 'launcher-plugin-css';
+  const applyPlugins = (text) => {
+    pluginStyle.textContent = String(text || '');
+    const host = document.body || document.documentElement;
+    const own = document.getElementById('launcher-custom-css');
+    if (own && own.parentNode === host) host.insertBefore(pluginStyle, own);
+    else if (pluginStyle.parentNode !== host) host.appendChild(pluginStyle);
+  };
+  window.LauncherPluginCss = {
+    apply(text) {
+      try { localStorage.setItem('launcherPluginCss', String(text || '')); } catch { /* fine */ }
+      if (document.body) applyPlugins(text);
+      else document.addEventListener('DOMContentLoaded', () => applyPlugins(text), { once: true });
+    },
+  };
+  let cachedPluginCss = '';
+  try { cachedPluginCss = localStorage.getItem('launcherPluginCss') || ''; } catch { /* none */ }
+  if (cachedPluginCss) {
+    if (document.body) applyPlugins(cachedPluginCss);
+    else document.addEventListener('DOMContentLoaded', () => applyPlugins(cachedPluginCss), { once: true });
+  }
+
   // ── a style sheet of the user's own ──
   // Last in the document, so it beats the page's own styles and can move or
   // restyle anything the theme settings do not reach. Only with developer

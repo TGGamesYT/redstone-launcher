@@ -1,0 +1,9 @@
+/* Applied to every page of the launcher, after its own styles and before
+   the custom CSS in Settings. The theme's colours are variables, so a
+   plugin's look follows whatever theme is picked. */
+.sidebar a {
+  transform: scale(0.88);
+}
+.sidebar a:hover {
+  outline: 2px solid var(--secondary-color);
+}

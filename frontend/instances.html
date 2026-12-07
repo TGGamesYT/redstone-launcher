@@ -1653,6 +1653,8 @@
       return openOldEditModal(profile);
     }
     async function openInstanceSettings(profile, tab) {
+      // Plugins' options are a tab of their own; their list arrives async.
+      try { if (window.LauncherPlugins) await window.LauncherPlugins.ready; } catch { }
       let defaults = {};
       try {
         const [ramMin, ramMax] = await Promise.all([
@@ -6336,6 +6338,7 @@
   <script src="updateall.js"></script>
   <script src="fitheight.js"></script>
   <script src="modpack-install.js"></script>
+  <script src="plugins.js"></script>
   <script src="newinstance.js"></script>
   <script src="instance-settings.js"></script>
   <script src="sidebar.js"></script>

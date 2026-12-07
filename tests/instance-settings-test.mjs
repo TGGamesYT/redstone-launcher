@@ -32,6 +32,8 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
       if (ch === "loader:supported") return { success: true, offer: ["vanilla", "fabric", "forge"] };
       if (ch === "loader:versions") return { versions: ["52.0.1", "52.0.0"] };
       if (ch === "server:pickJar") return { file: "/tmp/my.jar", name: "my.jar", size: 2097152 };
+      if (ch === "plugins:list") return window.__plugins || [];
+      if (ch === "plugins:checkNow") { window.__checked = a; return { success: true, changed: true, changes: { version: "26.3" } }; }
       return null;
     },
   } });
@@ -39,6 +41,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
 <\/script>
 <script src="${path.join(FE, "modalfx.js")}"><\/script>
 <script src="${path.join(FE, "newinstance.js")}"><\/script>
+<script src="${path.join(FE, "plugins.js")}"><\/script>
 <script src="${path.join(FE, "instance-settings.js")}"><\/script>
 </body></html>`;
 fs.writeFileSync(path.join(OUT, "probe.html"), html);
@@ -142,6 +145,37 @@ await p.waitForTimeout(2000);
 await p.evaluate((t) => [...document.querySelectorAll(`${t} .ni-actions button`)].find(b => b.textContent === "Save").click(), top);
 await p.waitForTimeout(300);
 check("with one, it saves as your own jar", await p.evaluate(() => window.__saved && [window.__saved.loader, window.__saved.jar]), ["custom", "/tmp/my.jar"]);
+
+// ── a plugin's updater ──
+await p.evaluate(async () => {
+  window.__plugins = [{ id: "feed", name: "Feed", enabled: true, hosts: ["api.example.com"], updaters: [{
+    id: "pick", name: "Version from a feed", description: "", targets: ["instance"], schedules: ["daily", "time"], defaultSchedule: "daily",
+    options: [{ id: "url", type: "text", label: "Feed URL" }, { id: "snap", type: "toggle", label: "Snapshots too", default: false }],
+  }] }];
+  await window.LauncherPlugins.reload();
+  window.__saved = null;
+  window.InstanceSettings.open({ kind: "instance", profile: { id: "a", name: "P", version: "26.3", loader: "vanilla" },
+    onSave: async (st) => { window.__saved = JSON.parse(JSON.stringify(st)); } });
+});
+await p.waitForTimeout(500);
+check("a plugin with an updater for instances adds a Plugins tab", await tabs(), ["General*", "Java", "Plugins"]);
+await tab("Plugins");
+await p.click(`${top} .lp-card .ni-switch input`);
+check("switched on, it shows when it checks and its own options",
+  await labels(), ["When it checks", "Feed URL"]);
+await p.selectOption(`${top} .lp-card select`, "time");
+await p.fill(`${top} .lp-card input[type=text]`, "https://api.example.com/v");
+await p.screenshot({ path: path.join(OUT, "plugins.png") });
+await p.evaluate((t) => [...document.querySelectorAll(`${t} .lp-check button`)][0].click(), top);
+await p.waitForTimeout(200);
+check("Check now asks for this instance with the options as they are",
+  await p.evaluate(() => [window.__checked.kind, window.__checked.id, window.__checked.key, window.__checked.cfg.options.url]),
+  ["instance", "a", "feed/pick", "https://api.example.com/v"]);
+check("and says what changed", await p.$eval(`${top} .lp-check span`, s => s.textContent), "Changed: version → 26.3");
+await p.evaluate((t) => [...document.querySelectorAll(`${t} .ni-actions button`)].find(b => b.textContent === "Save").click(), top);
+await p.waitForTimeout(300);
+check("Save carries the plugin's settings", await p.evaluate(() => window.__saved && window.__saved.plugin["feed/pick"]),
+  { enabled: true, schedule: "time", options: { url: "https://api.example.com/v" }, time: "06:00" });
 
 check("no page errors", errors, []);
 await browser.close();

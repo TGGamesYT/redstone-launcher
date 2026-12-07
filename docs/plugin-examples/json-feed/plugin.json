@@ -1,0 +1,11 @@
+{
+  "id": "json-feed",
+  "name": "Version from a JSON feed",
+  "version": "1.0.0",
+  "description": "Reads a JSON file you host and puts the instance or server on the version (and loader) it names.",
+  "author": "Example",
+  "script": "plugin.js",
+  "permissions": {
+    "hosts": ["raw.githubusercontent.com"]
+  }
+}

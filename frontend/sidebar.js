@@ -404,6 +404,14 @@ ipcRenderer.on('settings-updated', (_e, settings) => {
   } catch { /* ignore */ }
 });
 
+// Launcher plugins' style sheets: now, and whenever plugins are added,
+// removed, switched on or off.
+const refreshPluginCss = () => ipcRenderer.invoke('plugins:styles')
+  .then(css => { if (window.LauncherPluginCss) window.LauncherPluginCss.apply(css || ''); })
+  .catch(() => { /* no plugins */ });
+refreshPluginCss();
+ipcRenderer.on('plugins-changed', refreshPluginCss);
+
 ipcRenderer.invoke('get-settings').then(settings => {
   try { applyTheme(settings); } catch (e) { console.warn('theme failed to apply', e); }
   // The real settings may differ from the cache the boot script used -- a

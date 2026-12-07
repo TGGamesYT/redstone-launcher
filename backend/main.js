@@ -9,7 +9,7 @@ import fs from 'fs';
 const fsp = fs.promises;
 import { ssim } from "ssim.js";
 import sharp from "./sharp-asar.js";
-import { shell, app, BrowserWindow, ipcMain, dialog, utilityProcess, nativeImage } from 'electron';
+import { shell, app, BrowserWindow, ipcMain, dialog, utilityProcess, nativeImage, session as electronSession, net as electronNet } from 'electron';
 import { vanilla, fabric, quilt, forge, neoforge } from 'tomate-loaders';
 import { getLaunchConfig, resolveNeoForgeVersion, resolveForgeVersion, neoPrefix, compareVersions as loaderCompareVersions } from './loader-versions.js';
 import { Client } from 'minecraft-launcher-core';
@@ -21,6 +21,7 @@ import serverJoin from './server-join.js';
 import upnp from './upnp.js';
 import relayClient from './relayClient.js';
 import e4mc from './e4mc.js';
+import { createPlugins } from './plugins.js';
 import fileManager from './fileManager.js';
 import serverpack from './serverpack.js';
 import { deliverToEveryFrame } from './ipcframes.js';
@@ -1033,6 +1034,69 @@ if (!sortStore.has("customOrder")) sortStore.set("customOrder", []);
 
 const dataDir = path.join(app.getPath('userData'));
 const profilesPath = path.join(dataDir, 'profiles.json');
+
+// Launcher plugins. A plugin's script only ever DECIDES -- a version, a
+// loader, a loader version -- and these hooks are where the launcher carries
+// a checked decision out, through the same code as the settings. See
+// backend/plugins.js for what a script can and cannot reach.
+const launcherPlugins = createPlugins({
+  electron: { BrowserWindow, ipcMain, session: electronSession, net: electronNet },
+  dir: path.join(dataDir, 'plugins'),
+  storage,
+  hooks: {
+    targets: async () => {
+      const out = [];
+      for (const p of await loadProfiles()) {
+        out.push({ kind: 'instance', id: p.id, name: p.name, version: p.version, loader: p.loader || 'vanilla',
+          loaderVersion: p.loaderVersion || '', pluginSettings: p.pluginSettings || {}, running: isInstanceRunning(p.id) });
+      }
+      for (const sv of (serverManager.getServers() || [])) {
+        out.push({ kind: 'server', id: sv.name, name: sv.name, version: sv.version, loader: String(sv.type || 'vanilla').toLowerCase(),
+          loaderVersion: sv.loaderVersion || '', pluginSettings: sv.pluginSettings || {}, running: sv.status === 'running' || !!sv.process });
+      }
+      return out;
+    },
+    versions: async () => {
+      const m = await getVersionManifest();
+      return { latest: m.latest, ids: m.versions.map(v => v.id) };
+    },
+    apply: async (kind, id, changes, who) => {
+      if (kind === 'server') {
+        let java = 'java';
+        try { if (changes.version) java = await getJavaForMinecraft(changes.version); } catch { /* system java */ }
+        const r = await serverManager.editServer(id, { version: changes.version, type: changes.loader, loaderVersion: changes.loaderVersion }, java);
+        sendEverywhere('servers-changed');
+        return r;
+      }
+      if (changes.loader !== undefined || changes.loaderVersion !== undefined) {
+        const raw = JSON.parse(fs.readFileSync(profilesPath, 'utf8'));
+        const p = raw.find(x => String(x.id) === String(id));
+        if (!p) throw new Error('Instance not found');
+        if (changes.loader !== undefined) p.loader = changes.loader;
+        if (changes.loaderVersion !== undefined) p.loaderVersion = changes.loaderVersion;
+        else if (changes.loader !== undefined) p.loaderVersion = '';
+        saveProfiles(raw);
+      }
+      if (changes.version) {
+        const r = await changeInstanceVersion(id, changes.version);
+        if (r && r.success === false) throw new Error(r.error);
+      }
+      broadcastProfiles(await loadProfiles());
+      devtoolsLog(`[plugins] ${who} changed instance ${id}: ${JSON.stringify(changes)}`);
+    },
+    log: (m) => devtoolsLog(m),
+    changed: () => sendEverywhere('plugins-changed'),
+  },
+});
+// Adding one: a folder picked in the OS's dialog, its plugin.json checked
+// and the folder copied in. Nothing in it runs by being added.
+ipcMain.handle('plugins:pickAndInstall', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || undefined;
+  const r = await dialog.showOpenDialog(win, { title: 'The plugin\'s folder (the one with plugin.json in it)', properties: ['openDirectory'] });
+  if (r.canceled || !r.filePaths || !r.filePaths[0]) return { canceled: true };
+  return launcherPlugins.install(r.filePaths[0]);
+});
+ipcMain.handle('plugins:openDir', () => shell.openPath(path.join(dataDir, 'plugins')));
 const playersPath = path.join(dataDir, 'players.json');
 const JAVA_DIR = path.join(dataDir, "java_runtimes");
 const notificationsPath = path.join(dataDir, 'notifications.json');
@@ -1677,6 +1741,11 @@ if (!gotTheLock) {
     // launcher is open, instead of only when their page is opened.
     setTimeout(() => { autoUpdateTrackedInstances().catch(() => {}); }, 8000);
     setInterval(() => { autoUpdateTrackedInstances().catch(() => {}); }, 15 * 60 * 1000);
+
+    // Launcher plugins (backend/plugins.js): their style sheets, and their
+    // updaters on the schedules people picked for them.
+    try { launcherPlugins.load(); launcherPlugins.startTimer(); }
+    catch (e) { devtoolsLog("[plugins] could not start:", e.message); }
 
     // Keep auto-updating shortcut icons (e.g. server icons) fresh.
     refreshShortcutIcons().catch(() => {});
@@ -2531,6 +2600,8 @@ ipcMain.on('create-profile', async (event, profile) => {
     launchArgs: profile.launchArgs || "",
     ramMin: profile.ramMin || null,
     ramMax: profile.ramMax || null,
+    // Plugin updaters switched on while it was being made.
+    ...(profile.pluginSettings && typeof profile.pluginSettings === "object" ? { pluginSettings: profile.pluginSettings } : {}),
     created: Date.now(),
     lastUsed: Date.now()
   };
@@ -4019,6 +4090,9 @@ async function launchProfileCore({ profileId, playerId, quickplaybool, quickplay
   // The old whole-instance log still starts fresh with the newest launch;
   // the per-run consoles are what keep the earlier ones.
   instanceLogs.delete(profileId);
+  // Plugin updaters set to run "each time it starts", before anything reads
+  // the version this launch is going to use.
+  try { await launcherPlugins.beforeStart("instance", profileId); } catch { /* non-fatal */ }
   // Pick up any dev-mod builds produced while the launcher wasn't watching.
   try { await syncDevMods("instance", profileId); } catch { /* non-fatal */ }
   // A totem pack set to follow the account is rebuilt here: the skin may have
@@ -4568,6 +4642,9 @@ function adoptRunningServers() {
 }
 
 ipcMain.handle("start-server", async (event, id) => {
+  // Plugin updaters set to run "each time it starts", before its Java and
+  // jar are worked out from the version.
+  try { await launcherPlugins.beforeStart("server", id); } catch { /* non-fatal */ }
   const java = await resolveServerJava(id);
   // Before launch, (re)merge + host this server's resource packs so
   // server.properties reflects the current pack list. Uses the relay tunnel if
@@ -16702,7 +16779,10 @@ async function trackedVersionFor(profile) {
   return (cur && cur.type === "release") ? manifest.latest.release : manifest.latest.snapshot;
 }
 
-ipcMain.handle("change-instance-version", async (event, { profileId, newVersion }) => {
+// Moving an instance to another Minecraft version, its mods with it. Shared
+// by the settings and by launcher plugins (backend/plugins.js), which decide
+// a version and leave the moving to this.
+async function changeInstanceVersion(profileId, newVersion) {
   try {
     if (!newVersion) return { success: false, error: "No version given" };
     // The raw file, not loadProfiles(), which hands back a SORTED copy —
@@ -16746,7 +16826,8 @@ ipcMain.handle("change-instance-version", async (event, { profileId, newVersion 
   } catch (err) {
     return { success: false, error: err.message };
   }
-});
+}
+ipcMain.handle("change-instance-version", (event, { profileId, newVersion }) => changeInstanceVersion(profileId, newVersion));
 
 // Scan an instance's ".toupdate" files for newly-available compatible versions.
 ipcMain.handle("scan-instance-toupdate", async (event, { profileId }) => {

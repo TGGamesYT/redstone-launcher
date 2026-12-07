@@ -9,6 +9,35 @@ started.
 
 ---
 
+## 0. Round 87
+
+- [ ] **Cape feels made of nothing now.** (Round 86 overcorrected.)
+- [ ] **Shadow and name tag move a little when spun; tag drifts left/right
+      even when the spin is perfectly level.**
+- [ ] **Name tag text not sharp: the Minecraft font should be crisp pixels
+      everywhere.**
+- [ ] **Home page skin renders: no shadow/name tag option, and an old name
+      label under the render that should go.**
+- [ ] **Add-to-instance: a confirm that adds and returns to the creator;
+      things already coming (the mod it was made from, the pack's mods,
+      dependencies) shown as added.**
+- [ ] **Add-to-instance: a stray strip at the top without the background;
+      datapacks cannot be added.**
+- [ ] **Sidebar provider icon swaps first, then spins: it should swap when it
+      is edge-on (invisible) mid-spin.**
+- [ ] **Instance made from a mod/modpack: a toggle to keep it on that
+      project's newest build for the same Minecraft version, and auto-update
+      must not move to a version the project has no build for.**
+- [ ] **Icon picker: blocks/items/mobs in their own scrolling part; the
+      icons of the project it was made from and added mods missing on a new
+      instance; dev project instances show nothing of the mod.**
+- [ ] **Random crashes after the first launch (exit 3221225477 / 0xC0000005,
+      "Requested post effect does not exist: minecraft:end_of_frame").**
+- [ ] **Edit modal uses yet another tab strip, with no animation: use the
+      existing animated one.**
+
+---
+
 ## 0. Round 86
 
 - [x] **Scrollbar still appears when switching instance tabs.** The detail
@@ -50,9 +79,15 @@ started.
       Modpack where they apply. Servers open the same editor (kind as a chip,
       Java args, the jar for one that runs its own); the server creator got
       "Your own jar", the one thing only the old form could make.
-- [ ] **Launcher plugins, with docs.** Layout/CSS, instance and server options
-      (e.g. version/loader from a fetched JSON on a schedule); limited to
-      changing settings, never downloading or running files.
+- [x] **Launcher plugins, with docs.** backend/plugins.js, docs/plugins.md,
+      two examples in docs/plugin-examples. A plugin is a folder: CSS for every
+      page, and/or a script adding "updaters" (options on instances/servers,
+      in their settings and on the creator's last page, run each start / at
+      startup / daily / every N hours / at a time). The script runs in a
+      sandboxed hidden window: no Node, its own requests all cancelled, reads
+      only https from hosts its plugin.json lists, and can only return
+      { version, loader, loaderVersion }, each checked, which the launcher
+      carries out itself. Tested in Electron (tests/plugins-test.mjs).
 
 ---
 

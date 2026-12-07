@@ -643,6 +643,9 @@
       word-break: break-all;
       line-height: 1.2;
     }
+    .plugin-row { border:1px solid var(--border-dark); border-radius:var(--border-radius); padding:10px 12px; margin-top:10px; max-width:720px; }
+    .plugin-head { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .plugin-error { color:#ffb4b4; }
 </style>
   <script src="uimodal.js"></script>
 </head>
@@ -1174,6 +1177,22 @@
           <span id="custom-css-state"></span>
         </div>
       </div>
+
+      <!-- Launcher plugins: style sheets and instance/server updaters that
+           people add as folders. What one may do is backend/plugins.js. -->
+      <h3 style="margin-top:30px;">Plugins</h3>
+      <p class="relay-backend-about">
+        A plugin can restyle the launcher and add options to instances and servers that
+        pick their version or loader on a schedule. It cannot download or run files: it
+        decides, and the launcher does the rest from its usual sources.
+      </p>
+      <div class="ccss-row">
+        <button type="button" id="plugins-add">Add a plugin…</button>
+        <button type="button" id="plugins-folder">Open the plugins folder</button>
+        <button type="button" id="plugins-reload">Reload</button>
+        <button type="button" id="plugins-docs">How to write one</button>
+      </div>
+      <div id="plugins-list"></div>
     </div>
 
     <!-- === Suggestions === -->
@@ -2246,6 +2265,67 @@
             if (r && r.success) show({ ...now, ...r, e4mcAvailable: now.e4mcAvailable });
           });
         }
+      })();
+
+      // ── plugins ──
+      (() => {
+        const listEl = document.getElementById('plugins-list');
+        const paint = (list) => {
+          listEl.innerHTML = '';
+          if (!list || !list.length) {
+            listEl.innerHTML = '<div class="relay-backend-about">None yet.</div>';
+            return;
+          }
+          for (const p of list) {
+            const row = document.createElement('div');
+            row.className = 'plugin-row';
+            const what = [p.hasStyles ? 'styles' : null, p.updaters && p.updaters.length ? `${p.updaters.length} updater${p.updaters.length === 1 ? '' : 's'}` : null].filter(Boolean).join(', ');
+            const head = document.createElement('div');
+            head.className = 'plugin-head';
+            const t = document.createElement('label');
+            t.className = 'setting-toggle';
+            t.innerHTML = '<input type="checkbox"> <span></span>';
+            t.querySelector('span').textContent = `${p.name}${p.version ? ' ' + p.version : ''}`;
+            const cb = t.querySelector('input');
+            cb.checked = !!p.enabled;
+            cb.disabled = !p.id;
+            cb.onchange = async () => paint(await ipcRenderer.invoke('plugins:setEnabled', { id: p.id, enabled: cb.checked }));
+            const rm = document.createElement('button');
+            rm.type = 'button';
+            rm.textContent = 'Remove';
+            rm.onclick = async () => {
+              if (!confirm(`Remove the plugin "${p.name}"? Its folder is deleted.`)) return;
+              const r = await ipcRenderer.invoke('plugins:remove', { id: p.id, folder: p.folder });
+              paint(r && r.list);
+            };
+            head.append(t, rm);
+            row.appendChild(head);
+            const info = document.createElement('div');
+            info.className = 'relay-backend-about';
+            info.textContent = [p.description, p.author ? 'By ' + p.author : null, what || null,
+              p.hosts && p.hosts.length ? 'Reads from: ' + p.hosts.join(', ') : null].filter(Boolean).join(' · ');
+            row.appendChild(info);
+            if (p.error) {
+              const err = document.createElement('div');
+              err.className = 'relay-backend-about plugin-error';
+              err.textContent = 'Problem: ' + p.error;
+              row.appendChild(err);
+            }
+            listEl.appendChild(row);
+          }
+        };
+        const refresh = () => ipcRenderer.invoke('plugins:list').then(paint).catch(() => paint([]));
+        refresh();
+        ipcRenderer.on('plugins-changed', refresh);
+        document.getElementById('plugins-add').onclick = async () => {
+          const r = await ipcRenderer.invoke('plugins:pickAndInstall');
+          if (!r || r.canceled) return;
+          if (!r.success) { alert('That folder is not a plugin: ' + r.error); return; }
+          paint(r.list);
+        };
+        document.getElementById('plugins-folder').onclick = () => ipcRenderer.invoke('plugins:openDir');
+        document.getElementById('plugins-reload').onclick = async () => paint(await ipcRenderer.invoke('plugins:reload'));
+        document.getElementById('plugins-docs').onclick = () => require('electron').shell.openExternal('https://github.com/TGGamesYT/redstone-launcher/blob/main/docs/plugins.md');
       })();
 
       const cssWrap = document.getElementById('custom-css-wrap');
