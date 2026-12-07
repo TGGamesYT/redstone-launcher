@@ -988,8 +988,19 @@
         <option value="Tahoma">Tahoma</option>
         <option value="Courier New">Courier New</option>
         <option value="Times New Roman">Times New Roman</option>
-        <option value="Custom">Custom (system)</option>
+        <option value="System">System (a font installed on this computer)</option>
+        <option value="Custom">Custom (a font file)</option>
       </select>
+      <!-- System: any installed font, by name. Custom: a font file, copied
+           into the launcher's data folder (font:pick in main.js). -->
+      <div id="font-system-row" style="display:none;margin-top:8px;">
+        <input type="text" id="font-system-name" list="font-system-list" placeholder="Segoe UI" class="narrow-select" autocomplete="off" />
+        <datalist id="font-system-list"></datalist>
+      </div>
+      <div id="font-custom-row" style="display:none;margin-top:8px;">
+        <button type="button" id="font-custom-pick">Choose a font file…</button>
+        <span id="font-custom-name" class="slider-value" style="margin-left:8px;opacity:0.8;"></span>
+      </div>
       <br>
       <!-- Sharp font: no anti-aliasing on any text (Chromium's
            NoFontAntialiasing feature, set at start -- backend/main.js), and
@@ -1296,6 +1307,9 @@
       font: "Pixel",
       fontSmoothing: "sharp",
       sharpFont: true,
+      systemFont: "",
+      customFontFile: null,
+      customFontName: null,
       borderRadius: 25,
       autoUpdates: true,
       discordPresence: true,
@@ -1347,7 +1361,7 @@
     // save they have to follow.
     const THEME_KEYS = [
       'baseColor', 'secondaryColor', 'thirdColor', 'autoThird', 'textColor',
-      'font', 'fontSmoothing', 'sharpFont', 'borderRadius', 'themeBrightness', 'background',
+      'font', 'systemFont', 'customFontFile', 'customFontName', 'fontSmoothing', 'sharpFont', 'borderRadius', 'themeBrightness', 'background',
       'customCss', 'devMode',
     ];
     let _barsSoon = null;
@@ -1465,7 +1479,7 @@
       // A theme that is somehow empty still changes the colours, so the
       // fields a theme always has are covered whatever it says.
       for (const k of ['baseColor', 'secondaryColor', 'thirdColor', 'autoThird',
-        'textColor', 'font', 'fontSmoothing', 'sharpFont', 'borderRadius']) keys.add(k);
+        'textColor', 'font', 'systemFont', 'customFontFile', 'customFontName', 'fontSmoothing', 'sharpFont', 'borderRadius']) keys.add(k);
       if (t && t.include && t.include.background) keys.add('background');
       if (t && t.include && t.include.layout) keys.add('homeLayout');
       if (t && t.include && t.include.blur !== false && t.theme && 'interfaceBlur' in t.theme) keys.add('interfaceBlur');
@@ -2004,12 +2018,57 @@
 
       // === Other Settings ===
       const fontSelect = document.getElementById('font-selector');
-      fontSelect.value = getSetting('font');
-      fontSelect.addEventListener('change', () => {
-        const updateObj = { font: fontSelect.value };
+      const sysRow = document.getElementById('font-system-row'), sysName = document.getElementById('font-system-name');
+      const fileRow = document.getElementById('font-custom-row'), fileName = document.getElementById('font-custom-name');
+      const saveFont = (updateObj) => {
         ipcRenderer.send('save-settings', updateObj);
         const cached = JSON.parse(localStorage.getItem('launcherTheme') || '{}');
-        localStorage.setItem('launcherTheme', JSON.stringify({ ...cached, ...updateObj }));
+        const next = { ...cached, ...updateObj };
+        localStorage.setItem('launcherTheme', JSON.stringify(next));
+        if (window.LauncherFont) document.documentElement.style.setProperty('--text-font', window.LauncherFont.familyFor(next));
+      };
+      const showFontRows = () => {
+        sysRow.style.display = fontSelect.value === 'System' ? '' : 'none';
+        fileRow.style.display = fontSelect.value === 'Custom' ? '' : 'none';
+        const f = getSetting('customFontName');
+        fileName.textContent = f ? f : 'none chosen';
+      };
+      // "Custom" used to mean a system font and named none; with no file
+      // chosen it is shown as what it was.
+      fontSelect.value = getSetting('font') === 'Custom' && !getSetting('customFontFile') ? 'System' : getSetting('font');
+      sysName.value = getSetting('systemFont') || '';
+      showFontRows();
+      fontSelect.addEventListener('change', () => {
+        showFontRows();
+        if (fontSelect.value === 'Custom' && !getSetting('customFontFile')) return document.getElementById('font-custom-pick').click();
+        saveFont({ font: fontSelect.value });
+      });
+      let sysTimer = null;
+      sysName.addEventListener('input', () => {
+        clearTimeout(sysTimer);
+        sysTimer = setTimeout(() => saveFont({ font: 'System', systemFont: sysName.value.trim() }), 300);
+      });
+      // The installed fonts, to pick from, where Chromium can list them.
+      (async () => {
+        try {
+          if (!window.queryLocalFonts) return;
+          const fams = [...new Set((await window.queryLocalFonts()).map(f => f.family))].sort();
+          const dl = document.getElementById('font-system-list');
+          for (const f of fams) { const o = document.createElement('option'); o.value = f; dl.appendChild(o); }
+        } catch { /* typed by name, then */ }
+      })();
+      document.getElementById('font-custom-pick').addEventListener('click', async () => {
+        const r = await ipcRenderer.invoke('font:pick');
+        if (!r || !r.success) {
+          if (r && r.error) alert(r.error);
+          fontSelect.value = getSetting('font') === 'Custom' && getSetting('customFontFile') ? 'Custom' : (getSetting('font') || 'Pixel');
+          showFontRows();
+          return;
+        }
+        settings.customFontFile = r.file; settings.customFontName = r.name;
+        saveFont({ font: 'Custom', customFontFile: r.file, customFontName: r.name });
+        fontSelect.value = 'Custom';
+        showFontRows();
       });
 
       // Sharp font: hard edges on what the launcher draws itself, and the

@@ -370,7 +370,8 @@ function applyTheme(settings) {
   // text needs a dark edge and dark text a light one, which is a question
   // about the text colour's brightness and so cannot be asked in CSS.
   document.documentElement.style.setProperty('--text-outline', outlineFor(textColor));
-  document.documentElement.style.setProperty('--text-font', textFont);
+  document.documentElement.style.setProperty('--text-font',
+    window.LauncherFont ? window.LauncherFont.familyFor(settings) : textFont);
   // How glyphs are rasterised: an attribute rather than a variable, since
   // -webkit-font-smoothing takes a keyword and not a custom property.
   document.documentElement.dataset.smoothing = settings.fontSmoothing || 'sharp';

@@ -27,6 +27,40 @@
   // Set here rather than from the shell because this is the first script on
   // every page: a class added any later would show a frame with two title
   // bars in it for a frame or two.
+  // ── the launcher's font ──
+  // "System" is any font installed on the computer, by name; "Custom" is a
+  // font file the user picked, copied into the launcher's data folder and
+  // loaded from there. (Before these, "Custom (system)" set the font to the
+  // word "Custom", which named no font at all.)
+  window.LauncherFont = (() => {
+    const FACE = 'LauncherCustomFont';
+    const fileUrl = (p) => {
+      const norm = String(p).replace(/\\/g, '/');
+      return 'file://' + (norm.startsWith('/') ? '' : '/') + encodeURI(norm).replace(/#/g, '%23');
+    };
+    const ensureFace = (file) => {
+      let st = document.getElementById('launcher-custom-font-face');
+      const css = `@font-face { font-family: '${FACE}'; src: url("${fileUrl(file)}"); font-display: block; }`;
+      if (st && st.textContent === css) return;
+      if (!st) {
+        st = document.createElement('style');
+        st.id = 'launcher-custom-font-face';
+        (document.head || document.documentElement).appendChild(st);
+      }
+      st.textContent = css;
+    };
+    const familyFor = (s) => {
+      s = s || {};
+      if (s.font === 'Custom' && s.customFontFile) { ensureFace(s.customFontFile); return `'${FACE}', sans-serif`; }
+      if (s.font === 'System' || s.font === 'Custom') {
+        const n = String(s.systemFont || '').replace(/["'\\;{}]/g, '').trim();
+        return n ? `"${n}", sans-serif` : 'sans-serif';
+      }
+      return s.font || 'Pixel';
+    };
+    return { familyFor, FACE };
+  })();
+
   let framed = false;
   try { framed = window.parent !== window; } catch { framed = true; }
   if (framed) {
@@ -120,7 +154,7 @@
     const tc = hex(cached.textColor) || [255, 255, 255];
     const lum = (0.2126 * tc[0] + 0.7152 * tc[1] + 0.0722 * tc[2]) / 255;
     set('--text-outline', lum > 0.5 ? 'rgba(0, 0, 0, 0.85)' : 'rgba(255, 255, 255, 0.85)');
-    set('--text-font', cached.font);
+    set('--text-font', window.LauncherFont.familyFor(cached));
     if (cached.borderRadius !== undefined) set('--border-radius', cached.borderRadius + 'px');
   }
   // Before the first paint, so text is never drawn smoothed and then

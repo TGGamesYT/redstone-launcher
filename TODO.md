@@ -9,6 +9,21 @@ started.
 
 ---
 
+## 0. Round 92
+
+- [x] **A font file for the launcher; "Custom (system)" split into System and
+      Custom.** "Custom (system)" set the font to the word "Custom", which
+      names no font, so it fell back silently. System: an installed font by
+      name (suggested from the installed ones where Chromium lists them).
+      Custom: a .ttf/.otf/.woff/.woff2, checked and copied into
+      <userData>/fonts, loaded with an @font-face on every page; the name tag
+      uses it too (tests/font-choice-test.mjs).
+- [ ] **Sharp font without a restart.** Chromium's NoFontAntialiasing is read
+      once, at start, for the whole app: given to one window alone it replaced
+      Chromium's other feature settings and the page did not load at all.
+
+---
+
 ## 0. Round 91
 
 - [x] **The cape can get stuck in the head at the top, where it is close to

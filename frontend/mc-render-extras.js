@@ -222,7 +222,8 @@
   function uiFont() {
     let f = '';
     try { f = getComputedStyle(document.documentElement).getPropertyValue('--text-font'); } catch { /* none */ }
-    f = String(f || '').trim().replace(/^['"]|['"]$/g, '');
+    // The first family of the list ("'LauncherCustomFont', sans-serif").
+    f = String(f || '').split(',')[0].trim().replace(/^['"]|['"]$/g, '');
     return f || 'Pixel';
   }
   function sharpFont() {

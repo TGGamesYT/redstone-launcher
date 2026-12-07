@@ -954,6 +954,11 @@ const DEFAULT_SETTINGS = {
   // Settings' "Sharp font": hard pixels on what the launcher draws itself
   // (name tags), and fontSmoothing "sharp" for the pages.
   sharpFont: true,
+  // Settings' font: "System" names an installed font (systemFont); "Custom"
+  // is a font file copied into <userData>/fonts (customFontFile).
+  systemFont: "",
+  customFontFile: null,
+  customFontName: null,
   // The roundest the slider goes. Square corners were the default only
   // because zero is what a number defaults to, and the launcher is drawn to
   // be round.
@@ -1138,6 +1143,35 @@ ipcMain.handle('plugins:pickAndInstall', async (event) => {
   const r = await dialog.showOpenDialog(win, { title: 'The plugin\'s folder (the one with plugin.json in it)', properties: ['openDirectory'] });
   if (r.canceled || !r.filePaths || !r.filePaths[0]) return { canceled: true };
   return launcherPlugins.install(r.filePaths[0]);
+});
+// A font file for the launcher's text: picked, checked to be a font, and
+// copied into the launcher's own data folder so it does not depend on the
+// original staying where it was.
+ipcMain.handle('font:pick', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || undefined;
+  const r = await dialog.showOpenDialog(win, {
+    title: 'A font for the launcher',
+    filters: [{ name: 'Fonts', extensions: ['ttf', 'otf', 'woff', 'woff2'] }],
+    properties: ['openFile'],
+  });
+  if (r.canceled || !r.filePaths || !r.filePaths[0]) return { success: false, canceled: true };
+  const from = r.filePaths[0];
+  try {
+    const head = Buffer.alloc(4);
+    const fd = fs.openSync(from, 'r'); fs.readSync(fd, head, 0, 4, 0); fs.closeSync(fd);
+    const sig = head.toString('latin1');
+    const ok = sig === 'OTTO' || sig === 'true' || sig === 'wOFF' || sig === 'wOF2' || head.readUInt32BE(0) === 0x00010000;
+    if (!ok) return { success: false, error: 'That is not a font file (TrueType, OpenType or WOFF).' };
+    const dir = path.join(dataDir, 'fonts');
+    fs.mkdirSync(dir, { recursive: true });
+    const name = path.basename(from);
+    const safe = name.replace(/[^A-Za-z0-9._ -]/g, '_');
+    const dest = path.join(dir, `${Date.now().toString(36)}-${safe}`);
+    fs.copyFileSync(from, dest);
+    // Only the newest one is kept.
+    for (const f of fs.readdirSync(dir)) { if (path.join(dir, f) !== dest) { try { fs.rmSync(path.join(dir, f), { force: true }); } catch { } } }
+    return { success: true, file: dest, name: name.replace(/\.(ttf|otf|woff2?)$/i, '') };
+  } catch (e) { return { success: false, error: 'Could not use that font: ' + e.message }; }
 });
 ipcMain.handle('plugins:openDir', () => shell.openPath(path.join(dataDir, 'plugins')));
 const playersPath = path.join(dataDir, 'players.json');
@@ -7334,7 +7368,7 @@ ipcMain.handle("suggest:mine", async () => suggestCall({ op: "mine" }));
 // What a theme is, always: how the launcher is coloured and lettered.
 const THEME_FIELDS = [
   "baseColor", "secondaryColor", "thirdColor", "autoThird",
-  "textColor", "font", "fontSmoothing", "sharpFont", "borderRadius",
+  "textColor", "font", "systemFont", "customFontFile", "customFontName", "fontSmoothing", "sharpFont", "borderRadius",
   // How bright the theme is, which is as much a part of how it looks as
   // the colours it is made of.
   "themeBrightness",
