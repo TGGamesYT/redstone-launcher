@@ -1,0 +1,29 @@
+name: Font rasterising test (Windows)
+
+# By hand only. Renders the launcher's pixel font in Electron on Windows and
+# counts hard and anti-aliased pixels per font file and size. See
+# scripts/font-raster/main.cjs.
+on:
+  workflow_dispatch:
+
+jobs:
+  fonts:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Electron
+        run: npm i --ignore-scripts && node node_modules/electron/install.js
+      - name: Render
+        shell: pwsh
+        env:
+          FONT_OUT: ${{ runner.temp }}\fonts
+        run: npx electron scripts/font-raster/main.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fonts
+          path: ${{ runner.temp }}\fonts
