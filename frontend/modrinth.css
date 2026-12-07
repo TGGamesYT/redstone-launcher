@@ -502,3 +502,10 @@
 .api-toggle.target-btn .target-name:empty { display: none; }
 .api-toggle.target-btn .target-name { font-size: 12px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .api-toggle.target-btn.active { background: var(--base-color); }
+
+/* Collect mode (the new-instance creator's list): an added project reads as
+   chosen, in the base colour, until it is taken off again. */
+.project-actions button.collected {
+  background: var(--base-color);
+  border-color: var(--secondary-color);
+}

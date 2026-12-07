@@ -37,9 +37,13 @@ started.
       hover spin when it slows down to it instead of stopping.
 - [x] **Cape looked like it was made of the body's material.** Its own lighter,
       less damped spring, with flutter and a twist.
-- [ ] **Finalize: a button opening install-into (collect mode) instead of the
-      search; remove "More settings"; modern instance settings with every
-      option; same creator/editor for servers.**
+- [x] **Finalize: a button opening install-into instead of the search.** It
+      opens the mod browser over the page in a "collect" mode for the chosen
+      version and loader: Add/Added put things on the page's list (kept through
+      version/loader detours), installed once the instance or server exists.
+- [x] **"More settings" is useless now.** Removed.
+- [ ] **Instance settings are still the old creator; modernize it with every
+      option; same creator and editor for servers.**
 - [ ] **Launcher plugins, with docs.** Layout/CSS, instance and server options
       (e.g. version/loader from a fetched JSON on a schedule); limited to
       changing settings, never downloading or running files.

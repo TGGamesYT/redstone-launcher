@@ -261,6 +261,13 @@
     // the instance.
     const mrParams = new URLSearchParams(window.location.search);
     const installMode = mrParams.get('install') === '1';
+    // Collect mode: the same page, opened over the new-instance creator's last
+    // page before the instance exists. Nothing is downloaded here: the buttons
+    // add to (and take off) the creator's list, which is installed once the
+    // instance has been made. The creator hands over its list as
+    // window.parent.__niCollect.
+    const collectMode = installMode && mrParams.get('collect') === '1';
+    const collector = collectMode ? (() => { try { return window.parent.__niCollect || null; } catch { return null; } })() : null;
     // The kind being installed: where the page was opened from, then
     // whichever tab is picked -- any kind the target can take, not only the
     // one tab it was opened from.
@@ -268,7 +275,7 @@
     const _installServerId = mrParams.get('serverId'); // present when installing into a server
     const installInstance = installMode ? {
       id: _installServerId || mrParams.get('instanceId'),
-      isServer: !!_installServerId,
+      isServer: !!_installServerId || (collectMode && mrParams.get('server') === '1'),
       loader: mrParams.get('loader') || 'vanilla',
       version: mrParams.get('version') || '',
       name: mrParams.get('name') || ''
@@ -280,7 +287,9 @@
     const INSTALL_TAB = { mod: 'mods', resourcepack: 'resourcepacks', shader: 'shaderpacks' };
     // What each target can take, as tabs.
     const INSTALL_KINDS = installMode && installInstance && installInstance.isServer
-      ? ['mod', 'plugin'] : ['mod', 'resourcepack', 'shader', 'world'];
+      ? ['mod', 'plugin']
+      // A vanilla instance-to-be has nowhere to put a mod.
+      : (collectMode && installInstance.loader === 'vanilla' ? ['resourcepack', 'shader', 'world'] : ['mod', 'resourcepack', 'shader', 'world']);
     const installedHere = new Set();
     const installedKey = (source, id) => `${source}:${String(id)}`;
     // By name too: the same mod from the other site has another project id,
@@ -290,7 +299,7 @@
     const sameName = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
     // Every kind at once, so switching tab needs no second look.
     const installedReady = (async () => {
-      if (!installMode || !installInstance || installInstance.isServer) return;
+      if (!installMode || !installInstance || installInstance.isServer || collectMode) return;
       await Promise.all(Object.values(INSTALL_TAB).map(async (tab) => {
         try {
           const list = await ipcRenderer.invoke('get-instance-mods', { profileId: installInstance.id, tab });
@@ -562,7 +571,11 @@
       // The loader and version only belong in the heading when they are what
       // is being matched. Saying "(vanilla 26.3)" over a list of resource
       // packs that work on any version is just wrong.
-      if (title) {
+      if (title && collectMode) {
+        title.textContent = lockedToTarget()
+          ? `Add to ${installInstance.name || 'the new instance'} (${installInstance.loader} ${installInstance.version})`
+          : `Add to ${installInstance.name || 'the new instance'}`;
+      } else if (title) {
         title.textContent = lockedToTarget()
           ? `Install into ${installInstance.name || 'instance'} (${installInstance.loader} ${installInstance.version})`
           : `Install into ${installInstance.name || 'instance'}`;
@@ -580,7 +593,7 @@
       pickTarget.title = `Installing into ${installInstance.name || 'this instance'} — click to change`;
       pickTarget.classList.add('active');
     }
-    if (installMode && installInstance && installInstance.isServer) pickTarget.style.display = 'none';
+    if (installMode && installInstance && (installInstance.isServer || collectMode)) pickTarget.style.display = 'none';
     pickTarget.onclick = async () => {
       const r = await chooseInstance({ go: 'Choose', extra: installMode ? { label: 'Stop installing into it' } : null });
       if (!r) return;
@@ -849,6 +862,32 @@
 
         const alreadyHere = installMode && (installedHere.has(installedKey(api, api === "modrinth" ? proj.project_id : proj.id))
           || installedNames.has(sameName(proj.title || proj.name)));
+        if (collectMode) {
+          const item = {
+            source: api, id: api === "modrinth" ? proj.project_id : proj.id,
+            type: activeType, title: proj.title || proj.name, icon: (api === "modrinth" ? proj.icon_url : proj.logo && proj.logo.thumbnailUrl) || null,
+          };
+          const fits = api !== "modrinth" || isHitCompatible(proj);
+          const paint = () => {
+            const added = !!(collector && collector.has(item));
+            installBtn.textContent = added ? "Added" : "Add";
+            installBtn.classList.toggle("collected", added);
+          };
+          if (!fits) {
+            card.classList.add("incompatible");
+            installBtn.textContent = "Incompatible";
+            installBtn.disabled = true;
+          } else {
+            paint();
+            installBtn.onclick = (e) => { e.stopPropagation(); if (collector) collector.toggle(item); paint(); };
+          }
+          // Reading a project's page here would leave the creator behind it,
+          // so a card's click is its button.
+          card.onclick = () => { if (!installBtn.disabled) installBtn.click(); };
+          card.style.cursor = "pointer";
+          resultsList.appendChild(card);
+          return;
+        }
         if (api === "curseforge" && activeType === "world") {
           // A world goes into an instance's saves: the one this page was
           // opened for, or one chosen now.

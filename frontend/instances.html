@@ -1826,13 +1826,19 @@
       const res = await fetch(`https://api.modrinth.com/v2/project/${projectId}/version`
         + `?game_versions=${encodeURIComponent(JSON.stringify([version]))}`
         + (type === 'mod' ? `&loaders=${encodeURIComponent(JSON.stringify([loader]))}` : ''));
-      const versions = res.ok ? await res.json() : [];
+      let versions = res.ok ? await res.json() : [];
+      // Packs and shaders load on other versions: the newest one at all when
+      // none names this one.
+      if (!versions.length && type !== 'mod') {
+        const all = await fetch(`https://api.modrinth.com/v2/project/${projectId}/version`);
+        versions = all.ok ? await all.json() : [];
+      }
       const first = versions[0];
       const file = first && ((first.files || []).find(f => f.primary) || first.files[0]);
       return (file && file.url) ? { url: file.url, version: first } : null;
     }
 
-    async function curseforgeModUrl(projectId, version, loader) {
+    async function curseforgeModUrl(projectId, version, loader, type = 'mod') {
       // CurseForge has no version/loader filter on this endpoint: it lists
       // every file with its game versions, and the loader is in that same
       // list as a word rather than a number.
@@ -1847,7 +1853,10 @@
         const named = gv.filter(x => !/^\d/.test(x));
         return !named.length || want === 'vanilla' || named.includes(want);
       }).sort((a, b) => new Date(b.fileDate) - new Date(a.fileDate));
-      const pick = fits[0];
+      // A resource pack, shader or world built for another version still
+      // loads, as the browser's own install does: the newest one at all.
+      const pick = fits[0] || (type !== 'mod'
+        ? files.slice().sort((a, b) => new Date(b.fileDate) - new Date(a.fileDate))[0] : null);
       if (!pick) return null;
       const r = await ipcRenderer.invoke('curseforge:downloadUrl',
         { projectID: projectId, fileID: pick.id, fileName: pick.fileName });
@@ -1890,16 +1899,20 @@
           for (const x of extrasFrom) {
             try {
               const got = x.source === 'curseforge'
-                ? await curseforgeModUrl(x.id, newProfile.version, newProfile.loader)
+                ? await curseforgeModUrl(x.id, newProfile.version, newProfile.loader, x.type)
                 : await modrinthModUrl(x.id, newProfile.version, newProfile.loader, x.type);
               if (!got) { missed.push(x.title); continue; }
-              await ipcRenderer.invoke('mod-download', { server: false, id: newProfile.id, fileUrl: got.url, projectType: x.type });
+              // A world is a zipped save, unpacked into the saves folder.
+              const r = x.type === 'world'
+                ? await ipcRenderer.invoke('world:installFromUrl', { profileId: newProfile.id, url: got.url })
+                : await ipcRenderer.invoke('mod-download', { server: false, id: newProfile.id, fileUrl: got.url, projectType: x.type });
+              if (r && r.success === false) { missed.push(x.title); continue; }
               done++;
             } catch { missed.push(x.title); }
           }
           if (window.notify) {
             if (done) window.notify(`Added ${done} item${done === 1 ? '' : 's'} to the new instance`, 'success');
-            if (missed.length) window.notify(`No build for this version: ${missed.join(', ')}`, 'error');
+            if (missed.length) window.notify(`Not added (no build for this version, or the download failed): ${missed.join(', ')}`, 'error');
           }
         })();
       }

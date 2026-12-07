@@ -239,12 +239,39 @@ check("the newest release offers to keep it on the newest release",
   await p.$eval(".ni-autoupdate .t", e => e.textContent).catch(() => null), "Keep it on the newest release");
 const finBar = await bar();
 check("the last page has Back on the left and no Cancel", [finBar[0], finBar.includes("Cancel")], ["Back", false]);
-const addRows = await p.$$eval(".ni-addresults .ni-row .t", ts => ts.map(t => t.textContent));
-check("and a search to add things, mods first", addRows, ["JEI", "Sodium"]);
-await p.evaluate(() => document.querySelector(".ni-addresults .ni-row").click());
-await p.selectOption(".ni-addbar select", "resourcepack");
-await p.waitForTimeout(500);
-await p.evaluate(() => document.querySelector(".ni-addresults .ni-row").click());
+// Adding is the mod browser's install-into page, opened over this one for
+// this version and loader, whose buttons add to the list instead of
+// downloading (the page's side is tests/mod-browser-mode-test.mjs).
+check("no search of its own on the page any more",
+  await p.$$eval(".ni-addbar, .ni-addresults", e => e.length), 0);
+await p.click(".ni-addbtn");
+await p.waitForTimeout(200);
+const src = await p.$eval(".ni-collect iframe", f => f.getAttribute("src")).catch(() => null);
+const params = src && Object.fromEntries(new URLSearchParams(src.split("?")[1]));
+check("the add button opens the browser in collect mode for this version and loader",
+  params && [src.split("?")[0], params.install, params.collect, params.version, params.loader, params.type],
+  ["modrinth.html", "1", "1", "26.3", "fabric", "mod"]);
+// What the browser's Add buttons call.
+const toggled = await p.evaluate(() => {
+  const c = window.__niCollect;
+  const jei = { source: "curseforge", id: 2, type: "mod", title: "JEI", icon: null };
+  const out = [c.toggle(jei), c.has(jei)];
+  // The same project from the other site is the same thing.
+  out.push(c.has({ source: "modrinth", id: "jei-mr", type: "mod", title: "JEI" }));
+  c.toggle({ source: "modrinth", id: "fa", type: "resourcepack", title: "Faithful 32x" });
+  c.toggle({ source: "modrinth", id: "sod", type: "mod", title: "Sodium" });
+  out.push(c.toggle({ source: "modrinth", id: "sod", type: "mod", title: "Sodium" }));
+  return out;
+});
+check("Add puts it on the list, the same name from the other site counts, a second press takes it off",
+  toggled, [true, true, true, false]);
+check("the bar says how many are added",
+  await p.$eval(".ni-collect-bar .t", e => e.textContent), "2 added — installed once Fabric 26.3 is created");
+await p.click(".ni-collect-bar button");
+await p.waitForTimeout(200);
+check("Done closes it and the page lists them",
+  [await p.$$eval(".ni-collect", e => e.length), await p.$$eval(".ni-contents .list li .t", ts => ts.map(t => t.textContent))],
+  [0, ["JEI", "Faithful 32x"]]);
 await p.click(".ni-autoupdate input");
 await p.screenshot({ path: path.join(OUT, "finalize.png") });
 await p.evaluate(() => [...document.querySelectorAll(".ni-overlay:not([data-rlm-closing]) .ni-actions button")].find(b => b.textContent === "Create").click());

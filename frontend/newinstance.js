@@ -96,18 +96,24 @@
       .ni-label { font-size:12px; opacity:.7; margin:12px 0 4px; text-transform:uppercase; letter-spacing:.04em; }
       .ni-allmods { margin-top:12px; }
       .ni-allmods summary { cursor:pointer; font-size:13px; opacity:.85; padding:6px 0; }
-      .ni-fin .ni-addbar { display:flex; gap:8px; margin:10px 0 8px; }
-      .ni-fin .ni-addbar select { flex:0 0 auto; padding:0 10px; border:1px solid var(--border-dark);
-        border-radius:var(--border-radius); background:var(--very-dark); color:var(--text-color); font-family:var(--text-font); }
-      .ni-fin .ni-addbar .ni-search { flex:1; margin:0; }
-      .ni-fin .ni-addresults { flex:1; min-height:120px; overflow-y:auto; }
+      .ni-fin .ni-addbtn { display:flex; align-items:center; justify-content:center; gap:8px; width:100%;
+        margin-top:10px; padding:10px 12px; border:1px dashed var(--border-dark); border-radius:var(--border-radius);
+        background:var(--menu-bg); color:var(--text-color); font-family:var(--text-font); cursor:pointer; }
+      .ni-fin .ni-addbtn:hover { border-color:var(--secondary-color); background:var(--menu-hover-bg); }
+      .ni-fin .ni-addbtn .material-icons { font-size:18px; }
+      .ni-collect { position:fixed; inset:0; z-index:100000; display:flex; flex-direction:column;
+        background:var(--very-dark, #121212); }
+      .ni-collect-bar { display:flex; align-items:center; gap:10px; padding:8px 12px;
+        background:var(--menu-bg); border-bottom:1px solid var(--border-dark); }
+      .ni-collect-bar .t { flex:1; font-size:14px; }
+      .ni-collect-bar button { padding:7px 16px; border:1px solid var(--border-dark); border-radius:var(--border-radius);
+        background:var(--base-color); color:var(--text-color); font-family:var(--text-font); cursor:pointer; }
+      .ni-collect iframe { flex:1; width:100%; border:0; background:transparent; }
       .ni-fin .ni-x-small { margin-left:8px; flex:0 0 auto; border:none; background:transparent; color:var(--text-color);
         opacity:.6; cursor:pointer; font-size:13px; padding:2px 6px; border-radius:6px; }
       .ni-fin .ni-x-small:hover { opacity:1; background:var(--menu-bg); }
       .ni-fin label.ni-switch { display:flex; font-size:inherit; text-transform:none; letter-spacing:normal;
         opacity:1; margin:0; }
-      .ni-fin .ni-addbar select { width:auto; max-width:40%; }
-      .ni-fin .ni-addbar input.ni-search { width:auto; flex:1; min-width:0; padding:9px 12px; font-size:14px; }
       .ni-fin .ni-contents .list li .t { flex:1; }
       .ni-tabs { display:flex; gap:6px; margin-bottom:12px; padding:4px; border-radius:var(--border-radius);
         background:color-mix(in srgb, var(--text-color) 8%, transparent); }
@@ -485,37 +491,6 @@
       out.push(h);
     }
     return out.sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
-  }
-
-  // A search limited to what fits an instance: this game version, and for
-  // mods this loader. Both sites, merged and most-downloaded first.
-  const CF_ADD_CLASS = { mod: 6, resourcepack: 12, shader: 6552 };
-  const CF_LOADER_NUM = { forge: 1, fabric: 4, quilt: 5, neoforge: 6 };
-  async function searchForInstance(query, type, version, loader) {
-    const mr = (async () => {
-      const url = new URL('https://api.modrinth.com/v2/search');
-      const facets = [[`project_type:${type}`], [`versions:${version}`]];
-      if (type === 'mod' && loader && loader !== 'vanilla') facets.push([`categories:${loader}`]);
-      url.searchParams.set('query', query || '');
-      url.searchParams.set('facets', JSON.stringify(facets));
-      url.searchParams.set('index', 'downloads');
-      url.searchParams.set('limit', '20');
-      const res = await fetch(url, { headers: { Accept: 'application/json' } });
-      if (!res.ok) throw new Error(`Modrinth returned HTTP ${res.status}`);
-      return ((await res.json()).hits || []).map(h => ({ source: 'modrinth', type, id: h.project_id || h.slug,
-        title: h.title, description: h.description, icon: h.icon_url || null, downloads: h.downloads || 0 }));
-    })().catch(() => []);
-    const cf = (async () => {
-      const body = { gameId: 432, classId: CF_ADD_CLASS[type], searchFilter: query || '', gameVersion: version,
-        sortField: 6, sortOrder: 'desc', pageSize: 20, index: 0 };
-      if (type === 'mod' && CF_LOADER_NUM[loader]) body.modLoaderType = CF_LOADER_NUM[loader];
-      const res = await fetch(`${CF_WORKER}/search`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (!res.ok) throw new Error(`CurseForge returned HTTP ${res.status}`);
-      return ((await res.json()).data || []).map(m => ({ source: 'curseforge', type, id: m.id, title: m.name,
-        description: m.summary, icon: (m.logo && m.logo.url) || null, downloads: m.downloadCount || 0 }));
-    })().catch(() => []);
-    const [a, b] = await Promise.all([mr, cf]);
-    return mergeSites(a.concat(b));
   }
 
   // One site being down, or blocked, should not take the other with it.
@@ -996,7 +971,7 @@
     },
     build: (opts, prefill) => buildFlow(opts, () => window.NewInstance.choose(opts), prefill || null),
     // Closing the flow has to take the blur with it. It did not, so
-    // creating an instance -- or stepping off to "More settings" -- left the
+    // creating an instance left the
     // backdrop over the page with nothing on it and no way to be rid of it.
     closeAll() {
       document.querySelectorAll('.ni-overlay').forEach(x => x.remove());
@@ -1029,7 +1004,8 @@
       // An empty name is carried as empty -- clearing the field is a choice --
       // but there is no way to clear an ICON here, so a page that never had
       // one picked falls back to whatever the mod or pack brought.
-      prefill: carry ? { ...pre, name: carry.name, icon: carry.icon || pre.icon || null } : pre,
+      prefill: carry ? { ...pre, name: carry.name, icon: carry.icon || pre.icon || null, extras: carry.extras || pre.extras } : pre,
+      server: isServer,
       // Back is the step before this one -- but when no loader has a build
       // for this version the loader step was skipped, so going back to it
       // would skip forward again and Back would do nothing.
@@ -1060,16 +1036,6 @@
         opts.onCreate
           ? opts.onCreate(profile, carried)
           : (opts.onCustom && opts.onCustom({ ...carried, ...profile }, back));
-      },
-      // Everything the last page does not ask about is in the old creator,
-      // which opens filled in with what has been chosen so far. Cancelling it
-      // belongs back HERE: "More settings" is a detour off the last page, the
-      // same as changing the version or the loader, and cancelling a detour
-      // used to drop you at the very first modal with the whole flow to walk
-      // again.
-      onMore: (sofar, state) => {
-        window.NewInstance.closeAll();
-        opts.onCustom && opts.onCustom({ ...pre, ...sofar }, () => finish(version, loader, state));
       },
     });
 
@@ -1307,10 +1273,10 @@
 
   // ── The last page ─────────────────────────────────────────────────────────
   // What is about to be made, and the two things worth changing before it is:
-  // its name and its icon. Everything else has a sensible answer already, and
-  // the ones that do not are behind "More settings", which is the old creator.
+  // its name and its icon, and what goes in with it. Everything else has a
+  // sensible answer already and is in the instance's settings afterwards.
   //
-  //   pickFinalize({ version, loader, prefill, onBack, onCreate, onMore,
+  //   pickFinalize({ version, loader, prefill, onBack, onCreate,
   //                  onChangeVersion, onChangeLoader })
   //
   // `onBack` is the step before this one; `onChangeVersion`/`onChangeLoader`
@@ -1323,6 +1289,67 @@
   // page that opened this owns the making of it, because it also owns what
   // happens next (opening the instance, putting the mod in it).
   const LOADER_NAMES = { vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt' };
+
+  // ── Adding to an instance that does not exist yet ─────────────────────────
+  // The mod browser, in its "install into" mode for this version and loader,
+  // over the whole page -- with one difference: nothing is downloaded. Its
+  // buttons add to `extras` (and take off it) through window.__niCollect,
+  // and the creator installs the list once the instance has been made.
+  function openCollector({ version, loader, server, name, extras, onChange }) {
+    ensureStyle();
+    const same = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const indexOf = (it) => extras.findIndex(x =>
+      (x.source === it.source && String(x.id) === String(it.id))
+      // The same project on the other site is the same thing: one of it.
+      || (x.type === it.type && same(x.title) && same(x.title) === same(it.title)));
+    window.__niCollect = {
+      has: (it) => indexOf(it) >= 0,
+      toggle: (it) => {
+        const i = indexOf(it);
+        if (i >= 0) extras.splice(i, 1);
+        else extras.push({ source: it.source, id: it.id, type: it.type, title: it.title, icon: it.icon || null });
+        paintCount();
+        if (onChange) onChange();
+        return i < 0;
+      },
+    };
+    const ov = document.createElement('div');
+    ov.className = 'ni-collect';
+    const bar = document.createElement('div');
+    bar.className = 'ni-collect-bar';
+    const t = document.createElement('div');
+    t.className = 't';
+    const done = document.createElement('button');
+    done.type = 'button';
+    done.textContent = 'Done';
+    bar.append(t, done);
+    const paintCount = () => {
+      t.textContent = extras.length
+        ? `${extras.length} added — installed once ${name || 'the instance'} is created`
+        : `Nothing added yet — whatever you add is installed once ${name || 'the instance'} is created`;
+    };
+    paintCount();
+    const frame = document.createElement('iframe');
+    const q = new URLSearchParams({
+      install: '1', collect: '1',
+      type: server ? (['fabric', 'quilt', 'forge', 'neoforge'].includes(loader) ? 'mod' : 'plugin') : loader === 'vanilla' ? 'resourcepack' : 'mod',
+      loader: loader || 'vanilla', version: version || '', name: name || '',
+    });
+    if (server) q.set('server', '1');
+    frame.src = 'modrinth.html?' + q.toString();
+    ov.append(bar, frame);
+    document.body.appendChild(ov);
+    const close = () => {
+      ov.remove();
+      document.removeEventListener('keydown', onKey, true);
+      try { delete window.__niCollect; } catch { window.__niCollect = null; }
+      if (onChange) onChange();
+    };
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    document.addEventListener('keydown', onKey, true);
+    done.onclick = close;
+    return { close };
+  }
 
   function pickFinalize(opts) {
     opts = opts || {};
@@ -1435,7 +1462,9 @@
     // changing the loader, opening the old creator -- can come back to it
     // instead of handing back a blank page. The name is the RAW field, not the
     // one filled in for it: coming back should still show the placeholder.
-    const state = () => ({ name: name.value, icon });
+    // `extras` rides along too, so a detour to change the version does not
+    // throw away what was added.
+    const state = () => ({ name: name.value, icon, extras: extras.slice() });
 
     const vChip = chip('Minecraft', version || 'from the pack', null,
       !opts.pack && opts.onChangeVersion ? () => opts.onChangeVersion(state()) : null);
@@ -1465,7 +1494,8 @@
     // The old creator's "auto-update to newer game versions", offered when it
     // means something: the version picked is the newest release or snapshot.
     let autoUpdate = false;
-    const extras = [];   // added on this page: { source, id, type, title, icon }
+    // Added on this page: { source, id, type, title, icon }.
+    const extras = Array.isArray(pre.extras) ? pre.extras.slice() : [];
     if (!opts.pack && !opts.project && version) {
       ipcRenderer.invoke('icon:pickerVersions').then((d) => {
         const latest = (d && d.latest) || {};
@@ -1568,74 +1598,39 @@
       fields.appendChild(contents);
     } else {
       // ── what goes in with it ──
-      // The mod it was started from, if any, and whatever else is added here:
-      // a search in the same rows as the modpack-or-mod search, limited to
-      // this version and loader. Installed once the instance exists.
+      // The mod it was started from, if any, and whatever else is added: in
+      // the mod browser itself, opened over this page in its "install into"
+      // mode for this version and loader, where the buttons add to this list
+      // instead of downloading. Installed once the instance exists.
       contentsLabel.textContent = 'What it installs';
       const base = pre.projectTitle ? [{ name: pre.projectTitle, kind: pre.projectKind || 'mod', icon: pre.icon || null }] : [];
+      const KIND_NAMES = { shader: 'shader pack', resourcepack: 'resource pack', world: 'world', mod: 'mod', plugin: 'plugin' };
       const drawChosen = () => {
-        const items = base.concat(extras.map(x => ({ name: x.title, kind: x.type === 'shader' ? 'shader pack' : x.type === 'resourcepack' ? 'resource pack' : 'mod', icon: x.icon, extra: x })));
-        if (!items.length) { showNote('Nothing yet. Add mods, resource packs or shaders below.'); return; }
+        const items = base.concat(extras.map(x => ({ name: x.title, kind: KIND_NAMES[x.type] || 'mod', icon: x.icon, extra: x })));
+        if (!items.length) { showNote('Nothing yet.'); return; }
         showList(items);
         [...contentsList.children].forEach((li, i) => {
           const it = items[i];
           if (!it.extra) return;
           const x = document.createElement('button');
           x.type = 'button'; x.className = 'ni-x-small'; x.title = 'Leave it out'; x.textContent = '✕';
-          x.onclick = () => { extras.splice(extras.indexOf(it.extra), 1); drawChosen(); paintResults(); };
+          x.onclick = () => { extras.splice(extras.indexOf(it.extra), 1); drawChosen(); };
           li.appendChild(x);
         });
       };
-      contentsList.style.maxHeight = '34%';
+      contentsList.style.maxHeight = '50%';
       contentsList.style.flex = '0 0 auto';
-      const addBar = document.createElement('div');
-      addBar.className = 'ni-addbar';
-      const kindSel = document.createElement('select');
-      for (const [v, t] of [['mod', 'Mods'], ['resourcepack', 'Resource packs'], ['shader', 'Shaders']]) {
-        if (v === 'mod' && loader === 'vanilla') continue;
-        const o = document.createElement('option'); o.value = v; o.textContent = t; kindSel.appendChild(o);
-      }
-      const q = document.createElement('input');
-      q.type = 'text'; q.className = 'ni-search'; q.placeholder = 'Search to add…';
-      addBar.append(kindSel, q);
-      const results = document.createElement('div');
-      results.className = 'ni-addresults';
-      contents.append(addBar, results);
-      let found = [];
-      let seqAdd = 0;
-      const paintResults = () => {
-        results.innerHTML = '';
-        if (!found.length) { results.innerHTML = '<div class="ni-empty">Nothing found for this version.</div>'; return; }
-        for (const p of found) {
-          const chosen = extras.some(x => x.source === p.source && String(x.id) === String(p.id));
-          row(results, {
-            img: p.icon || undefined, icon: p.icon ? undefined : 'extension',
-            title: p.title, desc: `${fmtDownloads(p.downloads)} · ${p.description || ''}`,
-            tag: chosen ? 'Added' : (p.alsoOn ? 'Modrinth + CurseForge' : p.source === 'curseforge' ? 'CurseForge' : 'Modrinth'),
-            onClick: () => {
-              if (chosen) extras.splice(extras.findIndex(x => x.source === p.source && String(x.id) === String(p.id)), 1);
-              else extras.push({ source: p.source, id: p.id, type: kindSel.value, title: p.title, icon: p.icon || null });
-              drawChosen(); paintResults();
-            },
-          });
-        }
-      };
-      const searchAdd = async () => {
-        const mine = ++seqAdd;
-        results.innerHTML = '<div class="ni-empty">Searching…</div>';
-        const type = kindSel.value;
-        let hits = [];
-        try { hits = await searchForInstance(q.value.trim(), type, version, loader); } catch { hits = []; }
-        if (mine !== seqAdd) return;
-        found = hits.slice(0, 30);
-        paintResults();
-      };
-      let tAdd = null;
-      q.addEventListener('input', () => { clearTimeout(tAdd); tAdd = setTimeout(searchAdd, 350); });
-      q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(tAdd); searchAdd(); } });
-      kindSel.onchange = searchAdd;
+      const addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.className = 'ni-addbtn';
+      addBtn.innerHTML = '<i class="material-icons">add</i><span></span>';
+      addBtn.querySelector('span').textContent = opts.server ? 'Add mods or plugins…'
+        : loader === 'vanilla' ? 'Add resource packs, shaders or worlds…' : 'Add mods, resource packs, shaders or worlds…';
+      addBtn.onclick = () => openCollector({
+        version, loader, server: !!opts.server, name: name.value.trim() || autoName, extras, onChange: drawChosen,
+      });
+      contents.appendChild(addBtn);
       drawChosen();
-      searchAdd();
       fields.appendChild(contents);
     }
 
@@ -1643,17 +1638,6 @@
 
     // ── the buttons ──
     const actions = card.querySelector('.ni-actions');
-    // A pack brings its own settings; there is no creator behind it to open.
-    // Neither is there for a project: the old creator knows nothing about
-    // one, and it is what SENDS the instance, so going through it would make
-    // an ordinary instance and quietly drop the project.
-    const more = (opts.pack || opts.project) ? null : document.createElement('button');
-    if (more) {
-      more.textContent = 'More settings…';
-      more.onclick = () => opts.onMore && opts.onMore({
-        name: name.value.trim() || autoName, icon, version, loader, ...pre,
-      }, state());
-    }
     const make = document.createElement('button');
     make.textContent = opts.pack ? 'Install it' : 'Create';
     make.style.background = 'var(--base-color)';
@@ -1674,7 +1658,6 @@
         ...(opts.project ? { project: opts.project } : {}),
       }, extras.length ? { ...pre, extras: extras.slice() } : pre);
     };
-    if (more) actions.appendChild(more);
     actions.appendChild(make);
     setTimeout(() => name.focus(), 0);
   }

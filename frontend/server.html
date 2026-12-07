@@ -1678,10 +1678,19 @@
             // Started from a plugin or a mod: put it in, which is the whole
             // reason that project was picked.
             const put = await installCarried(name, type, profile.version, carried);
+            // And what was added on the last page, one after another so a
+            // miss names the one that missed.
+            const added = [], missed = [];
+            for (const x of ((carried && carried.extras) || [])) {
+              const got = await installCarried(name, type, profile.version, { source: x.source, projectId: x.id, projectTitle: x.title });
+              (got ? added : missed).push(x.title);
+            }
             await loadServers();
             const made = (await ipcRenderer.invoke('list-servers') || []).find(x => x.name === name);
             if (made) openDetail(made);
-            if (window.notify) notify(put ? `"${name}" is ready, with ${put}.` : `"${name}" is ready.`, 'success');
+            const withWhat = [put, added.length ? `${added.length} added` : null].filter(Boolean).join(' and ');
+            if (window.notify) notify(withWhat ? `"${name}" is ready, with ${withWhat}.` : `"${name}" is ready.`, 'success');
+            if (missed.length && window.notify) notify(`No build for this server: ${missed.join(', ')}`, 'error');
           } catch (e) {
             // What goes wrong here is a version a server kind has no build
             // for, which is worth saying rather than dropping the whole flow.
