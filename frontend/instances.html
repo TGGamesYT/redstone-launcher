@@ -787,7 +787,11 @@
     </div>
   </div> -->
 
-  <div id="instance-detail" data-fit-height style="display:none;">
+  <!-- overflow-y:hidden here, not only in instanceview.css: fitheight.js sets
+       overflow-y:auto inline on what it sizes unless one is already set, and
+       that let the tab contents' 4px slide-in scroll the whole view for a few
+       frames on every tab switch. Only the tab contents scroll. -->
+  <div id="instance-detail" data-fit-height style="display:none;overflow-y:hidden;">
     <div id="instance-toolbar-container"></div>
     <div id="instance-tab-content" class="tab-content"></div>
     <pre id="logs"
@@ -795,8 +799,16 @@
   </div>
 
   <script>
+    // The Mojang version list, once fetched (see fetchVersions further down).
+    // Declared here, in the first script, because the instance list can be
+    // drawn -- and read it -- before the script that fetches it has run.
+    let versionManifest = null;
     const { ipcRenderer } = require('electron');
     let profiles = [];
+    // Whether the list has arrived at all. Until it has, an instance in the
+    // address cannot be judged missing -- a render that came first (the saved
+    // sort order answering sooner) dropped it and showed the list instead.
+    let profilesLoaded = false;
 
     // The overlay used to wait for window.load, which waits for EVERY subresource
     // -- including remote icons from the mod-site CDNs. On a cold boot, with DNS
@@ -876,7 +888,7 @@
 
     // Fetch profiles
     ipcRenderer.send("get-profiles");
-    ipcRenderer.once("profiles-list", (e, newProfiles) => { profiles = newProfiles; renderListOrDetail(); maybeLaunchFromShortcut(); });
+    ipcRenderer.once("profiles-list", (e, newProfiles) => { profiles = newProfiles; profilesLoaded = true; renderListOrDetail(); maybeLaunchFromShortcut(); });
     ipcRenderer.on("profiles-updated", (e, newProfiles) => {
       if (patchShownInstance(newProfiles)) { profiles = newProfiles; return; }
       profiles = newProfiles;
@@ -2294,6 +2306,8 @@
           instanceDetail.appendChild(mpProgressEl(mpState));
           return;
         }
+        // Not known yet because nothing is: wait for the list.
+        if (!profilesLoaded) return;
         // It's gone (just deleted, or the id is stale): drop it from the URL and
         // fall through to the list rather than rendering an empty detail view.
         const url = new URL(window.location.href);
@@ -6050,7 +6064,8 @@
     updatePresence("Looking at the instances")
   </script>
   <script>
-    let versionManifest = null; // full manifest incl. { latest, versions }
+    // versionManifest is declared in the first script on this page: the list
+    // there can render (and read it) before this script has run.
 
     async function fetchVersions() {
       const response = await fetch('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json');
