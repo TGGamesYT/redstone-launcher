@@ -9,6 +9,17 @@ started.
 
 ---
 
+## 0. Round 88
+
+- [ ] **Name tag: drawn in the launcher's font -- Minecraft's as pixels when
+      that is the font, otherwise the chosen one.**
+- [ ] **A "Sharp font" toggle by the font settings: the Minecraft font's
+      squares come out slightly blurred.**
+- [ ] **The cape should act like a cape (cloth, like Lunar's cloak), not a
+      block with a weight.**
+
+---
+
 ## 0. Round 87
 
 - [x] **Cape feels made of nothing now.** Round 86 gave it 2.5x the lift on a
@@ -76,6 +87,14 @@ started.
       native code, and the line quoted is only a warning. The crash window
       already shows hs_err_pid*.log (the instance folder); its "Problematic
       frame" names the library that fell over.
+      Reported: no hs_err file was written at all. The JVM writes one only for
+      a fault on its own threads; none means the fault was on a native
+      thread it does not watch. Now: the JVM is pointed at the instance's
+      crash-reports for its file (-XX:ErrorFile, folder made first), and
+      when there is none after a 0xC0000005 the crash window shows Windows'
+      own record (Application log, event 1000, matched by process id),
+      which names the faulting module. Cause still unknown until that is
+      seen.
 - [x] **Edit modal uses yet another tab strip, with no animation: use the
       existing animated one.** It (and the Developer creator) use the
       launcher's .tabstrip now, its highlight sliding, and the contents fade

@@ -816,7 +816,13 @@ async function runLaunch(cfg) {
     overrides: { assetRoot: cfg.assetRoot, detached: true, maxSockets: DOWNLOAD_SOCKETS },
     quickPlay: cfg.quickPlay || null,
   };
-  const extraJvm = [...loaderJvm, ...(cfg.customArgs || [])];
+  // Where the JVM writes its crash file (hs_err_pid<n>.log) when it dies in
+  // native code: the instance's crash-reports, where the crash window looks,
+  // rather than whatever its working directory turns out to allow. Not if
+  // the instance's own arguments already say.
+  const errorFile = (cfg.customArgs || []).some(a => /^-XX:ErrorFile=/.test(a))
+    ? [] : [`-XX:ErrorFile=${path.join(cfg.rootPath, "crash-reports", "hs_err_pid%p.log")}`];
+  const extraJvm = [...loaderJvm, ...errorFile, ...(cfg.customArgs || [])];
   if (extraJvm.length) opts.customArgs = extraJvm;
   if (cfg.customLaunchArgs && cfg.customLaunchArgs.length) opts.customLaunchArgs = cfg.customLaunchArgs;
 

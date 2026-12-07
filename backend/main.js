@@ -650,7 +650,32 @@ function gameLogTail(dir, since = 10 * 60 * 1000, lines = 120) {
   return null;
 }
 
-function reportInstanceCrash(profileId, cfg, code) {
+// Windows' own record of a process that died on a bad memory access.
+//
+// The JVM writes hs_err_pid<n>.log only for a fault on one of ITS threads.
+// A fault on a native thread it does not watch -- one a graphics driver, an
+// audio library or a program that injects itself into games started --
+// ends the process with 0xC0000005 and no file at all. Windows still logs
+// it: an "Application Error" (event 1000) in the Application log, naming the
+// faulting module and its path. Matched to the game by its process id.
+function windowsFaultFor(pid) {
+  if (process.platform !== "win32" || !pid) return Promise.resolve(null);
+  const ps = "Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=(Get-Date).AddMinutes(-20)} -MaxEvents 30 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message; '-----' }";
+  return new Promise((resolve) => {
+    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { windowsHide: true, timeout: 15000, maxBuffer: 2 * 1024 * 1024 }, (err, out) => {
+      resolve(err || !out ? null : faultEventFor(out, pid));
+    });
+  });
+}
+// The one event out of several whose "Faulting process id" is this pid.
+function faultEventFor(out, pid) {
+  const hex = "0x" + Number(pid).toString(16);
+  const hit = String(out).split(/\r?\n-----\r?\n?/)
+    .find(m => new RegExp(`process id:\\s*${hex}(?![0-9a-f])`, "i").test(m));
+  return hit ? hit.trim() : null;
+}
+
+async function reportInstanceCrash(profileId, cfg, code) {
   // 0 is a clean quit; 143/130 are SIGTERM/SIGINT, i.e. the user stopping it.
   if (code === 0 || code === null || code === undefined) return;
   if (code === 143 || code === 130) return;
@@ -699,6 +724,13 @@ function reportInstanceCrash(profileId, cfg, code) {
           reportPath = jvm.full;
         } catch { /* unreadable; fall through to the log */ }
       }
+    }
+
+    // No file from the JVM, and it died on a bad memory access: then it was
+    // not one of the JVM's threads, and Windows' event log says which module.
+    if (!report && (code === 3221225477 || code === -1073741819)) {
+      const ev = await windowsFaultFor(cfg && cfg._gamePid);
+      if (ev) { report = ev; reportKind = "windows-event"; }
     }
 
     // Still nothing — most loader crashes never get that far. Dig the failure
@@ -2974,6 +3006,9 @@ ipcMain.handle("handle-mrpack-quickplay", async (event, { accountId, serverIp, m
 
     const rootDir = instanceRoot(profile.id);
     fs.mkdirSync(rootDir, { recursive: true });
+    // The JVM is told to write its crash file here (launcher-worker.js), and
+    // it does not make the folder itself.
+    try { fs.mkdirSync(path.join(rootDir, "crash-reports"), { recursive: true }); } catch { /* it says why at the crash */ }
 
     const launcher = new Client();
     attachLauncherEvents(launcher, profileId);
@@ -4471,6 +4506,7 @@ function launchViaWorker(profileId, cfg, run = null) {
           launchWorkers.delete(String(profileId));
           broadcastProgress(profileId, { done: true, label: 'Starting Minecraft' });
           instanceMeta.set(profileId, { name: cfg.name, version: cfg.gameVersion });
+          cfg._gamePid = m.pid;
           startInstance(profileId, m.pid);
           // A synced world being played is said out loud, and kept said
           // while the game runs, so another computer is warned rather than
