@@ -22,6 +22,13 @@ started.
       `electron .` straight: the new one is started attached, once the old one
       has let go of the single-instance lock. The installed app: relaunch.
 - [x] **Drop the "(...)" from the font choices.** System, Custom.
+- [x] **System font dropdown shows only the picked font afterwards.** It was
+      a datalist, and a datalist only offers names that start like what is in
+      the box, so after picking Arial it showed Arial and Arial Black. Now a
+      list of its own: every font when it opens, narrowed only while typing,
+      and back to all of them after a pick, Enter, Escape or leaving the box.
+      It also sat under the Sharp font toggle, which took its clicks; it is
+      drawn above it now.
 
 ---
 

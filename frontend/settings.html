@@ -993,10 +993,16 @@
       </select>
       <!-- System: any installed font, by name. Custom: a font file, copied
            into the launcher's data folder (font:pick in main.js). -->
-      <div id="font-system-row" style="display:none;margin-top:8px;">
-        <input type="text" id="font-system-name" list="font-system-list" placeholder="Segoe UI" class="narrow-select" autocomplete="off" />
-        <datalist id="font-system-list"></datalist>
+      <div id="font-system-row" style="display:none;margin-top:8px;position:relative;z-index:60;">
+        <input type="text" id="font-system-name" placeholder="Segoe UI" class="narrow-select" autocomplete="off" />
+        <div id="font-system-list" class="font-sys-list" hidden></div>
       </div>
+      <style>
+        .font-sys-list { position: absolute; z-index: 50; left: 0; top: 100%; margin-top: 2px; min-width: 240px; max-height: 260px; overflow-y: auto;
+          background: var(--menu-bg); border: 1px solid var(--border-dark); border-radius: 6px; padding: 2px 0; }
+        .font-sys-list div { padding: 4px 10px; cursor: pointer; white-space: nowrap; }
+        .font-sys-list div:hover, .font-sys-list div.on { background: var(--menu-hover-bg); }
+      </style>
       <div id="font-custom-row" style="display:none;margin-top:8px;">
         <button type="button" id="font-custom-pick">Choose a font file…</button>
         <span id="font-custom-name" class="slider-value" style="margin-left:8px;opacity:0.8;"></span>
@@ -2059,14 +2065,50 @@
         clearTimeout(sysTimer);
         sysTimer = setTimeout(() => saveFont({ font: 'System', systemFont: sysName.value.trim() }), 300);
       });
-      // The installed fonts, to pick from, where Chromium can list them.
-      (async () => {
-        try {
-          if (!window.queryLocalFonts) return;
-          const fams = [...new Set((await window.queryLocalFonts()).map(f => f.family))].sort();
-          const dl = document.getElementById('font-system-list');
-          for (const f of fams) { const o = document.createElement('option'); o.value = f; dl.appendChild(o); }
-        } catch { /* typed by name, then */ }
+      // The installed fonts, to pick from, where Chromium can list them. A
+      // list of our own, not a datalist: a datalist only ever shows the names
+      // that start like what is in the box, so once a font was picked it showed
+      // that one alone. This one shows every font when it opens and narrows only
+      // while typing; picking, Enter, Escape or leaving the box resets that.
+      (() => {
+        const list = document.getElementById('font-system-list');
+        let fams = [], typed = false, at = -1;
+        const close = () => { list.hidden = true; typed = false; at = -1; };
+        const save = () => { clearTimeout(sysTimer); saveFont({ font: 'System', systemFont: sysName.value.trim() }); };
+        const draw = () => {
+          const q = typed ? sysName.value.trim().toLowerCase() : '';
+          const shown = q ? fams.filter(f => f.toLowerCase().includes(q)) : fams;
+          list.replaceChildren(...shown.map(f => {
+            const d = document.createElement('div'); d.textContent = f; d.style.fontFamily = `"${f}"`;
+            d.addEventListener('mousedown', e => { e.preventDefault(); sysName.value = f; save(); close(); });
+            return d;
+          }));
+          at = -1;
+          list.hidden = !shown.length;
+          if (!typed) { const i = shown.indexOf(sysName.value.trim()); if (i >= 0) { at = i; list.children[i].classList.add('on'); list.children[i].scrollIntoView({ block: 'nearest' }); } }
+        };
+        const move = (d) => {
+          const n = list.children.length; if (list.hidden || !n) return draw();
+          list.children[at]?.classList.remove('on');
+          at = (at + d + n) % n;
+          list.children[at].classList.add('on'); list.children[at].scrollIntoView({ block: 'nearest' });
+        };
+        sysName.addEventListener('focus', () => { typed = false; draw(); });
+        sysName.addEventListener('click', () => { if (list.hidden) { typed = false; draw(); } });
+        sysName.addEventListener('input', () => { typed = true; draw(); });
+        sysName.addEventListener('blur', close);
+        sysName.addEventListener('keydown', e => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); move(e.key === 'ArrowDown' ? 1 : -1); }
+          else if (e.key === 'Enter') { e.preventDefault(); if (!list.hidden && at >= 0) sysName.value = list.children[at].textContent; save(); close(); }
+          else if (e.key === 'Escape') { if (!list.hidden) { e.preventDefault(); close(); } }
+        });
+        (async () => {
+          try {
+            if (!window.queryLocalFonts) return;
+            fams = [...new Set((await window.queryLocalFonts()).map(f => f.family))].sort();
+            if (document.activeElement === sysName) draw();
+          } catch { /* typed by name, then */ }
+        })();
       })();
       document.getElementById('font-custom-pick').addEventListener('click', async () => {
         const r = await ipcRenderer.invoke('font:pick');
