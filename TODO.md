@@ -9,6 +9,24 @@ started.
 
 ---
 
+## 0. Round 91
+
+- [x] **The cape can get stuck in the head at the top, where it is close to
+      clipping by default.** Its top edge was attached exactly at the head's
+      underside, so its top corner (a pixel thick, tilted) stood 0.14px into
+      the head even at rest, and the head's padded box reached below the
+      attachment -- after a swing up, part of it stayed 0.63px inside. The top
+      edge now hangs 0.85px lower, the head's box stops above it, and a point
+      that enters a box leaves by the side it came in from. Rest, swing and
+      settled: 0 (tests/cape-cloth-test.mjs fails on the old code).
+- [x] **The name tag moves left and right again when spinning.** Its
+      half-pixel offset was a world position, and these renders turn by
+      orbiting the camera, so that point went round the axis (up to 2.4
+      screen px either side). The offset is in the sprite's own anchor now and
+      the tag sits on the axis: 0 from every side.
+
+---
+
 ## 0. Round 90
 
 - [x] **The cape has no collision with the head and can get stuck in it.** It

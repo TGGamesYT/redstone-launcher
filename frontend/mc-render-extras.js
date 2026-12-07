@@ -343,10 +343,17 @@
         tag = new C.Sprite(m);
         const px = NAMETAG_SCALE * BLOCK;                 // one font pixel, in render units
         tag.scale.set((width + 1) * px, 10 * px, 1);
-        // The anchor is the text's origin: the background's centre is half a
-        // pixel left of it (it runs from -width/2 - 1 to +width/2) and four
-        // pixels below (from 1 above to 9 below, y pointing down).
-        tag.position.set(-0.5 * px, feet + NAME_TAG_HEIGHT * BLOCK - 4 * px, 0);
+        // The anchor -- the point on the axis the game places the tag at -- is
+        // the text's origin: the background runs from -width/2 - 1 to
+        // +width/2 across it and from 1 above to 9 below it. That offset is
+        // in the tag's own flat, camera-facing frame, as the game draws it, so
+        // it goes in the sprite's anchor (`center`, measured from the bottom
+        // left) and the sprite itself sits exactly on the axis. Put in the
+        // world as a position instead, half a pixel to one side, it went
+        // round the axis as the camera orbited and the tag swung left and
+        // right with every turn.
+        tag.center.set((width / 2 + 1) / (width + 1), 9 / 10);
+        tag.position.set(0, feet + NAME_TAG_HEIGHT * BLOCK, 0);
         tag.renderOrder = 10;
         tagHolder.add(tag);
       };

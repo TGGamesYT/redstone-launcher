@@ -65,6 +65,27 @@ check("the name tag stays put however the figure turns or tilts",
   where.every(w => JSON.stringify(w.slice(0, 3)) === JSON.stringify(where[0].slice(0, 3))), true, JSON.stringify(where.map(w => w.slice(0, 3))));
 check("and so does the shadow", where.every(w => JSON.stringify(w.slice(3)) === JSON.stringify(where[0].slice(3))), true);
 
+// The renders turn by orbiting the camera, too. The tag's half-pixel offset
+// belongs to its own camera-facing frame: placed in the world it went round
+// the axis as the camera did, and the tag swung left and right. On screen its
+// anchor must be on the figure's axis from every side.
+const orbit = await p.evaluate(() => {
+  const V = viewer.camera.position.constructor;
+  const r = viewer.camera.position.length();
+  const out = [];
+  for (const a of [0, 0.7, 1.6, 2.9, 4.4]) {
+    viewer.camera.position.set(r * Math.sin(a), 0, r * Math.cos(a));
+    viewer.camera.lookAt(0, 0, 0);
+    viewer.camera.updateMatrixWorld(true);
+    extras.tagScene.updateMatrixWorld(true);
+    const t = extras.tag.getWorldPosition(new V());
+    const axis = new V(0, t.y, 0).project(viewer.camera), at = t.clone().project(viewer.camera);
+    out.push(Math.round((at.x - axis.x) * 372 / 2 * 100) / 100);
+  }
+  return out;
+});
+check("orbiting the camera, the tag's anchor stays on the figure's axis (screen px off it)", orbit, [0, 0, 0, 0, 0]);
+
 // The game's widths: "W" is 5 wide, "i" and "l" narrower, a space 4.
 check("the tag is as wide as the game makes it", await p.evaluate(() => extras.tag.material.map.image.width - 1),
   // W6 i2 l3 d6 space4 i2 l3 l3 n6 e6 s6 s6

@@ -42,6 +42,11 @@
   // Closer, the two surfaces fought over the same pixels and the cape
   // flickered where it lay flat on the back.
   const CLEAR = 0.25;
+  // The top edge hangs this far below the shoulder line. At the line itself
+  // the cape's top corner, a pixel thick and tilted, stood a seventh of a
+  // pixel inside the head even at rest, and anything near the top that moved
+  // was in it; below the head and its clearance the whole head is clear.
+  const DROP = 0.85;
 
   function ensure(group) {
     if (!group || group._cloth) return group && group._cloth;
@@ -125,7 +130,7 @@
     const restLocal = [];
     for (let j = 0; j < NY; j++) {
       for (let i = 0; i < NX; i++) {
-        restLocal.push([-W / 2 + (W * i) / (NX - 1), -(H * j) / (NY - 1), THICK / 2 + CLEAR]);
+        restLocal.push([-W / 2 + (W * i) / (NX - 1), -DROP - (H * j) / (NY - 1), THICK / 2 + CLEAR]);
       }
     }
     const idx = (i, j) => j * NX + i;
@@ -180,7 +185,7 @@
         for (let i = 0; i < NX; i++) {
           const r = restLocal[idx(i, j)];
           // The box's own coordinates: y from +8 at the top to -8.
-          pushV(idx(i, j), side, map(r[0], r[1] + H / 2));
+          pushV(idx(i, j), side, map(r[0], r[1] + DROP + H / 2));
         }
       }
       for (let j = 0; j + 1 < NY; j++) {
@@ -201,7 +206,7 @@
       const base = verts.length;
       for (const a of list) {
         const r = restLocal[a];
-        const bx = r[0], by = r[1] + H / 2;
+        const bx = r[0], by = r[1] + DROP + H / 2;
         // Just inside the edge face, so a texel of the strip is sampled
         // rather than the border between it and the next one.
         pushV(a, 1, map(bx * 0.999, by * 0.999 + 0, THICK / 2 * 0.98));
@@ -343,18 +348,43 @@
         boxes.push([bMin.x - PAD, bMin.y - PAD, bMin.z - PAD, bMax.x + PAD, bMax.y + PAD, bMax.z + PAD]);
       };
       boxOf([skin.head], true);
+      // The head's box stops just above the cape's pinned top edge. Padded
+      // like the rest it reached down past the shoulders, so the cape began
+      // half inside it, and anything near the top that moved at all was in.
+      if (boxes.length) {
+        let pinTopY = -Infinity;
+        for (let i = 0; i < NX; i++) pinTopY = Math.max(pinTopY, P[idx(i, 0) * 3 + 1]);
+        boxes[0][1] = Math.max(boxes[0][1], pinTopY + 0.05);
+      }
       boxOf([skin.body], false);
       boxOf([skin.leftLeg, skin.rightLeg], false);
     };
-    // Out of a box through its nearest face.
+    // Out of a box through the face it came in by: where it was before this
+    // step says which side it was on. Through the NEAREST face instead, a
+    // point that had crept into the head from below near its back corner
+    // could be put out behind the head -- or above it -- and the cloth then
+    // hung through the head from there. Nearest face only for a point that
+    // was already inside.
     const collide = (a) => {
       const k = a * 3;
       for (const [x0, y0, z0, x1, y1, z1] of boxes) {
         const x = P[k], y = P[k + 1], z = P[k + 2];
         if (x <= x0 || x >= x1 || y <= y0 || y >= y1 || z <= z0 || z >= z1) continue;
-        const d = [x - x0, x1 - x, y - y0, y1 - y, z - z0, z1 - z];
-        let m = 0;
-        for (let i = 1; i < 6; i++) if (d[i] < d[m]) m = i;
+        const px = Q[k], py = Q[k + 1], pz = Q[k + 2];
+        // Faces the point was outside of a step ago, with how deep it is now.
+        const came = [];
+        if (px <= x0) came.push([0, x - x0]); if (px >= x1) came.push([1, x1 - x]);
+        if (py <= y0) came.push([2, y - y0]); if (py >= y1) came.push([3, y1 - y]);
+        if (pz <= z0) came.push([4, z - z0]); if (pz >= z1) came.push([5, z1 - z]);
+        let m;
+        if (came.length) {
+          came.sort((p, q) => p[1] - q[1]);
+          m = came[0][0];
+        } else {
+          const d = [x - x0, x1 - x, y - y0, y1 - y, z - z0, z1 - z];
+          m = 0;
+          for (let i = 1; i < 6; i++) if (d[i] < d[m]) m = i;
+        }
         if (m === 0) P[k] = x0; else if (m === 1) P[k] = x1;
         else if (m === 2) P[k + 1] = y0; else if (m === 3) P[k + 1] = y1;
         else if (m === 4) P[k + 2] = z0; else P[k + 2] = z1;
