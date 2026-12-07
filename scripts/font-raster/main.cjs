@@ -19,6 +19,11 @@ app.commandLine.appendSwitch("disable-lcd-text");
 app.commandLine.appendSwitch("disable-font-subpixel-positioning");
 // One CSS pixel to one captured pixel, whatever the runner's display says.
 app.commandLine.appendSwitch("force-device-scale-factor", "1");
+// Extra switches to try, as "name" or "name=value", comma-separated.
+for (const sw of String(process.env.FONT_SWITCHES || "").split(",").filter(Boolean)) {
+  const [k, ...v] = sw.split("=");
+  if (v.length) app.commandLine.appendSwitch(k, v.join("=")); else app.commandLine.appendSwitch(k);
+}
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const fonts = {

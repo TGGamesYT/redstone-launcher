@@ -22,6 +22,13 @@ jobs:
         env:
           FONT_OUT: ${{ runner.temp }}\fonts
         run: npx electron scripts/font-raster/main.cjs
+      # Chromium's NoFontAntialiasing feature: what "Sharp font" turns on.
+      - name: Render, anti-aliasing off
+        shell: pwsh
+        env:
+          FONT_OUT: ${{ runner.temp }}\fonts-noaa
+          FONT_SWITCHES: enable-features=NoFontAntialiasing
+        run: npx electron scripts/font-raster/main.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
