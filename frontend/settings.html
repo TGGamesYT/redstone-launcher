@@ -991,12 +991,12 @@
         <option value="Custom">Custom (system)</option>
       </select>
       <br>
-      <label data-tip="The launcher's own font is drawn from square pixels, and smoothing blurs every edge of it. Sharp turns that off. A normal typeface looks jagged without it, so switch to Smooth if you have chosen one. Chromium reads this when it starts, so it takes a restart.">Edges</label>
-      <select id="font-smoothing" class="narrow-select">
-        <option value="sharp">Sharp — no smoothing</option>
-        <option value="smooth">Smooth</option>
-        <option value="auto">Whatever the system does</option>
-      </select>
+      <!-- One switch for how sharp the font is drawn. On Windows the text of
+           the pages themselves is smoothed by Windows, from its own "Smooth
+           edges of screen fonts" setting, whatever a page asks -- measured:
+           scripts/font-raster. What this decides is everything the launcher
+           draws itself (name tags) and the Chromium switches for the rest. -->
+      <label class="setting-toggle" data-tip="Draws the font with hard pixel edges: name tags over player renders become hard pixels, and the page text loses its colour fringes and lands on whole pixels. On Windows, page text is still smoothed by Windows itself (its own Smooth edges of screen fonts setting) -- no app can switch that off for its own text. A normal typeface looks jagged without smoothing, so switch this off if you have chosen one. Takes a restart."><input type="checkbox" id="sharp-font"> Sharp font</label>
       <span id="font-smoothing-note" class="slider-value" style="display:none;opacity:0.75;font-size:12px;margin-left:8px;">Restart the launcher to see this</span>
       <br>
       <!-- Not "border radius": it rounds the panels, the buttons, the
@@ -1297,6 +1297,7 @@
       textColor: "#ffffff",
       font: "Pixel",
       fontSmoothing: "sharp",
+      sharpFont: true,
       borderRadius: 25,
       autoUpdates: true,
       discordPresence: true,
@@ -1348,7 +1349,7 @@
     // save they have to follow.
     const THEME_KEYS = [
       'baseColor', 'secondaryColor', 'thirdColor', 'autoThird', 'textColor',
-      'font', 'fontSmoothing', 'borderRadius', 'themeBrightness', 'background',
+      'font', 'fontSmoothing', 'sharpFont', 'borderRadius', 'themeBrightness', 'background',
       'customCss', 'devMode',
     ];
     let _barsSoon = null;
@@ -1466,7 +1467,7 @@
       // A theme that is somehow empty still changes the colours, so the
       // fields a theme always has are covered whatever it says.
       for (const k of ['baseColor', 'secondaryColor', 'thirdColor', 'autoThird',
-        'textColor', 'font', 'fontSmoothing', 'borderRadius']) keys.add(k);
+        'textColor', 'font', 'fontSmoothing', 'sharpFont', 'borderRadius']) keys.add(k);
       if (t && t.include && t.include.background) keys.add('background');
       if (t && t.include && t.include.layout) keys.add('homeLayout');
       if (t && t.include && t.include.blur !== false && t.theme && 'interfaceBlur' in t.theme) keys.add('interfaceBlur');
@@ -2013,19 +2014,17 @@
         localStorage.setItem('launcherTheme', JSON.stringify({ ...cached, ...updateObj }));
       });
 
-      // How glyphs are rasterised. Applied straight away so the difference is
-      // visible in the page you are changing it on.
-      const smoothSelect = document.getElementById('font-smoothing');
-      smoothSelect.value = getSetting('fontSmoothing') || 'sharp';
-      document.documentElement.dataset.smoothing = smoothSelect.value;
-      const smoothWas = smoothSelect.value;
-      smoothSelect.addEventListener('change', () => {
-        document.documentElement.dataset.smoothing = smoothSelect.value;
-        // The part that actually bites on Windows and Linux is a Chromium
-        // switch, and Chromium reads those once when it starts.
+      // Sharp font: hard edges on what the launcher draws itself, and the
+      // Chromium switches for the pages (fontSmoothing, read at start).
+      const sharpFontCb = document.getElementById('sharp-font');
+      const sharpWas = getSetting('sharpFont') !== false && (getSetting('fontSmoothing') || 'sharp') === 'sharp';
+      sharpFontCb.checked = sharpWas;
+      sharpFontCb.addEventListener('change', () => {
+        const on = sharpFontCb.checked;
+        document.documentElement.dataset.smoothing = on ? 'sharp' : 'smooth';
         const note = document.getElementById('font-smoothing-note');
-        if (note) note.style.display = smoothSelect.value === smoothWas ? 'none' : '';
-        const updateObj = { fontSmoothing: smoothSelect.value };
+        if (note) note.style.display = on === sharpWas ? 'none' : '';
+        const updateObj = { sharpFont: on, fontSmoothing: on ? 'sharp' : 'smooth' };
         ipcRenderer.send('save-settings', updateObj);
         const cached = JSON.parse(localStorage.getItem('launcherTheme') || '{}');
         localStorage.setItem('launcherTheme', JSON.stringify({ ...cached, ...updateObj }));
@@ -3604,9 +3603,9 @@
           try { updateThirdColor(true); } catch { /* the swatches are not up yet */ }
         }
         if (fontSelect && got('font')) fontSelect.value = got('font');
-        if (smoothSelect) {
-          smoothSelect.value = got('fontSmoothing') || 'sharp';
-          document.documentElement.dataset.smoothing = smoothSelect.value;
+        if (sharpFontCb) {
+          sharpFontCb.checked = got('sharpFont') !== false && (got('fontSmoothing') || 'sharp') === 'sharp';
+          document.documentElement.dataset.smoothing = sharpFontCb.checked ? 'sharp' : 'smooth';
         }
         if (brightness && got('themeBrightness') !== undefined) {
           brightness.value = got('themeBrightness') ?? 50;

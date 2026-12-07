@@ -127,11 +127,31 @@
   // sampling relies on.
   const GLYPH_S = 8;
   const glyphs = new Map();
-  function glyph(ch) {
-    if (glyphs.has(ch)) return glyphs.get(ch);
+  // Where the face's pixel grid starts. Its glyphs are drawn from half a font
+  // pixel in, so the cells are found by looking rather than assumed: the
+  // first lit column of an "H" is the left edge of a cell.
+  let gridX = null;
+  function gridOffset() {
+    if (gridX != null) return gridX;
     const S = GLYPH_S;
     const c = document.createElement('canvas');
     c.width = 14 * S; c.height = 12 * S;
+    const g = c.getContext('2d');
+    g.font = `${10 * S}px Pixel`;
+    g.fillStyle = '#fff';
+    g.fillText('H', 0, 9 * S);
+    const row = g.getImageData(0, 5 * S, c.width, 1).data;
+    let left = 0;
+    while (left < c.width && row[left * 4 + 3] <= 127) left++;
+    gridX = left < c.width ? left % S : 0;
+    return gridX;
+  }
+  function glyph(ch) {
+    if (glyphs.has(ch)) return glyphs.get(ch);
+    const S = GLYPH_S;
+    const ox = gridOffset();
+    const c = document.createElement('canvas');
+    c.width = 15 * S; c.height = 12 * S;
     const g = c.getContext('2d');
     g.font = `${10 * S}px Pixel`;
     g.fillStyle = '#fff';
@@ -144,7 +164,7 @@
     for (let y = 0; y < 8; y++) {
       const row = [];
       for (let x = 0; x < 14; x++) {
-        const a = d[(((y + 2) * S + S / 2) * c.width + x * S + S / 2) * 4 + 3];
+        const a = d[(((y + 2) * S + S / 2) * c.width + ox + x * S + S / 2) * 4 + 3];
         const on = a > 127;
         row.push(on);
         if (on && x > maxX) maxX = x;
@@ -192,6 +212,66 @@
     }
     g.putImageData(img, 0, 0);
     return { canvas: c, width };
+  }
+
+  // ── the launcher's font ──
+  // The tag is in whatever font the launcher is set to: Minecraft's own
+  // pixels when that is Pixel, laid out from its glyphs as above, and
+  // otherwise the chosen face, drawn as text. "Sharp font" (Settings) decides
+  // whether its edges are hard or smoothed.
+  function uiFont() {
+    let f = '';
+    try { f = getComputedStyle(document.documentElement).getPropertyValue('--text-font'); } catch { /* none */ }
+    f = String(f || '').trim().replace(/^['"]|['"]$/g, '');
+    return f || 'Pixel';
+  }
+  function sharpFont() {
+    try {
+      const t = JSON.parse(localStorage.getItem('launcherTheme') || '{}');
+      return t.sharpFont !== false;
+    } catch { return true; }
+  }
+  const K = 8;   // texels per font pixel for a face drawn as text
+  function faceTagCanvas(text, face, sharp) {
+    const probe = document.createElement('canvas').getContext('2d');
+    const css = (px) => `${px}px "${face}", sans-serif`;
+    probe.font = css(100);
+    const cap = probe.measureText('H').actualBoundingBoxAscent || 70;
+    // A capital seven font pixels tall, as the game's are.
+    const size = (7 * K) * 100 / cap;
+    probe.font = css(size);
+    const width = Math.max(1, Math.ceil(probe.measureText(text).width / K));
+    const c = document.createElement('canvas');
+    c.width = (width + 1) * K;
+    c.height = 10 * K;
+    const g = c.getContext('2d');
+    g.font = css(size);
+    g.fillStyle = '#fff';
+    g.textBaseline = 'alphabetic';
+    g.fillText(text, K, K + 7 * K);
+    const img = g.getImageData(0, 0, c.width, c.height);
+    const bgA = Math.round(BACKGROUND * 255);
+    for (let i = 0; i < img.data.length; i += 4) {
+      let a = img.data[i + 3];
+      if (sharp) a = a >= 128 ? 255 : 0;       // no smoothing: in or out
+      // White text over the tag's black background.
+      const t = a / 255;
+      const outA = t + (bgA / 255) * (1 - t);
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = outA ? Math.round(255 * t / outA) : 0;
+      img.data[i + 3] = Math.round(outA * 255);
+    }
+    g.putImageData(img, 0, 0);
+    return { canvas: c, width };
+  }
+  // The pixel tag at K texels a pixel, for smoothed edges: a texture of one
+  // texel a pixel blurred whole pixels into each other when filtered.
+  function upscale(canvas) {
+    const c = document.createElement('canvas');
+    c.width = canvas.width * K; c.height = canvas.height * K;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.drawImage(canvas, 0, 0, c.width, c.height);
+    return c;
   }
 
   function attach(viewer, opts = {}) {
@@ -247,10 +327,16 @@
     function setName(text) {
       if (tag) { tagHolder.remove(tag); try { tag.material.map.dispose(); tag.material.dispose(); } catch { /* gone */ } tag = null; }
       if (!text) return;
+      const face = uiFont();
+      const pixel = /^pixel$/i.test(face);
+      const sharp = sharpFont();
       const draw = () => {
-        const { canvas, width } = tagCanvas(text);
+        let { canvas, width } = pixel ? tagCanvas(text) : faceTagCanvas(text, face, sharp);
+        if (pixel && !sharp) canvas = upscale(canvas);
         const t = new C.Texture(canvas);
-        t.magFilter = 1003; t.minFilter = 1003;             // nearest, like the game's font atlas
+        // Nearest for hard pixels, like the game's font atlas; linear for a
+        // smoothed face.
+        t.magFilter = t.minFilter = sharp ? 1003 : 1006;
         t.needsUpdate = true;
         t.generateMipmaps = false;
         const m = new C.SpriteMaterial({ map: t, transparent: true, depthWrite: false, depthTest: false });
@@ -265,7 +351,7 @@
         tagHolder.add(tag);
       };
       // The pixel font has to be loaded before it is measured.
-      if (document.fonts && document.fonts.load) document.fonts.load('16px Pixel', text).then(draw, draw);
+      if (document.fonts && document.fonts.load) document.fonts.load(`16px "${face}"`, text).then(draw, draw);
       else draw();
     }
     setName(opts.name || '');

@@ -92,6 +92,28 @@ const shades = await p.evaluate(async (d) => {
 }, shot.toString("base64"));
 check("on screen the tag is three colours: page, background, white -- no soft edges", shades, 3);
 
+// In another font: the launcher's face, drawn as text; "Sharp font" off
+// smooths it, on makes every edge hard.
+const faceTag = await p.evaluate(async () => {
+  document.documentElement.style.setProperty("--text-font", "Arial");
+  localStorage.setItem("launcherTheme", JSON.stringify({ sharpFont: false }));
+  extras.setName("Wild illness");
+  await new Promise(r => setTimeout(r, 300));
+  const soft = { w: extras.tag.material.map.image.width, filter: extras.tag.material.map.magFilter };
+  localStorage.setItem("launcherTheme", JSON.stringify({ sharpFont: true }));
+  extras.setName("Wild illness");
+  await new Promise(r => setTimeout(r, 300));
+  const img = extras.tag.material.map.image;
+  const d = img.getContext("2d").getImageData(0, 0, img.width, img.height).data;
+  const alphas = new Set();
+  for (let i = 3; i < d.length; i += 4) alphas.add(d[i]);
+  return { soft, sharpFilter: extras.tag.material.map.magFilter, sharpAlphas: [...alphas].sort((a, b) => a - b) };
+});
+check("in another font the tag is that face, drawn as text and smoothed with Sharp font off",
+  [faceTag.soft.w > 100, faceTag.soft.filter], [true, 1006]);
+check("and with Sharp font on, hard: nearest filtering and only two alphas (background, text)",
+  [faceTag.sharpFilter, faceTag.sharpAlphas], [1003, [64, 255]]);
+
 check("no page errors", errors, []);
 await b.close();
 console.log(bad ? `\n${bad} FAILURES` : "\nall pass");

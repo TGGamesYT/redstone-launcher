@@ -951,6 +951,9 @@ const DEFAULT_SETTINGS = {
   // antialiasing smears every edge of it into a grey halo -- which is why
   // it looked soft. Off by default; a normal typeface wants it back on.
   fontSmoothing: "sharp",
+  // Settings' "Sharp font": hard pixels on what the launcher draws itself
+  // (name tags), and fontSmoothing "sharp" for the pages.
+  sharpFont: true,
   // The roundest the slider goes. Square corners were the default only
   // because zero is what a number defaults to, and the launcher is drawn to
   // be round.
@@ -7319,7 +7322,7 @@ ipcMain.handle("suggest:mine", async () => suggestCall({ op: "mine" }));
 // What a theme is, always: how the launcher is coloured and lettered.
 const THEME_FIELDS = [
   "baseColor", "secondaryColor", "thirdColor", "autoThird",
-  "textColor", "font", "fontSmoothing", "borderRadius",
+  "textColor", "font", "fontSmoothing", "sharpFont", "borderRadius",
   // How bright the theme is, which is as much a part of how it looks as
   // the colours it is made of.
   "themeBrightness",

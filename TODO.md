@@ -11,10 +11,21 @@ started.
 
 ## 0. Round 88
 
-- [ ] **Name tag: drawn in the launcher's font -- Minecraft's as pixels when
-      that is the font, otherwise the chosen one.**
-- [ ] **A "Sharp font" toggle by the font settings: the Minecraft font's
-      squares come out slightly blurred.**
+- [x] **Name tag: drawn in the launcher's font -- Minecraft's as pixels when
+      that is the font, otherwise the chosen one.** It reads --text-font:
+      Pixel is laid out from its glyphs (the grid now found from the face
+      rather than assumed), any other face is drawn as text. Sharp font on:
+      hard edges (nearest, thresholded); off: smoothed.
+- [x] **A "Sharp font" toggle by the font settings: the Minecraft font's
+      squares come out slightly blurred.** In place of the "Edges" dropdown:
+      it sets the Chromium switches (fontSmoothing) and makes what the
+      launcher draws itself hard pixels. Measured on a Windows runner
+      (scripts/font-raster, font-test.yml): Windows smooths this font's page
+      text at every size whatever the font file does -- glyphs moved onto
+      whole pixels, a no-antialiasing gasp, 1-bit bitmap strikes for 8..32px:
+      all the same. Chromium takes text antialiasing on Windows from the
+      system's "Smooth edges of screen fonts" only. The glyph move made
+      Windows 10px worse, so the shipped font is unchanged.
 - [x] **The cape should act like a cape (cloth, like Lunar's cloak), not a
       block with a weight.** cape-cloth.js: the rigid box is replaced by a
       sheet -- a 4x9 grid hanging from the shoulders, Verlet-simulated in the
@@ -39,7 +50,8 @@ started.
       now and do not move (tests/mc-render-extras-test.mjs).
 - [x] **Name tag text not sharp: the Minecraft font should be crisp pixels
       everywhere.** Drawn as type it was anti-aliased and monospaced, and
-      skinview3d's FXAA then blurred it. The tag is now laid out from the
+      skinview3d's FXAA then blurred it. (It is not monospaced, as first
+      said here: its advances are the game's.) The tag is now laid out from the
       game's glyph bitmaps (sampled from minecraft.ttf, the game's widths)
       at one texel per font pixel, nearest-filtered, and drawn after the
       FXAA: on screen it is exactly three colours.
