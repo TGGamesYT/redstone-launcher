@@ -311,6 +311,21 @@ const fin = await p.evaluate(() => window.__fin && { auto: window.__fin.profile.
 check("what was added and the toggle go with the new instance", fin,
   { auto: true, extras: [["curseforge", "mod", "JEI"], ["modrinth", "resourcepack", "Faithful 32x"]] });
 
+// ── made from a mod: keep it on its newest build ──
+await p.evaluate(() => window.NewInstance.closeAll());
+await p.evaluate(() => window.NewInstance.pickFinalize({ version: "1.21.4", loader: "fabric",
+  prefill: { projectId: "sod", projectTitle: "Sodium", source: "modrinth" }, onBack() {},
+  onCreate: (profile) => { window.__fin2 = profile; } }));
+await p.waitForTimeout(600);
+check("an instance made from a mod offers to keep that mod up to date",
+  await p.$eval(".ni-keepproject .t", e => e.textContent).catch(() => null), "Keep Sodium up to date");
+await p.click(".ni-keepproject input");
+await p.evaluate(() => [...document.querySelectorAll(".ni-overlay:not([data-rlm-closing]) .ni-actions button")].find(b => b.textContent === "Create").click());
+await p.waitForTimeout(300);
+check("and the new instance says what it was made from, and to keep it updated",
+  await p.evaluate(() => window.__fin2 && [window.__fin2.fromProject, window.__fin2.keepProjectUpdated]),
+  [{ source: "modrinth", id: "sod", title: "Sodium" }, true]);
+
 check("no page errors", errors, []);
 await browser.close();
 console.log(bad ? `\n${bad} FAILURES` : "\nall pass");

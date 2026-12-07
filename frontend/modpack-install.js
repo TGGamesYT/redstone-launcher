@@ -192,6 +192,7 @@
         url, ticket, name: name || '', as, iconUrl: iconUrl || null,
         skip: x.skip || [], rename: x.rename || null, icon: x.icon || null,
         extras: Array.isArray(x.extras) ? x.extras : [],
+        project: x.project || null, keepUpdated: !!x.keepUpdated,
       });
       if (!res || !res.success) {
         await uiAlert('Could not start the install: ' + ((res && res.error) || 'unknown error'), 'Install failed');

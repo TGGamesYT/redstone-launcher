@@ -968,11 +968,16 @@
         prefill: { name: picked.name, icon: picked.icon, projectTitle: null },
         pack: true,
         packUrl: picked.url,
+        // Which Modrinth project and build, so it can be kept on its newest.
+        packProject: picked.project && (picked.project.id || picked.project.project_id) && picked.version && picked.version.id
+          ? { source: 'modrinth', id: picked.project.id || picked.project.project_id, versionId: picked.version.id } : null,
         onBack: opts.onBack || null,
         onCreate: (profile, carried) => {
           window.NewInstance.closeAll();
+          const proj = picked.project && (picked.project.id || picked.project.project_id) && picked.version && picked.version.id
+            ? { source: 'modrinth', id: picked.project.id || picked.project.project_id, versionId: picked.version.id } : null;
           window.ModpackInstall.start(picked.url, profile.name, picked.mode, profile.icon || picked.icon,
-            { extras: (carried && carried.extras) || [] });
+            { extras: (carried && carried.extras) || [], project: proj, keepUpdated: !!profile.keepProjectUpdated });
         },
       });
     },
@@ -1640,6 +1645,26 @@
       }).catch(() => { });
     }
 
+    // ── keep what it is made from on its newest build ──
+    // A mod it was started from, or a Modrinth pack: kept on its newest build
+    // for this Minecraft version, which stays where it is. (Following the
+    // newest Minecraft also waits for this to have a build -- the launcher
+    // does that whether or not this is on.)
+    let keepProject = false;
+    const baseId = pre.projectId || pre.curseId || null;
+    const packProject = opts.pack && opts.packProject && opts.packProject.source === 'modrinth' ? opts.packProject : null;
+    if (!opts.project && !opts.server && ((baseId && loader !== 'vanilla') || packProject)) {
+      const what = packProject ? (pre.name || 'the pack') : (pre.projectTitle || 'the mod');
+      const row = document.createElement('label');
+      row.className = 'ni-switch ni-keepproject';
+      row.innerHTML = '<input type="checkbox"><span class="ni-sw-body"><span class="t"></span><span class="d"></span></span>';
+      row.querySelector('.t').textContent = `Keep ${what} up to date`;
+      row.querySelector('.d').textContent = `Its newest build for ${version || 'this version'} goes in each time it starts. Minecraft stays on ${version || 'this version'}.`;
+      const cb = row.querySelector('input');
+      cb.onchange = () => { keepProject = cb.checked; };
+      fields.appendChild(row);
+    }
+
     // ── launcher plugins' updaters ──
     // The options plugins add for a new instance or server, the same cards
     // as in its settings. Kept through detours like the rest.
@@ -1831,6 +1856,13 @@
           ? { pluginSettings: Object.fromEntries(Object.entries(pluginSettings).filter(([, c]) => c && c.enabled)) } : {}),
         // Only a dev instance has one, and it is what makes it one.
         ...(opts.project ? { project: opts.project } : {}),
+        // What it was made from: kept up to date if asked, and never moved to
+        // a Minecraft version that has no build of it.
+        ...(baseId && !opts.pack && !opts.project ? {
+          fromProject: { source: pre.source || (pre.curseId ? 'curseforge' : 'modrinth'), id: baseId, title: pre.projectTitle || '' },
+          keepProjectUpdated: keepProject,
+        } : {}),
+        ...(packProject ? { keepProjectUpdated: keepProject } : {}),
       }, extras.length ? { ...pre, extras: extras.slice() } : pre);
     };
     actions.appendChild(make);

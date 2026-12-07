@@ -51,9 +51,16 @@ started.
       is edge-on (invisible) mid-spin.** The old logo turns to edge-on, the
       picture is swapped there, the new one turns in -- in the sidebar and on
       the browser's own switch (tests/provider-swap-test.mjs).
-- [ ] **Instance made from a mod/modpack: a toggle to keep it on that
+- [x] **Instance made from a mod/modpack: a toggle to keep it on that
       project's newest build for the same Minecraft version, and auto-update
-      must not move to a version the project has no build for.**
+      must not move to a version the project has no build for.** An instance
+      now records what it was made from (the mod; for a Modrinth pack, its
+      project and build). "Keep <it> up to date" on the last page and in its
+      settings puts the newest build for its own version in at each start:
+      a mod's jar replaced, a pack through the same file-by-file update as
+      picking a .mrpack by hand, keeping anything you edited. Following the
+      newest Minecraft skips such an instance until the project has a build
+      for the new version (tests/origin-update-test.mjs).
 - [x] **Icon picker: blocks/items/mobs in their own scrolling part; the
       icons of the project it was made from and added mods missing on a new
       instance; dev project instances show nothing of the mod.** Blocks,

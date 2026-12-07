@@ -2602,6 +2602,13 @@ ipcMain.on('create-profile', async (event, profile) => {
     ramMax: profile.ramMax || null,
     // Plugin updaters switched on while it was being made.
     ...(profile.pluginSettings && typeof profile.pluginSettings === "object" ? { pluginSettings: profile.pluginSettings } : {}),
+    // The mod it was made from, and whether to keep that mod on its newest
+    // build for this version (updateSourceProject).
+    ...(profile.fromProject && typeof profile.fromProject === "object" ? {
+      fromProject: { kind: "mod", source: profile.fromProject.source === "curseforge" ? "curseforge" : "modrinth",
+        id: String(profile.fromProject.id), title: String(profile.fromProject.title || "") },
+      keepProjectUpdated: !!profile.keepProjectUpdated,
+    } : {}),
     created: Date.now(),
     lastUsed: Date.now()
   };
@@ -3332,6 +3339,59 @@ function safeInstancePath(profileFolder, rel) {
 
 // Diff a new .mrpack against the instance's stored modpack meta + current disk
 // state, returning a plan the renderer can present before anything is written.
+// What moving an instance to another .mrpack would do, file by file, kept
+// until applyModpackUpdate. Shared by the update you pick a file for and by
+// keeping an instance on its pack's newest build (updateSourceProject).
+function planModpackUpdate(profileId, newZipPath) {
+
+  const profileFolder = instanceRoot(profileId);
+  const oldMeta = readModpackMeta(profileFolder);
+  const oldFiles = oldMeta?.files || {};              // rel -> sha1
+  const newPlan = readMrpackPlan(newZipPath);
+  const newFiles = newPlan.files;                     // rel -> { sha1, source }
+
+  const curHash = (rel) => {
+    const p = safeInstancePath(profileFolder, rel);
+    try { return p && fs.existsSync(p) ? computeSHA1(p) : null; } catch { return null; }
+  };
+
+  const add = [], updateSafe = [], updateConflict = [], deleteSafe = [], deleteModified = [];
+
+  // Files present in the NEW pack.
+  for (const rel of Object.keys(newFiles)) {
+    const oldSha = oldFiles[rel] || null;
+    const newSha = newFiles[rel].sha1;
+    const cur = curHash(rel);
+    if (!oldSha) {
+      if (cur == null) { add.push(rel); }                 // brand-new file
+      else if (cur !== newSha) { updateConflict.push(rel); } // user-added, differs
+      continue;
+    }
+    if (oldSha === newSha) {                                // pack didn't change it
+      if (cur == null) add.push(rel);                      // user deleted → reinstall
+      continue;
+    }
+    // Pack changed this file.
+    if (cur == null) add.push(rel);                        // user deleted → install new
+    else if (cur === oldSha) updateSafe.push(rel);         // untouched → safe update
+    else updateConflict.push(rel);                         // user modified → ask
+  }
+
+  // Files that the OLD pack had but the NEW pack drops.
+  for (const rel of Object.keys(oldFiles)) {
+    if (newFiles[rel]) continue;
+    const cur = curHash(rel);
+    if (cur == null) continue;                             // already gone
+    if (cur === oldFiles[rel]) deleteSafe.push(rel);       // untouched → safe delete
+    else deleteModified.push(rel);                         // user modified → ask
+  }
+
+  const plan = { add, updateSafe, updateConflict, deleteSafe, deleteModified };
+  pendingModpackUpdates.set(String(profileId), { newZipPath, newPlan, plan });
+
+  return { success: true, hasMeta: !!oldMeta, name: newPlan.name, plan };
+}
+
 ipcMain.handle("prepare-modpack-update", async (event, { profileId }) => {
   try {
     const { canceled, filePaths } = await dialog.showOpenDialog({
@@ -3341,53 +3401,7 @@ ipcMain.handle("prepare-modpack-update", async (event, { profileId }) => {
     });
     if (canceled || !filePaths.length) return { success: false, error: "No file selected" };
     const newZipPath = filePaths[0];
-
-    const profileFolder = instanceRoot(profileId);
-    const oldMeta = readModpackMeta(profileFolder);
-    const oldFiles = oldMeta?.files || {};              // rel -> sha1
-    const newPlan = readMrpackPlan(newZipPath);
-    const newFiles = newPlan.files;                     // rel -> { sha1, source }
-
-    const curHash = (rel) => {
-      const p = safeInstancePath(profileFolder, rel);
-      try { return p && fs.existsSync(p) ? computeSHA1(p) : null; } catch { return null; }
-    };
-
-    const add = [], updateSafe = [], updateConflict = [], deleteSafe = [], deleteModified = [];
-
-    // Files present in the NEW pack.
-    for (const rel of Object.keys(newFiles)) {
-      const oldSha = oldFiles[rel] || null;
-      const newSha = newFiles[rel].sha1;
-      const cur = curHash(rel);
-      if (!oldSha) {
-        if (cur == null) { add.push(rel); }                 // brand-new file
-        else if (cur !== newSha) { updateConflict.push(rel); } // user-added, differs
-        continue;
-      }
-      if (oldSha === newSha) {                                // pack didn't change it
-        if (cur == null) add.push(rel);                      // user deleted → reinstall
-        continue;
-      }
-      // Pack changed this file.
-      if (cur == null) add.push(rel);                        // user deleted → install new
-      else if (cur === oldSha) updateSafe.push(rel);         // untouched → safe update
-      else updateConflict.push(rel);                         // user modified → ask
-    }
-
-    // Files that the OLD pack had but the NEW pack drops.
-    for (const rel of Object.keys(oldFiles)) {
-      if (newFiles[rel]) continue;
-      const cur = curHash(rel);
-      if (cur == null) continue;                             // already gone
-      if (cur === oldFiles[rel]) deleteSafe.push(rel);       // untouched → safe delete
-      else deleteModified.push(rel);                         // user modified → ask
-    }
-
-    const plan = { add, updateSafe, updateConflict, deleteSafe, deleteModified };
-    pendingModpackUpdates.set(String(profileId), { newZipPath, newPlan, plan });
-
-    return { success: true, hasMeta: !!oldMeta, name: newPlan.name, plan };
+    return planModpackUpdate(profileId, newZipPath);
   } catch (err) {
     return { success: false, error: err.message };
   }
@@ -3395,7 +3409,7 @@ ipcMain.handle("prepare-modpack-update", async (event, { profileId }) => {
 
 // Apply a previously-prepared modpack update using the user's per-file choices.
 // decisions = { conflicts: { rel: "update"|"keep" }, deletes: { rel: "delete"|"keep" } }
-ipcMain.handle("apply-modpack-update", async (event, { profileId, decisions }) => {
+async function applyModpackUpdate(profileId, decisions) {
   try {
     const stash = pendingModpackUpdates.get(String(profileId));
     if (!stash) return { success: false, error: "No prepared update — please start again." };
@@ -3458,7 +3472,8 @@ ipcMain.handle("apply-modpack-update", async (event, { profileId, decisions }) =
   } catch (err) {
     return { success: false, error: err.message };
   }
-});
+}
+ipcMain.handle("apply-modpack-update", (event, { profileId, decisions }) => applyModpackUpdate(profileId, decisions));
 
 // CurseForge's CDN path is derived from the file id: 5101365 lives at
 // /files/5101/365/<fileName>. Worth knowing, because the API's download-url
@@ -4090,6 +4105,12 @@ async function launchProfileCore({ profileId, playerId, quickplaybool, quickplay
   // The old whole-instance log still starts fresh with the newest launch;
   // the per-run consoles are what keep the earlier ones.
   instanceLogs.delete(profileId);
+  // The mod or pack it was made from, on its newest build for this version,
+  // when that was asked for.
+  try {
+    const up = await updateSourceProject(profileId, (m) => broadcastLog(profileId, m, run));
+    if (up) broadcastProfiles(await loadProfiles());
+  } catch (e) { broadcastLog(profileId, "[WARN] Could not update what it was made from: " + e.message, run); }
   // The instance's data packs into every world it has.
   try { spreadInstanceDatapacks(profileId); } catch { /* non-fatal */ }
   // Plugin updaters set to run "each time it starts", before anything reads
@@ -9063,7 +9084,7 @@ function packImporter(zipPath) {
   return mrpack;
 }
 
-async function runModpackInstall({ ticket, url, name, iconUrl, skip, rename, icon, extras }) {
+async function runModpackInstall({ ticket, url, name, iconUrl, skip, rename, icon, extras, project, keepUpdated }) {
   const st = {
     ticket, name: name || "Modpack", phase: "download",
     done: 0, total: 0, detail: "", profileId: null, error: null, finished: false,
@@ -9106,6 +9127,20 @@ async function runModpackInstall({ ticket, url, name, iconUrl, skip, rename, ico
       }
     );
     if (!res || !res.success) throw new Error((res && res.error) || "Install failed");
+    // Which pack, and which build of it, so it can be kept on its newest.
+    if (project && project.id) {
+      try {
+        const raw = JSON.parse(fs.readFileSync(profilesPath, "utf8"));
+        const p = raw.find(x => String(x.id) === String(res.profile.id));
+        if (p) {
+          p.projectId = String(project.id);
+          p.projectProvider = project.source === "curseforge" ? "curseforge" : "modrinth";
+          if (project.versionId) p.packVersionId = String(project.versionId);
+          p.keepProjectUpdated = !!keepUpdated;
+          saveProfiles(raw);
+        }
+      } catch (e) { devtoolsLog("[modpack] could not record its project:", e.message); }
+    }
     // What was added on the pack's last page, on top of what the pack brings.
     if (Array.isArray(extras) && extras.length) {
       const missed = await installExtras(res.profile, extras, (done, total, t) => emit({ phase: "mods", done, total, detail: t }));
@@ -9320,11 +9355,11 @@ ipcMain.handle("modpack:preview", async (event, { url }) => {
   return answer;
 });
 
-ipcMain.handle("modpack:install", (event, { url, ticket, name, as, iconUrl, skip, rename, icon, extras }) => {
+ipcMain.handle("modpack:install", (event, { url, ticket, name, as, iconUrl, skip, rename, icon, extras, project, keepUpdated }) => {
   if (!url || !ticket) return { success: false, error: "missing url or ticket" };
   if (modpackInstalls.has(ticket)) return { success: true, already: true };
   if (as === "server") runModpackServerInstall({ ticket, url, name, iconUrl });
-  else runModpackInstall({ ticket, url, name, iconUrl, skip, rename, icon, extras });
+  else runModpackInstall({ ticket, url, name, iconUrl, skip, rename, icon, extras, project, keepUpdated });
   return { success: true, as: as === "server" ? "server" : "instance" };
 });
 // For a page that loads after some progress has already gone by.
@@ -16839,6 +16874,82 @@ function broadcastProfiles(profiles) {
 }
 
 let _autoUpdatingVersions = false;
+// ── The mod or pack an instance was made from ──────────────────────────────
+//
+// What it came from: a mod (profile.fromProject) or a Modrinth pack
+// (profile.projectId with projectProvider "modrinth" and modpack set).
+function originOf(p) {
+  if (!p) return null;
+  if (p.fromProject && p.fromProject.id) return { kind: "mod", source: p.fromProject.source, id: p.fromProject.id, title: p.fromProject.title };
+  if (p.modpack && p.projectId && p.projectProvider === "modrinth") return { kind: "pack", source: "modrinth", id: p.projectId, title: p.modpackName || p.name };
+  return null;
+}
+
+// Its newest build for a Minecraft version (and, for a mod, a loader), or
+// null when it has none. { id, url, fileName }.
+async function originBuildFor(origin, mcVersion, loader) {
+  if (origin.source === "curseforge") {
+    const r = await fetch(`https://curseforge.tgdoescode.workers.dev/files?projectID=${encodeURIComponent(origin.id)}`);
+    const files = r.ok ? ((await r.json()).data || []) : [];
+    const want = String(loader || "").toLowerCase();
+    const fits = files.filter(f => {
+      const gv = (f.gameVersions || []).map(v => String(v).toLowerCase());
+      if (!gv.includes(String(mcVersion).toLowerCase())) return false;
+      const named = gv.filter(v => !/^\d/.test(v));
+      return !named.length || want === "vanilla" || named.includes(want);
+    }).sort((a, b) => new Date(b.fileDate) - new Date(a.fileDate));
+    const f = fits[0];
+    return f ? { id: String(f.id), fileName: f.fileName, url: null, cf: { projectID: origin.id, fileID: f.id, fileName: f.fileName } } : null;
+  }
+  const q = `?game_versions=${encodeURIComponent(JSON.stringify([mcVersion]))}`
+    + (loader && loader !== "vanilla" ? `&loaders=${encodeURIComponent(JSON.stringify([loader]))}` : "");
+  const vs = await fetch(`https://api.modrinth.com/v2/project/${encodeURIComponent(origin.id)}/version${q}`).then(r => r.ok ? r.json() : []);
+  const v = (vs || [])[0];
+  if (!v) return null;
+  const f = (v.files || []).find(x => origin.kind === "pack" ? /\.mrpack$/i.test(x.filename) && x.primary !== false : x.primary) || (v.files || [])[0];
+  return f ? { id: v.id, url: f.url, fileName: f.filename } : null;
+}
+
+// Keep the mod or pack an instance was made from on its newest build for
+// the instance's own Minecraft version -- the version stays where it is.
+// A mod's newer jar replaces the old one (replaceSameModId); a pack goes
+// through the same file-by-file update as picking a new .mrpack by hand,
+// keeping anything you changed yourself.
+async function updateSourceProject(profileId, log) {
+  const raw = JSON.parse(fs.readFileSync(profilesPath, "utf8"));
+  const p = raw.find(x => String(x.id) === String(profileId));
+  const origin = originOf(p);
+  if (!p || !p.keepProjectUpdated || !origin) return null;
+  const build = await originBuildFor(origin, p.version, p.loader);
+  if (!build) return null;
+  if (origin.kind === "mod") {
+    const dir = path.join(instanceRoot(profileId), "mods");
+    if (build.fileName && fs.existsSync(path.join(dir, build.fileName))) return null;
+    const url = build.url || (build.cf ? await getDownloadUrl(build.cf.projectID, build.cf.fileID, build.cf.fileName) : null);
+    if (!url) return null;
+    fs.mkdirSync(dir, { recursive: true });
+    const fileName = decodeURIComponent(path.basename(new URL(url).pathname));
+    await downloadFile(url, path.join(dir, fileName));
+    const replaced = replaceSameModId(dir, fileName);
+    log && log(`[update] ${origin.title || "Its mod"}: ${fileName}${replaced.length ? ` (was ${replaced.join(", ")})` : ""}`);
+    return { updated: fileName };
+  }
+  if (p.packVersionId === build.id) return null;
+  const tmp = path.join(app.getPath("temp"), `pack-up-${Date.now().toString(36)}.mrpack`);
+  await downloadFile(build.url, tmp);
+  const planned = planModpackUpdate(profileId, tmp);
+  if (!planned || !planned.success) throw new Error((planned && planned.error) || "could not read the new pack");
+  // Nothing you changed is touched: a file you edited stays as it is, and a
+  // file the pack drops is only removed if you never changed it.
+  const r = await applyModpackUpdate(profileId, { conflicts: {}, deletes: {} });
+  if (!r || !r.success) throw new Error((r && r.error) || "the update did not apply");
+  const raw2 = JSON.parse(fs.readFileSync(profilesPath, "utf8"));
+  const p2 = raw2.find(x => String(x.id) === String(profileId));
+  if (p2) { p2.packVersionId = build.id; saveProfiles(raw2); }
+  log && log(`[update] ${origin.title || "Its pack"}: now ${build.fileName}`);
+  return { updated: build.fileName };
+}
+
 async function autoUpdateTrackedInstances() {
   if (_autoUpdatingVersions) return;
   _autoUpdatingVersions = true;
@@ -16862,6 +16973,15 @@ async function autoUpdateTrackedInstances() {
       const tgt = target ? byId.get(target) : null;
       if (!cur || !tgt || target === p.version) continue;
       if (new Date(tgt.releaseTime) <= new Date(cur.releaseTime)) continue;  // only ever move forward
+      // Made from a mod or a pack: not until that has a build for the new
+      // version. Moving first left an instance without the very thing it was
+      // made for; it moves on the first sweep after the build appears.
+      const origin = originOf(p);
+      if (origin) {
+        let build = null;
+        try { build = await originBuildFor(origin, target, p.loader); } catch { build = null; }
+        if (!build) { devtoolsLog(`[auto-update] ${p.id} stays on ${p.version}: ${origin.title || origin.id} has no ${target} build yet`); continue; }
+      }
       p.version = target;
       changed.push({ id: p.id, version: target, loader: p.loader });
     }

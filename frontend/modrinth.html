@@ -1535,6 +1535,9 @@
             if (window.NewInstance && window.NewInstance.finalizePack) {
               return window.NewInstance.finalizePack({
                 url: mrpackFile.url, name: mod.title, icon, mode: 'instance',
+                // Which project and build, so the instance can be kept on
+                // the pack's newest.
+                project: { id: mod.project_id || mod.id }, version: { id: v.id },
                 mc: (v.game_versions || [])[0] || null,
                 loader: (v.loaders || [])[0] || 'vanilla',
               });

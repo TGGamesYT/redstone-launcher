@@ -1751,6 +1751,7 @@
           if (ramMin !== (original.ramMin || null)) updated.ramMin = ramMin;
           if (ramMax !== (original.ramMax || null)) updated.ramMax = ramMax;
           if (st.plugin && JSON.stringify(st.plugin) !== JSON.stringify(original.pluginSettings || {})) updated.pluginSettings = st.plugin;
+          if (!!st.keepProject !== !!original.keepProjectUpdated) updated.keepProjectUpdated = !!st.keepProject;
           if (Object.keys(updated).length > 1) ipcRenderer.send('edit-profile', updated);
           // A version change goes through the migration path so mods get
           // updated (or set aside as .toupdate).

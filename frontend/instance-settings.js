@@ -122,6 +122,7 @@
       jar: null,
       jarName: pr.customJar || null,
       plugin: JSON.parse(JSON.stringify(pr.pluginSettings || {})),
+      keepProject: !!pr.keepProjectUpdated,
     };
   }
 
@@ -300,6 +301,16 @@
         const jarField = field('Server jar', jarRow, 'Copied in as the server jar; everything else about running it is unchanged.');
         jarField.style.display = custom ? '' : 'none';
         fields.appendChild(jarField);
+      }
+
+      // ── what it was made from, kept on its newest build ──
+      const madeFrom = !server && (pr.fromProject && pr.fromProject.id
+        ? (pr.fromProject.title || 'the mod it was made from')
+        : (pr.modpack && pr.projectId && pr.projectProvider === 'modrinth') ? (pr.modpackName || 'its modpack') : null);
+      if (madeFrom) {
+        fields.appendChild(toggle(`Keep ${madeFrom} up to date`,
+          `Its newest build for ${st.version} goes in each time it starts; Minecraft stays on ${st.version}.`,
+          st.keepProject, (on) => { st.keepProject = on; }));
       }
 
       // ── on the newest version ──
