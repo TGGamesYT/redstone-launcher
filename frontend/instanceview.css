@@ -333,3 +333,16 @@
 
 .log-runs > button.run-stop i { font-size: 15px; display: block; }
 .log-runs > button.run-stop:disabled { opacity: 0.5; }
+
+/* A mod that is in the folder twice under one mod id. */
+.dup-tag {
+  margin-left: 8px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #b8860b;
+  color: #fff;
+  vertical-align: middle;
+}

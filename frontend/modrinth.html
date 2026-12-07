@@ -81,6 +81,10 @@
         <option value="curseforge">CurseForge</option>
       </select>
       <button id="apiToggle" class="api-toggle" title="Switch between Modrinth and CurseForge"></button>
+      <!-- Install straight into an instance: pick one and the page becomes
+           that instance's install page, the same as opening it from the
+           instance's own tabs. -->
+      <button id="pickTarget" class="api-toggle target-btn" title="Install into an instance"><i class="material-icons">input</i><span class="target-name"></span></button>
     </div>
     
     <div class="bottom-row">
@@ -207,7 +211,11 @@
     // Restore the last-used provider.
     apiSelector.value = (new URLSearchParams(location.search).get('provider') === 'curseforge'
       || localStorage.getItem('modProvider') === 'curseforge') ? 'curseforge' : 'modrinth';
-    function refreshApiToggle() {
+    // `persist`: only a click on the switch is a choice to remember. A page
+    // opened for one thing (Browse worlds, which is CurseForge's) used to
+    // save its provider just by being drawn, so the browser stayed on
+    // CurseForge from then on.
+    function refreshApiToggle(persist = false) {
       const v = apiSelector.value;
       apiToggle.title = v === 'modrinth' ? 'Using Modrinth — click for CurseForge' : 'Using CurseForge — click for Modrinth';
       // The inline SVG logos live in sidebar.js (window.PROVIDER_SVG), which
@@ -222,6 +230,7 @@
         apiToggle.classList.add('provider-swap');
       }
       apiToggle.dataset.provider = v;
+      if (!persist) return;
       // Persist + reflect the provider in the sidebar globally.
       localStorage.setItem('modProvider', v);
       if (typeof applyModProviderIcon === 'function') applyModProviderIcon();
@@ -234,7 +243,7 @@
     }
     apiToggle.onclick = () => {
       apiSelector.value = apiSelector.value === 'modrinth' ? 'curseforge' : 'modrinth';
-      refreshApiToggle();
+      refreshApiToggle(true);
       // Categories differ per provider — rebuild them for the new one.
       if (typeof buildDynamicFilters === 'function') buildDynamicFilters();
       if (typeof updateProviderTabs === 'function') updateProviderTabs();
@@ -244,7 +253,7 @@
     };
     refreshApiToggle();
     // Re-run once sidebar.js (and its SVGs) are loaded so the icon appears.
-    window.addEventListener('load', refreshApiToggle);
+    window.addEventListener('load', () => refreshApiToggle());
 
     // ── Install mode: opened from an instance tab's "Install <Tab>" button.
     // Results are graded against the instance (loader + game version); anything
@@ -252,7 +261,10 @@
     // the instance.
     const mrParams = new URLSearchParams(window.location.search);
     const installMode = mrParams.get('install') === '1';
-    const installType = mrParams.get('type');          // mod | resourcepack | shader
+    // The kind being installed: where the page was opened from, then
+    // whichever tab is picked -- any kind the target can take, not only the
+    // one tab it was opened from.
+    let installType = mrParams.get('type');            // mod | resourcepack | shader | world | plugin
     const _installServerId = mrParams.get('serverId'); // present when installing into a server
     const installInstance = installMode ? {
       id: _installServerId || mrParams.get('instanceId'),
@@ -266,14 +278,28 @@
     // something installed says so instead of offering it again. Loaded once;
     // an install from this page adds to it.
     const INSTALL_TAB = { mod: 'mods', resourcepack: 'resourcepacks', shader: 'shaderpacks' };
+    // What each target can take, as tabs.
+    const INSTALL_KINDS = installMode && installInstance && installInstance.isServer
+      ? ['mod', 'plugin'] : ['mod', 'resourcepack', 'shader', 'world'];
     const installedHere = new Set();
     const installedKey = (source, id) => `${source}:${String(id)}`;
+    // By name too: the same mod from the other site has another project id,
+    // and was offered again -- which is how one mod ended up in the folder
+    // twice. (Installing it now also replaces the other jar by mod id.)
+    const installedNames = new Set();
+    const sameName = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    // Every kind at once, so switching tab needs no second look.
     const installedReady = (async () => {
-      if (!installMode || !installInstance || installInstance.isServer || !INSTALL_TAB[installType]) return;
-      try {
-        const list = await ipcRenderer.invoke('get-instance-mods', { profileId: installInstance.id, tab: INSTALL_TAB[installType] });
-        for (const m of (list || [])) if (m && m.source && m.projectId) installedHere.add(installedKey(m.source, m.projectId));
-      } catch { /* nothing marked, then */ }
+      if (!installMode || !installInstance || installInstance.isServer) return;
+      await Promise.all(Object.values(INSTALL_TAB).map(async (tab) => {
+        try {
+          const list = await ipcRenderer.invoke('get-instance-mods', { profileId: installInstance.id, tab });
+          for (const m of (list || [])) {
+            if (m && m.source && m.projectId) installedHere.add(installedKey(m.source, m.projectId));
+            if (m && m.name && sameName(m.name)) installedNames.add(sameName(m.name));
+          }
+        } catch { /* nothing marked, then */ }
+      }));
     })();
 
     // Content that is not version-locked the way a mod is. A resource pack
@@ -466,7 +492,7 @@
 
     // A CurseForge world into an instance's saves: the newest file, which for
     // a world is a .zip of the save, downloaded and unpacked by the launcher.
-    async function chooseInstance() {
+    async function chooseInstance({ go = 'Install', extra = null } = {}) {
       const list = (profiles || []).filter(p => p && !p.isServer);
       if (!list.length) { alert('Make an instance first.'); return null; }
       return new Promise((resolve) => {
@@ -476,7 +502,12 @@
         ov.innerHTML = `<div class="modal-content" style="max-width:420px;">
           <div class="modal-header"><h2>Install into which instance?</h2></div>
           <select class="ci-pick" style="width:100%;margin:8px 0;"></select>
-          <div class="modal-actions"><button class="ci-go">Install</button><button class="ci-no">Cancel</button></div></div>`;
+          <div class="modal-actions"><button class="ci-go"></button>${extra ? '<button class="ci-extra"></button>' : ''}<button class="ci-no">Cancel</button></div></div>`;
+        ov.querySelector('.ci-go').textContent = go;
+        if (extra) {
+          ov.querySelector('.ci-extra').textContent = extra.label;
+          ov.querySelector('.ci-extra').onclick = () => { ov.remove(); resolve({ extra: true }); };
+        }
         const pick = ov.querySelector('.ci-pick');
         for (const p of list) { const o = document.createElement('option'); o.value = p.id; o.textContent = `${p.name} (${p.version})`; pick.appendChild(o); }
         document.body.appendChild(ov);
@@ -516,12 +547,17 @@
       // Only the kind being installed. Marked as well as hidden: the provider
       // toggle re-shows the Modrinth-only tabs whenever it runs, which is how
       // "Server" kept reappearing while a resource pack was being installed.
+      if (!INSTALL_KINDS.includes(installType)) installType = INSTALL_KINDS[0];
       const tabs = document.querySelectorAll('#typeTabs .tab');
       tabs.forEach(t => {
-        if (t.dataset.type === installType) { t.classList.add('active'); t.classList.remove('install-hidden'); }
-        else { t.classList.remove('active'); t.classList.add('install-hidden'); t.style.display = 'none'; }
+        const fits = INSTALL_KINDS.includes(t.dataset.type);
+        t.classList.toggle('active', t.dataset.type === installType);
+        t.classList.toggle('install-hidden', !fits);
+        if (!fits) t.style.display = 'none';
       });
-
+      setInstallTitle();
+    }
+    function setInstallTitle() {
       const title = document.querySelector('h1');
       // The loader and version only belong in the heading when they are what
       // is being matched. Saying "(vanilla 26.3)" over a list of resource
@@ -533,6 +569,35 @@
       }
     }
     setupInstallModeUI();
+
+    // The "install into" button: out of install mode it picks an instance and
+    // reopens this page as that instance's install page, on the kind of thing
+    // being looked at; in install mode it names the instance and can switch to
+    // another or leave.
+    const pickTarget = document.getElementById('pickTarget');
+    if (installMode && installInstance) {
+      pickTarget.querySelector('.target-name').textContent = installInstance.name || 'instance';
+      pickTarget.title = `Installing into ${installInstance.name || 'this instance'} — click to change`;
+      pickTarget.classList.add('active');
+    }
+    if (installMode && installInstance && installInstance.isServer) pickTarget.style.display = 'none';
+    pickTarget.onclick = async () => {
+      const r = await chooseInstance({ go: 'Choose', extra: installMode ? { label: 'Stop installing into it' } : null });
+      if (!r) return;
+      const url = new URL(location.href);
+      for (const k of ['install', 'type', 'instanceId', 'serverId', 'loader', 'version', 'name', 'anyVersion']) url.searchParams.delete(k);
+      if (r.extra) { location.href = url.pathname.split('/').pop() + url.search; return; }
+      const kinds = ['mod', 'resourcepack', 'shader', 'world'];
+      const now = document.querySelector('#typeTabs .tab.active')?.dataset.type;
+      url.searchParams.set('install', '1');
+      url.searchParams.set('type', kinds.includes(now) ? now : 'mod');
+      url.searchParams.set('instanceId', r.id);
+      url.searchParams.set('loader', r.loader || 'vanilla');
+      url.searchParams.set('version', r.version || '');
+      url.searchParams.set('name', r.name || '');
+      url.searchParams.set('provider', apiSelector.value);
+      location.href = url.pathname.split('/').pop() + url.search;
+    };
 
     // Fetch top 20 projects from Modrinth
     // Read the current filter/sort selections from the toolbar.
@@ -782,7 +847,8 @@
 
         card.append(left, actions);
 
-        const alreadyHere = installMode && installedHere.has(installedKey(api, api === "modrinth" ? proj.project_id : proj.id));
+        const alreadyHere = installMode && (installedHere.has(installedKey(api, api === "modrinth" ? proj.project_id : proj.id))
+          || installedNames.has(sameName(proj.title || proj.name)));
         if (api === "curseforge" && activeType === "world") {
           // A world goes into an instance's saves: the one this page was
           // opened for, or one chosen now.
@@ -1046,6 +1112,12 @@
         const modTab = document.querySelector('#typeTabs .tab[data-type="mod"]');
         if (modTab) modTab.classList.add("active");
       }
+      // Moved off a tab the other site does not have: that is now the kind
+      // being installed.
+      if (installMode) {
+        const now = document.querySelector('#typeTabs .tab.active');
+        if (now && now.dataset.type !== installType) { installType = now.dataset.type; setInstallTitle(); }
+      }
     }
 
     // ── Filter persistence ──────────────────────────────────────────────────
@@ -1265,28 +1337,37 @@
         if (hadPendingVersion && _wantMbVersion === null) { currentPage = _restorePage || 1; _restorePage = null; loadProjects(); }
         // Installing into an instance/server → pre-apply its version + loader so
         // the listed mods are already the compatible ones.
-        if (installMode && installInstance) {
-          // A mod has to match the instance, so the instance's version and
-          // loader are the filters to start from. A resource pack or a shader
-          // does not: one built for 1.8 loads in the newest version. Forcing
-          // the target's version on them left about ten packs to choose from
-          // -- only the ones whose authors had tagged that exact version --
-          // out of the thousands that would work.
-          if (!lockedToTarget()) { currentPage = 1; loadProjects(); return; }
-          const vf = document.getElementById('versionFilter');
-          const lf = document.getElementById('loaderFilter');
-          if (vf && installInstance.version) {
-            if (![...vf.options].some(o => o.value === installInstance.version)) {
-              const sa = document.getElementById('versionShowAll'); if (sa) { sa.checked = true; populateVersionFilter(); }
-            }
-            vf.value = installInstance.version;
-          }
-          if (lf && installInstance.loader && installInstance.loader !== 'vanilla') lf.value = installInstance.loader;
-          currentPage = 1;
-          loadProjects();
-        }
+        if (installMode && installInstance) applyInstallFilters();
       } catch (err) { console.warn('Failed to load filter tags', err); }
     })();
+
+    // The target's version and loader as the filters, for the kinds that have
+    // to match it, and neither for the ones that do not. Run when the page
+    // opens in install mode and again whenever its tab changes.
+    function applyInstallFilters() {
+      const vf = document.getElementById('versionFilter');
+      const lf = document.getElementById('loaderFilter');
+      // A mod has to match the instance, so the instance's version and loader
+      // are the filters to start from. A resource pack or a shader does not:
+      // one built for 1.8 loads in the newest version. Forcing the target's
+      // version on them left about ten packs to choose from -- only the ones
+      // whose authors had tagged that exact version -- out of the thousands
+      // that would work.
+      if (!lockedToTarget()) {
+        if (vf) vf.value = '';
+        if (lf) lf.value = '';
+        currentPage = 1; loadProjects(); return;
+      }
+      if (vf && installInstance.version) {
+        if (![...vf.options].some(o => o.value === installInstance.version)) {
+          const sa = document.getElementById('versionShowAll'); if (sa) { sa.checked = true; populateVersionFilter(); }
+        }
+        vf.value = installInstance.version;
+      }
+      if (lf) lf.value = installInstance.loader && installInstance.loader !== 'vanilla' && installType === 'mod' ? installInstance.loader : '';
+      currentPage = 1;
+      loadProjects();
+    }
     document.getElementById('versionShowAll').onchange = () => { populateVersionFilter(); currentPage = 1; saveMbFilters(); loadProjects(); };
     // Re-apply the filters from the last visit BEFORE the first load, so the
     // toolbar and the results always agree.
@@ -1563,6 +1644,15 @@
         // Categories are per-project-type, so refresh them for the new tab.
         if (typeof buildDynamicFilters === 'function') buildDynamicFilters();
         if (typeof updateFilterVisibility === 'function') updateFilterVisibility();
+
+        // Installing into something: this tab's kind is now what installs,
+        // with its own filters (applyInstallFilters loads the results).
+        if (installMode) {
+          installType = tab.dataset.type;
+          setInstallTitle();
+          applyInstallFilters();
+          return;
+        }
 
         currentPage = 1;
         saveMbFilters();

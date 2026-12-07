@@ -4068,6 +4068,15 @@
               : "  (generated)")
             : "";
           name.textContent = p.name + (devMod ? "  (devmod)" : "") + genLabel + (p.disabled ? "  (disabled)" : "");
+          // The same mod twice (from both sites, say): the game will not start
+          // with both, so it is said on each of them.
+          if (p.duplicateOf) {
+            const dup = document.createElement("span");
+            dup.className = "dup-tag";
+            dup.textContent = "duplicate";
+            dup.title = `Same mod as ${p.duplicateOf} — remove one of them`;
+            name.appendChild(dup);
+          }
           const details = document.createElement("div");
           details.className = "profile-details";
           // Resource packs: render the pack.mcmeta description with Minecraft's
@@ -5163,6 +5172,18 @@
                   // Registered dev mods are surfaced ON their real mod card (not as a
                   // separate row): the card whose file is <modId>-dev.jar is tagged
                   // "(devmod)" and gets the change-folder / change-version controls.
+                  // Two jars with one mod id are the same mod (from both sites,
+                  // or two versions); each says which other file it clashes with.
+                  if (tabName === "mods") {
+                    const byId = new Map();
+                    for (const p of items) {
+                      if (!p.modId || /-dev\.jar(\.disabled)?$/i.test(p.filename || "")) continue;
+                      (byId.get(p.modId) || byId.set(p.modId, []).get(p.modId)).push(p);
+                    }
+                    for (const same of byId.values()) if (same.length > 1) {
+                      for (const p of same) p.duplicateOf = same.filter(o => o !== p).map(o => o.filename).join(", ");
+                    }
+                  }
                   for (const p of items) ul.appendChild(createContentCard(p, tabName, renderContentTab, running, devMods, devOn, genPacks));
                   tabContent.appendChild(ul);
                   if (!ul.children.length) tabContent.appendChild(emptyNote(tabName));

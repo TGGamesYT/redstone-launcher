@@ -650,9 +650,14 @@ try {
   window.addEventListener('storage', (e) => { if (e.key === 'modProvider') applyModProviderIcon(); });
 } catch { /* no storage events: the page's direct call below still reaches it */ }
 
+let _shownProvider = null;
 function applyModProviderIcon() {
   const provider = localStorage.getItem('modProvider') === 'curseforge' ? 'curseforge' : 'modrinth';
   const svg = (window.PROVIDER_SVG && window.PROVIDER_SVG[provider]) || '';
+  // Animated only when it actually changes -- not on every redraw, and not
+  // the first time it is drawn.
+  const swapped = _shownProvider !== null && _shownProvider !== provider;
+  _shownProvider = provider;
   document.querySelectorAll('.sidebar a.modrinth').forEach(a => {
     const li = a.querySelector(':scope > li');
     if (li) {
@@ -662,6 +667,15 @@ function applyModProviderIcon() {
       // and the label sits beside it rather than inside. It was the last place
       // still loading this logo as an image from a website.
       a.innerHTML = `<span class="provider-icon" style="display:inline-block;width:24px;height:24px;">${svg}</span>`;
+    }
+    if (swapped) {
+      const icon = a.querySelector('.provider-icon');
+      if (icon) {
+        icon.classList.remove('provider-swap');
+        void icon.offsetWidth;   // restart it if it is still running
+        icon.classList.add('provider-swap');
+        icon.addEventListener('animationend', () => icon.classList.remove('provider-swap'), { once: true });
+      }
     }
   });
 }

@@ -8788,6 +8788,27 @@ function getTypeFolder(type) {
 }
 
 // ---------------- mod-download ----------------
+// The same mod from the other site is the same mod: a different file name,
+// maybe a different version, the same mod id inside. Two of them in one mods
+// folder is a crash at start, so the jar just installed replaces any other
+// jar carrying its id. A dev mod's swapped-in jar (<id>-dev.jar) belongs to
+// the dev-mod system and is left alone. Returns the names it removed.
+function replaceSameModId(dir, keep) {
+  const mine = readJarModInfo(path.join(dir, keep));
+  if (!mine || !mine.id) return [];
+  const replaced = [];
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return []; }
+  for (const n of names) {
+    if (n === keep || !/\.jar(\.disabled)?$/i.test(n) || /-dev\.jar(\.disabled)?$/i.test(n)) continue;
+    const other = readJarModInfo(path.join(dir, n));
+    if (other && other.id === mine.id) {
+      try { fs.unlinkSync(path.join(dir, n)); replaced.push(n); } catch { /* in use; left */ }
+    }
+  }
+  return replaced;
+}
+
 ipcMain.handle("mod-download", async (event, { server, id, fileUrl, projectType }) => {
   try {
     const baseDir = server
@@ -8804,6 +8825,14 @@ ipcMain.handle("mod-download", async (event, { server, id, fileUrl, projectType 
 
     await downloadFile(fileUrl, dest);
 
+    // The same mod from the other site is the same mod: a different file
+    // name, maybe a different version, the same mod id inside. Two of them
+    // in one mods folder is a crash at start, so the one just installed
+    // replaces any other jar carrying its id. A dev mod's swapped-in jar
+    // (<id>-dev.jar) belongs to the dev-mod system and is left alone.
+    const replaced = (projectType === "mod" || projectType === "plugin") ? replaceSameModId(targetDir, fileName) : [];
+    if (replaced.length) devtoolsLog(`[mods] ${fileName} replaced ${replaced.join(", ")} (same mod id)`);
+
     // Server-side resource packs are now managed as an ordered, merged list
     // (hosted through the relay), so register the download in the pack order
     // rather than pointing server.properties straight at the Modrinth URL.
@@ -8811,7 +8840,7 @@ ipcMain.handle("mod-download", async (event, { server, id, fileUrl, projectType 
       try { const cfg = loadPackCfg(id); if (!cfg.order.includes(fileName)) { cfg.order.push(fileName); savePackCfg(id, cfg); } } catch { /* ignore */ }
     }
 
-    return { success: true, path: dest };
+    return { success: true, path: dest, replaced };
   } catch (err) {
     devtoolsLog("Failed to download file:", err);
     return { success: false, error: err.message };
@@ -13449,6 +13478,7 @@ ipcMain.handle("get-instance-mods", async (event, { profileId, tab }) => {
         iconPath: ownIcon,
         version: (m && m.versionNumber) || jar.version || null,
         author: jar.authors || null,
+        modId: jar.id || null,
         details: [(m && m.versionNumber) || jar.version, jar.authors].filter(Boolean).join("  •  ") || cleanName,
         source: m ? "modrinth" : cf ? "curseforge" : null,
         projectId: (m && m.projectId) || (cf && cf.projectId) || null,
@@ -13612,6 +13642,7 @@ ipcMain.handle("get-instance-mods", async (event, { profileId, tab }) => {
     r.iconPath = ownIcon;
     r.version = (m && m.versionNumber) || jar.version || null;
     r.author = (m && m.author) || jar.authors || null;
+    r.modId = jar.id || null;
     r.projectId = (m && m.projectId) || null;
     r.curseId = (cf && cf.projectId) || null;
     r.projectType = m ? "modrinth" : (cf ? "curseforge" : null);
