@@ -221,13 +221,22 @@
       // The inline SVG logos live in sidebar.js (window.PROVIDER_SVG), which
       // loads after this script — fall back gracefully until it's ready.
       const was = apiToggle.dataset.provider;
-      apiToggle.innerHTML = (window.PROVIDER_SVG && window.PROVIDER_SVG[v]) || '';
-      // A turn and a fade as it changes over, rather than one logo simply
-      // replacing the other.
+      const logo = () => (window.PROVIDER_SVG && window.PROVIDER_SVG[apiSelector.value]) || '';
+      // Changing over, the old logo turns until it is edge-on, the picture is
+      // swapped while it cannot be seen, and the new one turns in.
       if (was && was !== v) {
-        apiToggle.classList.remove('provider-swap');
+        apiToggle.classList.remove('provider-out', 'provider-in');
         void apiToggle.offsetWidth;
-        apiToggle.classList.add('provider-swap');
+        apiToggle.classList.add('provider-out');
+        apiToggle.addEventListener('animationend', () => {
+          apiToggle.innerHTML = logo();
+          apiToggle.classList.remove('provider-out');
+          void apiToggle.offsetWidth;
+          apiToggle.classList.add('provider-in');
+          apiToggle.addEventListener('animationend', () => apiToggle.classList.remove('provider-in'), { once: true });
+        }, { once: true });
+      } else {
+        apiToggle.innerHTML = logo();
       }
       apiToggle.dataset.provider = v;
       if (!persist) return;

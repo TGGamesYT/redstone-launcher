@@ -160,13 +160,22 @@ html[data-smoothing="smooth"] {
 
 /* The sidebar's provider logo when the mod browser switches site: a turn and
    a small bounce, the same as the switch button on the mod browser's page. */
-@keyframes sidebarProviderSwap {
-  0%   { transform: rotateY(0deg) scale(1); opacity: 1; }
-  45%  { transform: rotateY(90deg) scale(0.8); opacity: 0.4; }
-  100% { transform: rotateY(0deg) scale(1); opacity: 1; }
+/* The provider logo changing: the old one turns until it is edge-on, the
+   picture is swapped while it cannot be seen (sidebar.js), and the new one
+   turns in from the other edge. */
+@keyframes sidebarProviderOut {
+  from { transform: rotateY(0deg); }
+  to   { transform: rotateY(90deg); }
 }
-.sidebar a.modrinth .provider-icon.provider-swap {
-  animation: sidebarProviderSwap 0.32s ease-out;
+@keyframes sidebarProviderIn {
+  from { transform: rotateY(-90deg); }
+  to   { transform: rotateY(0deg); }
+}
+.sidebar a.modrinth .provider-icon.provider-out {
+  animation: sidebarProviderOut 0.16s ease-in forwards;
+}
+.sidebar a.modrinth .provider-icon.provider-in {
+  animation: sidebarProviderIn 0.16s ease-out;
 }
 .sidebar a.modrinth .provider-icon svg {
   width: 100%;

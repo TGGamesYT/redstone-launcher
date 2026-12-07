@@ -34,8 +34,10 @@ started.
       dependencies) shown as added.**
 - [ ] **Add-to-instance: a stray strip at the top without the background;
       datapacks cannot be added.**
-- [ ] **Sidebar provider icon swaps first, then spins: it should swap when it
-      is edge-on (invisible) mid-spin.**
+- [x] **Sidebar provider icon swaps first, then spins: it should swap when it
+      is edge-on (invisible) mid-spin.** The old logo turns to edge-on, the
+      picture is swapped there, the new one turns in -- in the sidebar and on
+      the browser's own switch (tests/provider-swap-test.mjs).
 - [ ] **Instance made from a mod/modpack: a toggle to keep it on that
       project's newest build for the same Minecraft version, and auto-update
       must not move to a version the project has no build for.**
@@ -44,6 +46,10 @@ started.
       instance; dev project instances show nothing of the mod.**
 - [ ] **Random crashes after the first launch (exit 3221225477 / 0xC0000005,
       "Requested post effect does not exist: minecraft:end_of_frame").**
+      Waiting on the JVM's own crash file: 0xC0000005 is the JVM dying in
+      native code, and the line quoted is only a warning. The crash window
+      already shows hs_err_pid*.log (the instance folder); its "Problematic
+      frame" names the library that fell over.
 - [ ] **Edit modal uses yet another tab strip, with no animation: use the
       existing animated one.**
 

@@ -489,11 +489,11 @@
 }
 
 /* The provider logo turning over when Modrinth and CurseForge are switched. */
-@keyframes providerSwap {
-  0% { transform: rotateY(90deg) scale(0.8); opacity: 0; }
-  100% { transform: rotateY(0) scale(1); opacity: 1; }
-}
-#apiToggle.provider-swap { animation: providerSwap 0.28s ease-out; }
+/* Old logo out to edge-on, swapped there (modrinth.html), new one in. */
+@keyframes providerOut { from { transform: rotateY(0deg); } to { transform: rotateY(90deg); } }
+@keyframes providerIn { from { transform: rotateY(-90deg); } to { transform: rotateY(0deg); } }
+#apiToggle.provider-out { animation: providerOut 0.14s ease-in forwards; }
+#apiToggle.provider-in { animation: providerIn 0.14s ease-out; }
 
 /* The "install into an instance" button beside the provider switch: an icon,
    and once an instance is chosen, its name. */

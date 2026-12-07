@@ -668,6 +668,26 @@ function applyModProviderIcon() {
   _shownProvider = provider;
   document.querySelectorAll('.sidebar a.modrinth').forEach(a => {
     const li = a.querySelector(':scope > li');
+    const old = a.querySelector('.provider-icon');
+    // A change turns the OLD logo away until it is edge-on -- invisible --
+    // swaps the picture there, and turns the new one in. It used to swap first
+    // and then spin, so the new logo simply appeared and the turn after it
+    // was decoration.
+    if (swapped && old) {
+      old.classList.remove('provider-in', 'provider-out');
+      void old.offsetWidth;   // restart it if a turn is still running
+      old.classList.add('provider-out');
+      old.addEventListener('animationend', () => {
+        // Whatever is current by now: two quick changes must not end on the
+        // first one's logo.
+        old.innerHTML = (window.PROVIDER_SVG && window.PROVIDER_SVG[_shownProvider]) || svg;
+        old.classList.remove('provider-out');
+        void old.offsetWidth;
+        old.classList.add('provider-in');
+        old.addEventListener('animationend', () => old.classList.remove('provider-in'), { once: true });
+      }, { once: true });
+      return;
+    }
     if (li) {
       li.innerHTML = `<span class="provider-icon">${svg}</span><span>Mod Browser</span>`;
     } else {
@@ -675,15 +695,6 @@ function applyModProviderIcon() {
       // and the label sits beside it rather than inside. It was the last place
       // still loading this logo as an image from a website.
       a.innerHTML = `<span class="provider-icon" style="display:inline-block;width:24px;height:24px;">${svg}</span>`;
-    }
-    if (swapped) {
-      const icon = a.querySelector('.provider-icon');
-      if (icon) {
-        icon.classList.remove('provider-swap');
-        void icon.offsetWidth;   // restart it if it is still running
-        icon.classList.add('provider-swap');
-        icon.addEventListener('animationend', () => icon.classList.remove('provider-swap'), { once: true });
-      }
     }
   });
 }
