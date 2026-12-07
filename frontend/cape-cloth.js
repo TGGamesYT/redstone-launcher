@@ -42,11 +42,12 @@
   // Closer, the two surfaces fought over the same pixels and the cape
   // flickered where it lay flat on the back.
   const CLEAR = 0.25;
-  // The top edge hangs this far below the shoulder line. At the line itself
-  // the cape's top corner, a pixel thick and tilted, stood a seventh of a
-  // pixel inside the head even at rest, and anything near the top that moved
-  // was in it; below the head and its clearance the whole head is clear.
-  const DROP = 0.85;
+  // The top rows of the sheet do not collide with the head. They hang from
+  // right under it, where the cape sits as close to the head as it does in
+  // the game -- close enough that a corner of it is inside the head's box at
+  // rest -- and pushing them out sent them the wrong way round the head and
+  // they stayed there. Left alone, gravity pulls them back down.
+  const HEAD_FREE_ROWS = 3;
 
   function ensure(group) {
     if (!group || group._cloth) return group && group._cloth;
@@ -130,7 +131,7 @@
     const restLocal = [];
     for (let j = 0; j < NY; j++) {
       for (let i = 0; i < NX; i++) {
-        restLocal.push([-W / 2 + (W * i) / (NX - 1), -DROP - (H * j) / (NY - 1), THICK / 2 + CLEAR]);
+        restLocal.push([-W / 2 + (W * i) / (NX - 1), -(H * j) / (NY - 1), THICK / 2 + CLEAR]);
       }
     }
     const idx = (i, j) => j * NX + i;
@@ -185,7 +186,7 @@
         for (let i = 0; i < NX; i++) {
           const r = restLocal[idx(i, j)];
           // The box's own coordinates: y from +8 at the top to -8.
-          pushV(idx(i, j), side, map(r[0], r[1] + DROP + H / 2));
+          pushV(idx(i, j), side, map(r[0], r[1] + H / 2));
         }
       }
       for (let j = 0; j + 1 < NY; j++) {
@@ -206,7 +207,7 @@
       const base = verts.length;
       for (const a of list) {
         const r = restLocal[a];
-        const bx = r[0], by = r[1] + DROP + H / 2;
+        const bx = r[0], by = r[1] + H / 2;
         // Just inside the edge face, so a texel of the strip is sampled
         // rather than the border between it and the next one.
         pushV(a, 1, map(bx * 0.999, by * 0.999 + 0, THICK / 2 * 0.98));
@@ -317,6 +318,7 @@
     // are left out: they swing through where the cape hangs and would snag it.
     const PAD = THICK / 2 + CLEAR;
     const boxes = [];
+    let headBox = null;
     const bMin = new V3(), bMax = new V3(), bv = new V3(), rel = new M4(), figInv = new M4();
     const measureBoxes = () => {
       boxes.length = 0;
@@ -348,14 +350,7 @@
         boxes.push([bMin.x - PAD, bMin.y - PAD, bMin.z - PAD, bMax.x + PAD, bMax.y + PAD, bMax.z + PAD]);
       };
       boxOf([skin.head], true);
-      // The head's box stops just above the cape's pinned top edge. Padded
-      // like the rest it reached down past the shoulders, so the cape began
-      // half inside it, and anything near the top that moved at all was in.
-      if (boxes.length) {
-        let pinTopY = -Infinity;
-        for (let i = 0; i < NX; i++) pinTopY = Math.max(pinTopY, P[idx(i, 0) * 3 + 1]);
-        boxes[0][1] = Math.max(boxes[0][1], pinTopY + 0.05);
-      }
+      headBox = boxes.length ? boxes[0] : null;
       boxOf([skin.body], false);
       boxOf([skin.leftLeg, skin.rightLeg], false);
     };
@@ -367,7 +362,10 @@
     // was already inside.
     const collide = (a) => {
       const k = a * 3;
-      for (const [x0, y0, z0, x1, y1, z1] of boxes) {
+      const nearTop = a < NX * HEAD_FREE_ROWS;
+      for (const box of boxes) {
+        if (nearTop && box === headBox) continue;
+        const [x0, y0, z0, x1, y1, z1] = box;
         const x = P[k], y = P[k + 1], z = P[k + 2];
         if (x <= x0 || x >= x1 || y <= y0 || y >= y1 || z <= z0 || z >= z1) continue;
         const px = Q[k], py = Q[k + 1], pz = Q[k + 2];

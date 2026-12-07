@@ -12,13 +12,14 @@ started.
 ## 0. Round 91
 
 - [x] **The cape can get stuck in the head at the top, where it is close to
-      clipping by default.** Its top edge was attached exactly at the head's
-      underside, so its top corner (a pixel thick, tilted) stood 0.14px into
-      the head even at rest, and the head's padded box reached below the
-      attachment -- after a swing up, part of it stayed 0.63px inside. The top
-      edge now hangs 0.85px lower, the head's box stops above it, and a point
-      that enters a box leaves by the side it came in from. Rest, swing and
-      settled: 0 (tests/cape-cloth-test.mjs fails on the old code).
+      clipping by default.** First "fixed" by hanging it 0.85px lower, which
+      put it in the wrong place -- reported, undone; it hangs where the game
+      hangs it again. Instead the top three rows (the shoulders) do not
+      collide with the head: they sit as close to it as the game's cape does,
+      pushing them out sent them round the wrong side and they stuck, and
+      gravity brings them down anyway. Below them a point that enters a box
+      leaves by the side it came in from. Nothing below the shoulders is in
+      the head at rest, swinging or settled (tests/cape-cloth-test.mjs).
 - [x] **The name tag moves left and right again when spinning.** Its
       half-pixel offset was a world position, and these renders turn by
       orbiting the camera, so that point went round the axis (up to 2.4

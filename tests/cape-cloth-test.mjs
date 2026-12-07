@@ -1,11 +1,12 @@
 // The cape as cloth (frontend/cape-cloth.js), in a real WebGL render.
 //
-//   - It hangs on the back at rest, without any of it inside the head. Its
-//     top edge used to sit exactly at the head's underside, and its top
-//     corner -- a pixel thick and tilted -- stood inside the head even at
-//     rest; once moving, the top of it could end up in the head and stay.
-//   - Flung up and over the head, sideways and up and down, nothing of it
-//     goes into the head, and nothing is left there once it settles.
+//   - It hangs where the game hangs it, its top edge right under the head.
+//   - The top three rows (the shoulders) do not collide with the head: they
+//     sit as close to it as the game's cape does, pushing them out sent them
+//     round the wrong side of the head and they stuck there, and gravity
+//     brings them back down anyway. Everything below them does collide:
+//     flung up and over the head, sideways and up and down, none of it goes
+//     into the head, and nothing is left there once it settles.
 //   - A spin throws it out behind; an up-and-down orbit swings it too (the
 //     turn is measured from the camera, not only the sideways spin rate).
 import { chromium } from "playwright";
@@ -53,6 +54,10 @@ const inHead = () => p.evaluate(() => {
   const toHead = new M().copy(head.matrixWorld).invert();
   const pos = c.geometry.getAttribute('position'); const v = new V(); let worst = 0;
   for (let i = 0; i < pos.count; i++) {
+    // The shoulder rows hang within 4px of where the top edge is pinned
+    // (the group's x axis): those are allowed to touch the head.
+    const gy = pos.getY(i), gz = pos.getZ(i) - 0.75;
+    if (Math.hypot(gy, gz) < 4.6) continue;
     v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(c.matrixWorld).applyMatrix4(toHead);
     worst = Math.max(worst, Math.min(4 - Math.abs(v.x), 4 - Math.abs(v.y), 4 - Math.abs(v.z)));
   }
@@ -68,7 +73,9 @@ const behind = () => p.evaluate(() => {
 
 check("it is cloth: the box is hidden and a sheet drawn instead",
   await p.evaluate(() => !!viewer.playerObject.cape._cloth && !viewer.playerObject.cape.cape.visible));
-check("at rest, no part of it is inside the head", (await inHead()) === 0, `${await inHead()}px`);
+check("it hangs where the game hangs it: the top edge on the shoulder line",
+  await p.evaluate(() => { const pos = viewer.playerObject.cape._cloth.mesh.geometry.getAttribute('position'); let top = -Infinity; for (let i = 0; i < pos.count; i++) top = Math.max(top, pos.getY(i)); return top > -0.2 && top < 0.6; }));
+check("at rest, nothing below the shoulders is inside the head", (await inHead()) === 0, `${await inHead()}px`);
 const rest = await behind();
 
 // Flung up and over the head, every way at once.
@@ -89,7 +96,7 @@ for (let i = 0; i < 25; i++) {
   furthest = Math.max(furthest, await behind());
 }
 await p.evaluate(() => clearInterval(window.__swing));
-check("flung up and over the head, none of it goes into the head", deepest === 0, `${deepest}px deep at worst`);
+check("flung up and over the head, nothing below the shoulders goes into the head", deepest === 0, `${deepest}px deep at worst`);
 check("an up-and-down orbit swings it away from the back", furthest > rest + 4, `${rest.toFixed(1)}px behind at rest, ${furthest.toFixed(1)}px at most`);
 await p.waitForTimeout(2000);
 check("and once it has settled, nothing is left inside the head", (await inHead()) === 0, `${await inHead()}px`);
