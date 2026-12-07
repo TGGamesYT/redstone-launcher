@@ -1126,7 +1126,15 @@
       .modal-content.ip-adjust { height:min(780px, 100%); }
       .ip-modal .modal-actions { flex:0 0 auto; margin-top:12px; }
       /* Each grid scrolls with the page now rather than inside itself. */
-      .ip-modal .ip-grid { max-height:none; overflow:visible; }`;
+      .ip-modal .ip-grid { max-height:none; overflow:visible; }
+      /* Blocks, items and mobs are a part of their own with their own scroll.
+         They were the last section of the one scrolling list, and as a search
+         or a filter changed how many there were, the whole list above them
+         grew and shrank with it. A set height: only its own grid scrolls. */
+      .ip-modal .ip-models-box { flex:0 0 auto; height:min(36vh, 320px); display:flex; flex-direction:column;
+        border-top:1px solid var(--border-dark); margin-top:8px; }
+      .ip-modal .ip-models-box #ipModels { flex:1; min-height:0; display:flex; flex-direction:column; }
+      .ip-modal .ip-models-box .mp-grid { flex:1 1 auto; min-height:0; overflow-y:auto; max-height:none; align-content:flex-start; }`;
     document.head.appendChild(s);
   }
 
@@ -1159,8 +1167,10 @@
         <div id="ipServersWrap" style="display:none;"><div class="ip-section-title">Servers</div><div class="ip-grid" id="ipServers"></div></div>
         <div id="ipModsWrap" style="display:none;"><div class="ip-section-title">Mods</div><div class="ip-grid" id="ipMods"></div></div>
         <div id="ipPacksWrap" style="display:none;"><div class="ip-section-title">Resource packs</div><div class="ip-grid" id="ipPacks"></div></div>
-        <div class="ip-section-title">Blocks, items &amp; mobs</div>
-        <div id="ipModels"></div>
+        </div>
+        <div class="ip-models-box">
+          <div class="ip-section-title">Blocks, items &amp; mobs</div>
+          <div id="ipModels"></div>
         </div>
         <div class="modal-actions"><button id="ipCustom">Custom image…</button><button id="ipCancel">Cancel</button></div>
         <input type="file" id="ipFile" accept="image/*" style="display:none;" />
@@ -1452,10 +1462,39 @@
           cell.onclick = () => editThenPick(icon);
           ov.querySelector('#ipProject').appendChild(cell);
         }).catch(() => {});
+        // And a dev mod's project: until it is built there is no jar of it in
+        // the mods folder to take an icon from.
+        ipcRenderer.invoke('devmod:get', { type: 'instance', id: opts.instanceId }).then(async (dm) => {
+          for (const m of ((dm && dm.mods) || []).filter(m => m && m.root)) {
+            const info = await ipcRenderer.invoke('project:inspect', { folder: m.root }).catch(() => null);
+            const icon = info && info.success !== false && info.icon;
+            if (!icon || !ov.isConnected) continue;
+            ov.querySelector('#ipProjectWrap').style.display = '';
+            const cell = document.createElement('div'); cell.className = 'ip-cell';
+            cell.title = info.modId || m.modId || info.name || 'Dev mod';
+            const img = document.createElement('img'); img.src = icon; cell.appendChild(img);
+            cell.onclick = () => editThenPick(icon);
+            ov.querySelector('#ipProject').appendChild(cell);
+          }
+        }).catch(() => {});
         // Anything installed in the instance has an icon of its own — a mod's,
         // a resource pack's — so offer those too, not just worlds and servers.
         addContentSection('mods', '#ipModsWrap', '#ipMods');
         addContentSection('resourcepacks', '#ipPacksWrap', '#ipPacks');
+      }
+
+      // An instance that does not exist yet: what it is being made from and
+      // what was added on the creator's last page, as an existing instance
+      // shows what is in it. opts.projects: [{ name, icon, kind?, modrinthId?,
+      // curseId? }], the thing it is made from first.
+      if (Array.isArray(opts.projects) && opts.projects.length) {
+        const withIcon = opts.projects.filter(x => x && x.icon);
+        const from = withIcon.filter(x => x.from);
+        const rest = withIcon.filter(x => !x.from);
+        if (from.length) renderContentCells(from, '#ipProjectWrap', '#ipProject');
+        const packs = rest.filter(x => x.kind === 'resourcepack');
+        renderContentCells(rest.filter(x => x.kind !== 'resourcepack'), '#ipModsWrap', '#ipMods');
+        renderContentCells(packs, '#ipPacksWrap', '#ipPacks');
       }
 
       // Servers browse their own mods through a different handler (their content

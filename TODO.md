@@ -54,9 +54,15 @@ started.
 - [ ] **Instance made from a mod/modpack: a toggle to keep it on that
       project's newest build for the same Minecraft version, and auto-update
       must not move to a version the project has no build for.**
-- [ ] **Icon picker: blocks/items/mobs in their own scrolling part; the
+- [x] **Icon picker: blocks/items/mobs in their own scrolling part; the
       icons of the project it was made from and added mods missing on a new
-      instance; dev project instances show nothing of the mod.**
+      instance; dev project instances show nothing of the mod.** Blocks,
+      items & mobs are a fixed-height part with its own scroll. The last page
+      hands the picker what the instance is made from (This project) and what
+      was added (Mods / Resource packs). A project instance already read its
+      sources; a "Dev mod" instance did not -- its mod is a source folder, not
+      a jar, until built -- so its project's resources are model sources and
+      its icon is under This project (tests/icon-picker-test.mjs).
 - [ ] **Random crashes after the first launch (exit 3221225477 / 0xC0000005,
       "Requested post effect does not exist: minecraft:end_of_frame").**
       Waiting on the JVM's own crash file: 0xC0000005 is the JVM dying in

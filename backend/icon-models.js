@@ -173,9 +173,18 @@ async function instanceSources(profileId) {
   // multi-loader project's loader folders, the hand-written ones and the
   // ones datagen wrote. First, because it is the mod this instance is FOR.
   const project = DEPS.projectOf ? DEPS.projectOf(profileId) : null;
-  if (project && project.root) {
-    for (const dir of projectResourceDirs(project.root)) {
-      const label = `${project.modId || path.basename(project.root)} (${path.relative(project.root, dir).replace(/\\/g, '/')})`;
+  // And a dev mod's -- an ordinary instance with a mod being worked on put
+  // into it. Until it has been built there is no jar of it in the mods
+  // folder, and after, the jar can be a build behind the sources; either
+  // way its models are the project's.
+  const roots = [];
+  if (project && project.root) roots.push({ root: project.root, modId: project.modId });
+  for (const m of (DEPS.devModRoots ? DEPS.devModRoots(profileId) : [])) {
+    if (m && m.root && !roots.some(r => path.resolve(r.root) === path.resolve(m.root))) roots.push(m);
+  }
+  for (const pr of roots) {
+    for (const dir of projectResourceDirs(pr.root)) {
+      const label = `${pr.modId || path.basename(pr.root)} (${path.relative(pr.root, dir).replace(/\\/g, '/')})`;
       out.unshift(MA.dirSource(label, 'mod', dir));
     }
   }

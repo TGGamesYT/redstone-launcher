@@ -12865,6 +12865,13 @@ iconModels.configure({
       return (p && p.project && p.project.root) ? p.project : null;
     } catch { return null; }
   },
+  // The dev mods put into an instance, by their project folders.
+  devModRoots: (profileId) => {
+    try {
+      const e = loadDevModsStore()[devModKey("instance", profileId)];
+      return ((e && e.mods) || []).filter(m => m && m.root).map(m => ({ root: m.root, modId: m.modId || null }));
+    } catch { return []; }
+  },
   enabledResourcePacks: readEnabledResourcePacks,
   // How colourful a texture is, which is what decides whether a face with a
   // `tintindex` really wants tinting. See model-assets.js.

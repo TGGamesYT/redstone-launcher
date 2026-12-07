@@ -1481,7 +1481,18 @@
     }
     pickIcon.onclick = () => {
       if (!window.IconPicker) return;
-      window.IconPicker.open({ version, onPick: (d) => { icon = d; showIcon(d); } });
+      // What it is being made from and what was added, as an instance that
+      // exists offers its mods' icons. Read when clicked: the lists below are
+      // filled in after this.
+      const ref = (x, from) => ({
+        name: x.title, icon: x.icon || null, kind: x.type || 'mod', from,
+        modrinthId: x.source === 'modrinth' ? x.id : null, curseId: x.source === 'curseforge' ? x.id : null,
+      });
+      const projects = [];
+      if (opts.pack && pre.icon) projects.push({ name: pre.name || 'The pack', icon: pre.icon, from: true });
+      for (const c of coming) projects.push(ref(c, c.why === 'base'));
+      for (const x of extras) projects.push(ref(x, false));
+      window.IconPicker.open({ version, projects, onPick: (d) => { icon = d; showIcon(d); } });
     };
 
     // The frame is the biggest square that fits the column: the smaller of the
