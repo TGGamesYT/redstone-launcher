@@ -161,13 +161,13 @@ await p.waitForTimeout(400);
 await clickTile("Dev");
 await p.waitForTimeout(500);
 check("it opens the Developer creator", await title(), "Developer");
-const tabs = await p.$$eval(".ni-overlay:not([data-rlm-closing]) .ni-tabs button", bs => bs.map(b => [b.textContent, b.classList.contains("active")]));
+const tabs = await p.$$eval(".ni-overlay:not([data-rlm-closing]) .ni-dev-tabs button", bs => bs.map(b => [b.textContent, b.classList.contains("active")]));
 check("with Project and Dev mod tabs, Project first", tabs, [["Project", true], ["Dev mod", false]]);
 const projText = await p.$eval(".ni-overlay:not([data-rlm-closing]) .ni-list", e => e.innerText);
 check("Project offers a project on this computer and a clone", [/on this computer/.test(projText), /Clone one from Git/.test(projText)], [true, true]);
 await p.screenshot({ path: path.join(OUT, "project-tab.png") });
 
-await p.click(".ni-overlay:not([data-rlm-closing]) .ni-tabs button[data-id=devmod]");
+await p.click(".ni-overlay:not([data-rlm-closing]) .ni-dev-tabs button[data-id=devmod]");
 await p.waitForTimeout(100);
 const devText = await p.$eval(".ni-overlay:not([data-rlm-closing]) .ni-list", e => e.innerText);
 check("Dev mod offers sources on this computer and a clone", [/Mod sources on this computer/.test(devText), /Clone one from Git/.test(devText)], [true, true]);

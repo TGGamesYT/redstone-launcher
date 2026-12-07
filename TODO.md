@@ -63,8 +63,10 @@ started.
       native code, and the line quoted is only a warning. The crash window
       already shows hs_err_pid*.log (the instance folder); its "Problematic
       frame" names the library that fell over.
-- [ ] **Edit modal uses yet another tab strip, with no animation: use the
-      existing animated one.**
+- [x] **Edit modal uses yet another tab strip, with no animation: use the
+      existing animated one.** It (and the Developer creator) use the
+      launcher's .tabstrip now, its highlight sliding, and the contents fade
+      in as an instance's tabs do.
 
 ---
 

@@ -121,12 +121,7 @@
       .ni-fin .ni-contents .list li .t { flex:1; }
       .ni-fin .lp-creator > label { display:block; font-size:11px; text-transform:uppercase; letter-spacing:0.05em;
         opacity:0.65; margin-bottom:6px; }
-      .ni-tabs { display:flex; gap:6px; margin-bottom:12px; padding:4px; border-radius:var(--border-radius);
-        background:color-mix(in srgb, var(--text-color) 8%, transparent); }
-      .ni-tabs button { flex:1; border:none; padding:8px 10px; cursor:pointer; border-radius:var(--border-radius);
-        font-family:var(--text-font); color:var(--text-color); background:transparent; opacity:.7;
-        transition:background .15s, opacity .15s; }
-      .ni-tabs button.active { background:var(--base-color); opacity:1; }
+      .ni-dev-tabs { margin-bottom:12px; }
       .ni-log { font-family:ui-monospace, Consolas, monospace; font-size:11px; line-height:1.5;
         white-space:pre-wrap; margin:10px 0 0; padding:8px 10px; max-height:180px; overflow:auto;
         background:var(--very-dark); border-radius:var(--border-radius); }
@@ -1849,7 +1844,7 @@
     const { list, close } = shell('Developer', 'What are you making?', { onBack: back });
     const self = (t) => () => openDevCreator(opts, back, t);
     const tabs = document.createElement('div');
-    tabs.className = 'ni-tabs';
+    tabs.className = 'tabstrip ni-dev-tabs';   // the launcher's own strip (tabstrip.js)
     const body = document.createElement('div');
     list.appendChild(tabs);
     list.appendChild(body);

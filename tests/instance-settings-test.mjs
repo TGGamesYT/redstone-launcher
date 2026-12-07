@@ -40,6 +40,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
   window.fetch = async (u) => ({ ok: true, json: async () => String(u).includes("fabricmc") ? [{ version: "0.17.2" }, { version: "0.16.9" }] : [] });
 <\/script>
 <script src="${path.join(FE, "modalfx.js")}"><\/script>
+<script src="${path.join(FE, "tabstrip.js")}"><\/script>
 <script src="${path.join(FE, "newinstance.js")}"><\/script>
 <script src="${path.join(FE, "plugins.js")}"><\/script>
 <script src="${path.join(FE, "instance-settings.js")}"><\/script>
@@ -55,8 +56,8 @@ await p.waitForTimeout(150);
 
 const top = ".ni-overlay:not([data-rlm-closing])";
 const title = () => p.$eval(`${top} .ni-card h2`, e => e.textContent);
-const tabs = () => p.$$eval(`${top} .ni-tabs button`, bs => bs.map(b => b.textContent + (b.classList.contains("active") ? "*" : "")));
-const tab = (name) => p.evaluate(([t, n]) => [...document.querySelectorAll(`${t} .ni-tabs button`)].find(b => b.textContent === n).click(), [top, name]);
+const tabs = () => p.$$eval(`${top} .ni-set-tabs button`, bs => bs.map(b => b.textContent + (b.classList.contains("active") ? "*" : "")));
+const tab = (name) => p.evaluate(([t, n]) => [...document.querySelectorAll(`${t} .ni-set-tabs button`)].find(b => b.textContent === n).click(), [top, name]);
 const labels = () => p.$$eval(`${top} .ni-set-body label.k`, ls => ls.filter(l => l.offsetParent).map(l => l.textContent));
 const switches = () => p.$$eval(`${top} .ni-set-body .ni-switch`, rs => rs.map(r => [r.querySelector(".t").textContent, r.querySelector("input").checked]));
 
@@ -93,7 +94,14 @@ check("with the name and switch as they were left",
   [await p.$eval(`${top} .ni-set-body input.name`, i => i.value), (await switches())[0][1]], ["Renamed", true]);
 check("and the chip saying the new version", await p.$$eval(`${top} .ni-chip .v`, vs => vs.map(v => v.textContent)), ["26.3", "Fabric"]);
 
+const xAt = () => p.$eval(`${top} .ni-set-tabs`, t => t.style.getPropertyValue("--tab-x"));
+const xBefore = await xAt();
 await tab("Java");
+await p.waitForTimeout(100);
+check("the tabs are the launcher's own strip: its highlight moves to the tab chosen",
+  [await p.$eval(`${top} .ni-set-tabs`, t => t.classList.contains("tabstrip") && t.classList.contains("measured")), (await xAt()) !== xBefore],
+  [true, true]);
+check("and the tab's contents fade in as an instance's do", await p.$eval(`${top} .ni-set-body`, b => b.classList.contains("tab-fade-in")), true);
 check("Java: the arguments and both memory fields", await labels(), ["Custom JVM arguments", "Minimum memory (MB)", "Maximum memory (MB)"]);
 check("filled in as they were, the defaults as placeholders",
   await p.$$eval(`${top} .ni-set-body input`, is => is.map(i => i.value || i.placeholder)), ["-Xss2m", "1024", "4096 (the default)"]);

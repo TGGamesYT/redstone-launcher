@@ -57,7 +57,7 @@
     s.id = 'ni-set-style';
     s.textContent = `
       .ni-set { display:flex; flex-direction:column; flex:1; min-height:0; overflow:hidden; }
-      .ni-set > .ni-tabs { flex:0 0 auto; }
+      .ni-set > .ni-set-tabs { flex:0 0 auto; margin-bottom:14px; }
       .ni-set > .ni-set-body { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; }
       .ni-set .ni-fin { align-items:flex-start; }
       .ni-set .ni-fin .pic { justify-content:flex-start; flex:0 1 34%; }
@@ -141,8 +141,10 @@
     const { card, list, close } = P.shell(server ? 'Server settings' : 'Instance settings', pr.name || '', { wide: true });
     list.className = 'ni-set';
 
+    // The launcher's own tab strip (tabstrip.js slides its highlight), not a
+    // look of its own; each tab's contents fade in like an instance's tabs.
     const tabs = document.createElement('div');
-    tabs.className = 'ni-tabs';
+    tabs.className = 'tabstrip ni-set-tabs';
     const body = document.createElement('div');
     body.className = 'ni-set-body';
     list.append(tabs, body);
@@ -166,6 +168,9 @@
       tabs.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.id === t.id));
       body.innerHTML = '';
       t.build(body, st);
+      body.classList.remove('tab-fade-in');
+      void body.offsetWidth;   // restart it
+      body.classList.add('tab-fade-in');
     };
     for (const t of TABS) {
       const b = document.createElement('button');
