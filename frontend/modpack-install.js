@@ -182,14 +182,16 @@
     // url: the .mrpack download. name: what to call it until the pack's own
     // name comes back out of the archive. as: 'instance' (default) or 'server'.
     // iconUrl: the project icon, used when the archive carries none.
-    // extra: { skip: [paths in the pack to leave out], rename, icon } -- what
-    // a preset's last page decided.
+    // extra: { skip: [paths in the pack to leave out], rename, icon, extras }
+    // -- what a preset's (or pack's) last page decided; `extras` are the
+    // projects added there, installed once the pack is in.
     async start(url, name, as, iconUrl, extra) {
       const ticket = 'mp-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
       const x = extra || {};
       const res = await ipcRenderer.invoke('modpack:install', {
         url, ticket, name: name || '', as, iconUrl: iconUrl || null,
         skip: x.skip || [], rename: x.rename || null, icon: x.icon || null,
+        extras: Array.isArray(x.extras) ? x.extras : [],
       });
       if (!res || !res.success) {
         await uiAlert('Could not start the install: ' + ((res && res.error) || 'unknown error'), 'Install failed');

@@ -4090,6 +4090,8 @@ async function launchProfileCore({ profileId, playerId, quickplaybool, quickplay
   // The old whole-instance log still starts fresh with the newest launch;
   // the per-run consoles are what keep the earlier ones.
   instanceLogs.delete(profileId);
+  // The instance's data packs into every world it has.
+  try { spreadInstanceDatapacks(profileId); } catch { /* non-fatal */ }
   // Plugin updaters set to run "each time it starts", before anything reads
   // the version this launch is going to use.
   try { await launcherPlugins.beforeStart("instance", profileId); } catch { /* non-fatal */ }
@@ -8867,6 +8869,95 @@ function getTypeFolder(type) {
   }
 }
 
+// Projects picked in the creator's "add" browser, put into an instance the
+// launcher has just made: each one's newest build for its version (and, for
+// a mod, its loader), from the site it was picked on. A resource pack,
+// shader or data pack for another version still loads, so the newest at all
+// stands in when none names this one. Returns the titles that had no build.
+async function installExtras(profile, extras, progress) {
+  const missed = [];
+  let done = 0;
+  for (const x of extras) {
+    try {
+      const type = String(x.type || "mod");
+      let fileUrl = null;
+      if (x.source === "curseforge") {
+        const r = await fetch(`https://curseforge.tgdoescode.workers.dev/files?projectID=${encodeURIComponent(x.id)}`);
+        const files = r.ok ? ((await r.json()).data || []) : [];
+        const newest = (a, b) => new Date(b.fileDate) - new Date(a.fileDate);
+        const fits = files.filter(f => {
+          const gv = (f.gameVersions || []).map(v => String(v).toLowerCase());
+          if (!gv.includes(String(profile.version).toLowerCase())) return false;
+          const named = gv.filter(v => !/^\d/.test(v));
+          return type !== "mod" || !named.length || named.includes(String(profile.loader).toLowerCase());
+        }).sort(newest);
+        const pick = fits[0] || (type !== "mod" ? files.slice().sort(newest)[0] : null);
+        if (pick) fileUrl = await getDownloadUrl(x.id, pick.id, pick.fileName);
+      } else {
+        const q = `?game_versions=${encodeURIComponent(JSON.stringify([profile.version]))}`
+          + (type === "mod" ? `&loaders=${encodeURIComponent(JSON.stringify([profile.loader]))}`
+            : type === "datapack" ? `&loaders=${encodeURIComponent(JSON.stringify(["datapack"]))}` : "");
+        let vs = await fetch(`https://api.modrinth.com/v2/project/${encodeURIComponent(x.id)}/version${q}`).then(r => r.ok ? r.json() : []);
+        if (!vs.length && type !== "mod") vs = await fetch(`https://api.modrinth.com/v2/project/${encodeURIComponent(x.id)}/version`).then(r => r.ok ? r.json() : []);
+        const v = vs[0];
+        const f = v && ((v.files || []).find(ff => ff.primary) || (v.files || [])[0]);
+        fileUrl = f ? f.url : null;
+      }
+      if (!fileUrl) { missed.push(x.title || String(x.id)); continue; }
+      // A world is a zipped save, unpacked into saves/.
+      if (type === "world") {
+        const tmp = path.join(app.getPath("temp"), `world-dl-${Date.now().toString(36)}.zip`);
+        try {
+          await downloadFile(fileUrl, tmp);
+          const r = await importWorldInto(profile.id, tmp);
+          if (r && r.success === false) missed.push(x.title || String(x.id));
+        } finally { try { fs.rmSync(tmp, { force: true }); } catch { } }
+        progress && progress(++done, extras.length, x.title || "");
+        continue;
+      }
+      const root = instanceRoot(profile.id);
+      const folder = type === "datapack" ? "datapacks" : getTypeFolder(type);
+      const dir = path.join(root, folder);
+      fs.mkdirSync(dir, { recursive: true });
+      const fileName = decodeURIComponent(path.basename(new URL(fileUrl).pathname));
+      await downloadFile(fileUrl, path.join(dir, fileName));
+      if (type === "mod") replaceSameModId(dir, fileName);
+    } catch (e) {
+      missed.push(x.title || String(x.id));
+    }
+    progress && progress(++done, extras.length, x.title || "");
+  }
+  return missed;
+}
+
+// The game reads data packs per world (saves/<world>/datapacks), and an
+// instance's Data packs tab holds them for the whole instance. So before a
+// launch, each of the instance's data packs is copied into every world that
+// does not have one of that name. Never over one that is there (it may be a
+// world's own, newer copy), and never taken out of a world: removing a data
+// pack from a world is a choice to make in that world.
+function spreadInstanceDatapacks(profileId) {
+  const root = instanceRoot(profileId);
+  const from = path.join(root, "datapacks");
+  let packs = [];
+  try { packs = fs.readdirSync(from).filter(n => /\.zip$/i.test(n) || fs.statSync(path.join(from, n)).isDirectory()); } catch { return 0; }
+  if (!packs.length) return 0;
+  let worlds = [];
+  try { worlds = fs.readdirSync(path.join(root, "saves")).filter(w => fs.existsSync(path.join(root, "saves", w, "level.dat"))); } catch { return 0; }
+  let copied = 0;
+  for (const w of worlds) {
+    const dest = path.join(root, "saves", w, "datapacks");
+    for (const n of packs) {
+      const to = path.join(dest, n);
+      if (fs.existsSync(to)) continue;
+      try { fs.mkdirSync(dest, { recursive: true }); fs.cpSync(path.join(from, n), to, { recursive: true }); copied++; }
+      catch (e) { devtoolsLog(`[datapacks] ${n} into ${w}: ${e.message}`); }
+    }
+  }
+  if (copied) devtoolsLog(`[datapacks] copied ${copied} into ${worlds.length} world(s) of ${profileId}`);
+  return copied;
+}
+
 // ---------------- mod-download ----------------
 // The same mod from the other site is the same mod: a different file name,
 // maybe a different version, the same mod id inside. Two of them in one mods
@@ -8895,7 +8986,11 @@ ipcMain.handle("mod-download", async (event, { server, id, fileUrl, projectType 
       ? path.join(dataDir, "servers", String(id))
       : instanceRoot(id);
 
-    const typeFolder = getTypeFolder(projectType);
+    // An instance's data packs go in its own datapacks folder -- the one its
+    // Data packs tab lists and fills -- and are copied into each world at
+    // launch (spreadInstanceDatapacks). There is no "world" folder in an
+    // instance for the server's path to point at.
+    const typeFolder = (!server && projectType === "datapack") ? "datapacks" : getTypeFolder(projectType);
     const targetDir = path.join(baseDir, typeFolder);
     fs.mkdirSync(targetDir, { recursive: true });
 
@@ -8968,7 +9063,7 @@ function packImporter(zipPath) {
   return mrpack;
 }
 
-async function runModpackInstall({ ticket, url, name, iconUrl, skip, rename, icon }) {
+async function runModpackInstall({ ticket, url, name, iconUrl, skip, rename, icon, extras }) {
   const st = {
     ticket, name: name || "Modpack", phase: "download",
     done: 0, total: 0, detail: "", profileId: null, error: null, finished: false,
@@ -9011,6 +9106,11 @@ async function runModpackInstall({ ticket, url, name, iconUrl, skip, rename, ico
       }
     );
     if (!res || !res.success) throw new Error((res && res.error) || "Install failed");
+    // What was added on the pack's last page, on top of what the pack brings.
+    if (Array.isArray(extras) && extras.length) {
+      const missed = await installExtras(res.profile, extras, (done, total, t) => emit({ phase: "mods", done, total, detail: t }));
+      if (missed.length) devtoolsLog(`[modpack] not added (no build for ${res.profile.version}): ${missed.join(", ")}`);
+    }
     emit({ phase: "done", finished: true, profileId: res.profile.id, name: res.profile.name, detail: "" });
     await broadcastProfilesNow();
     return res;
@@ -9220,11 +9320,11 @@ ipcMain.handle("modpack:preview", async (event, { url }) => {
   return answer;
 });
 
-ipcMain.handle("modpack:install", (event, { url, ticket, name, as, iconUrl, skip, rename, icon }) => {
+ipcMain.handle("modpack:install", (event, { url, ticket, name, as, iconUrl, skip, rename, icon, extras }) => {
   if (!url || !ticket) return { success: false, error: "missing url or ticket" };
   if (modpackInstalls.has(ticket)) return { success: true, already: true };
   if (as === "server") runModpackServerInstall({ ticket, url, name, iconUrl });
-  else runModpackInstall({ ticket, url, name, iconUrl, skip, rename, icon });
+  else runModpackInstall({ ticket, url, name, iconUrl, skip, rename, icon, extras });
   return { success: true, as: as === "server" ? "server" : "instance" };
 });
 // For a page that loads after some progress has already gone by.

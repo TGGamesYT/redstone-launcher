@@ -29,11 +29,24 @@ started.
       label under the render that should go.** "Shadow under it" and "Name
       tag over it" options (an old "show the account name" setting carries
       over as the tag); the label is gone.
-- [ ] **Add-to-instance: a confirm that adds and returns to the creator;
+- [x] **Add-to-instance: a confirm that adds and returns to the creator;
       things already coming (the mod it was made from, the pack's mods,
-      dependencies) shown as added.**
-- [ ] **Add-to-instance: a stray strip at the top without the background;
-      datapacks cannot be added.**
+      dependencies) shown as added.** The browser stages; "Add to <name>"
+      puts the list on the last page and comes back, Cancel/Escape changes
+      nothing. The mod it was made from, what that needs and a pack's own
+      mods show as "Included"; adding a mod stages its required
+      dependencies with it (and drops them with it). Modpack last pages get
+      the button too; their extras are installed after the pack. Also: it
+      talked to the creator by calling into the parent window, which file
+      pages cannot do in the launcher -- it is messages now.
+- [x] **Add-to-instance: a stray strip at the top without the background;
+      datapacks cannot be added.** The browser in the frame lays out around
+      the shell's title bar; a bar of mine above the frame pushed that empty
+      strip into view. The frame now has the shell's geometry and the bar
+      floats. Data packs are a kind everywhere install-into is: an
+      instance's go in its Data packs folder and are copied into each world
+      at launch (vanilla reads them per world); the data-pack build is
+      picked, never the same project's jar.
 - [x] **Sidebar provider icon swaps first, then spins: it should swap when it
       is edge-on (invisible) mid-spin.** The old logo turns to edge-on, the
       picture is swapped there, the new one turns in -- in the sidebar and on

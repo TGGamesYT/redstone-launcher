@@ -101,14 +101,18 @@
         background:var(--menu-bg); color:var(--text-color); font-family:var(--text-font); cursor:pointer; }
       .ni-fin .ni-addbtn:hover { border-color:var(--secondary-color); background:var(--menu-hover-bg); }
       .ni-fin .ni-addbtn .material-icons { font-size:18px; }
-      .ni-collect { position:fixed; inset:0; z-index:100000; display:flex; flex-direction:column;
-        background:var(--very-dark, #121212); }
-      .ni-collect-bar { display:flex; align-items:center; gap:10px; padding:8px 12px;
-        background:var(--menu-bg); border-bottom:1px solid var(--border-dark); }
-      .ni-collect-bar .t { flex:1; font-size:14px; }
-      .ni-collect-bar button { padding:7px 16px; border:1px solid var(--border-dark); border-radius:var(--border-radius);
+      /* Where the shell's page frame is -- the whole window, the bars drawn
+         over it -- so the browser inside lays out exactly as it does there. */
+      .ni-collect { position:fixed; inset:0; z-index:100000; }
+      .ni-collect iframe { position:absolute; inset:0; width:100%; height:100%; border:0; background:transparent; }
+      .ni-collect-bar { position:absolute; left:calc(70px + 24px); right:24px; bottom:18px; display:flex; align-items:center;
+        gap:10px; padding:10px 12px 10px 16px; border:2px solid var(--border-dark); border-radius:var(--border-radius);
+        background:linear-gradient(135deg, var(--third-color), color-mix(in srgb, var(--third-color) 80%, black));
+        box-shadow:0 10px 40px rgba(0,0,0,0.6); }
+      .ni-collect-bar .t { flex:1; font-size:13px; }
+      .ni-collect-bar button { padding:8px 16px; border:1px solid var(--border-dark); border-radius:var(--border-radius);
         background:var(--base-color); color:var(--text-color); font-family:var(--text-font); cursor:pointer; }
-      .ni-collect iframe { flex:1; width:100%; border:0; background:transparent; }
+      .ni-collect-bar button.ghost { background:var(--menu-bg); }
       .ni-fin .ni-x-small { margin-left:8px; flex:0 0 auto; border:none; background:transparent; color:var(--text-color);
         opacity:.6; cursor:pointer; font-size:13px; padding:2px 6px; border-radius:6px; }
       .ni-fin .ni-x-small:hover { opacity:1; background:var(--menu-bg); }
@@ -893,10 +897,10 @@
         pack: true,
         packUrl: res.url,
         onBack: () => presetOptions(opts, preset, back, skip),
-        onCreate: (profile) => {
+        onCreate: (profile, carried) => {
           window.NewInstance.closeAll();
           window.ModpackInstall.start(res.url, profile.name, 'instance', res.icon || null,
-            { skip, rename: profile.name, icon: profile.icon || null });
+            { skip, rename: profile.name, icon: profile.icon || null, extras: (carried && carried.extras) || [] });
         },
       });
     };
@@ -970,9 +974,10 @@
         pack: true,
         packUrl: picked.url,
         onBack: opts.onBack || null,
-        onCreate: (profile) => {
+        onCreate: (profile, carried) => {
           window.NewInstance.closeAll();
-          window.ModpackInstall.start(picked.url, profile.name, picked.mode, profile.icon || picked.icon);
+          window.ModpackInstall.start(picked.url, profile.name, picked.mode, profile.icon || picked.icon,
+            { extras: (carried && carried.extras) || [] });
         },
       });
     },
@@ -1301,43 +1306,121 @@
   // ── Adding to an instance that does not exist yet ─────────────────────────
   // The mod browser, in its "install into" mode for this version and loader,
   // over the whole page -- with one difference: nothing is downloaded. Its
-  // buttons add to `extras` (and take off it) through window.__niCollect,
-  // and the creator installs the list once the instance has been made.
-  function openCollector({ version, loader, server, name, extras, onChange }) {
+  // buttons stage projects here, "Add to <name>" puts the staged list into
+  // `extras` and comes back to the last page, Cancel (or Escape) leaves
+  // `extras` as it was. The creator installs the list once the instance has
+  // been made.
+  //
+  // The page talks to this one by postMessage. File pages are each their own
+  // origin in the launcher, so a frame cannot call into its parent's window
+  // (theme-boot.js says the same about the shell) -- a direct call worked in
+  // a test browser and did nothing in the app.
+  //
+  // `locked` is what is coming anyway -- the mod it was made from, the pack's
+  // own mods -- and shows as "Included" rather than as something to add.
+  // Adding a mod also stages what it needs (Modrinth's and CurseForge's
+  // required dependencies), shown as included with it and gone with it.
+  const sameThing = (a, b) => (a.source && a.source === b.source && a.id != null && String(a.id) === String(b.id))
+    || (!!sameName(a.title) && sameName(a.title) === sameName(b.title) && (!a.type || !b.type || a.type === b.type));
+
+  async function requiredDeps(it, version, loader) {
+    const out = [];
+    try {
+      if (it.source === 'modrinth') {
+        const q = `?game_versions=${encodeURIComponent(JSON.stringify([version]))}&loaders=${encodeURIComponent(JSON.stringify([loader]))}`;
+        const vs = await (await fetch(`https://api.modrinth.com/v2/project/${encodeURIComponent(it.id)}/version${q}`)).json();
+        const ids = ((vs && vs[0] && vs[0].dependencies) || [])
+          .filter(d => d.dependency_type === 'required' && d.project_id).map(d => d.project_id);
+        if (!ids.length) return out;
+        const ps = await (await fetch(`https://api.modrinth.com/v2/projects?ids=${encodeURIComponent(JSON.stringify(ids))}`)).json();
+        for (const p of (Array.isArray(ps) ? ps : [])) {
+          out.push({ source: 'modrinth', id: p.id, type: 'mod', title: p.title, icon: p.icon_url || null });
+        }
+      } else if (it.source === 'curseforge') {
+        const r = await fetch(`https://curseforge.tgdoescode.workers.dev/files?projectID=${encodeURIComponent(it.id)}`);
+        const files = r.ok ? ((await r.json()).data || []) : [];
+        const fits = files.filter(f => (f.gameVersions || []).map(String).includes(String(version)))
+          .sort((a, b) => new Date(b.fileDate) - new Date(a.fileDate));
+        for (const d of ((fits[0] && fits[0].dependencies) || []).filter(d => d.relationType === 3 && d.modId)) {
+          // Its name is only known from one of its files.
+          let title = `Project ${d.modId}`;
+          try {
+            const rr = await fetch(`https://curseforge.tgdoescode.workers.dev/files?projectID=${d.modId}`);
+            const ff = rr.ok ? ((await rr.json()).data || []) : [];
+            if (ff[0]) title = String(ff[0].displayName || ff[0].fileName || title).replace(/\.jar$/i, '').replace(/[-_ ]v?\d[\w.+-]*$/, '');
+          } catch { /* the id will do */ }
+          out.push({ source: 'curseforge', id: d.modId, type: 'mod', title, icon: null });
+        }
+      }
+    } catch { /* none found, then */ }
+    return out;
+  }
+
+  function openCollector({ version, loader, server, name, extras, locked, onChange }) {
     ensureStyle();
-    const same = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-    const indexOf = (it) => extras.findIndex(x =>
-      (x.source === it.source && String(x.id) === String(it.id))
-      // The same project on the other site is the same thing: one of it.
-      || (x.type === it.type && same(x.title) && same(x.title) === same(it.title)));
-    window.__niCollect = {
-      has: (it) => indexOf(it) >= 0,
-      toggle: (it) => {
-        const i = indexOf(it);
-        if (i >= 0) extras.splice(i, 1);
-        else extras.push({ source: it.source, id: it.id, type: it.type, title: it.title, icon: it.icon || null });
-        paintCount();
-        if (onChange) onChange();
-        return i < 0;
-      },
+    const staged = extras.map(x => ({ ...x }));
+    const lockedList = (locked || []).slice();
+    const frame = document.createElement('iframe');
+    const send = () => {
+      try {
+        frame.contentWindow.postMessage({
+          niCollect: 'state',
+          items: staged.map(({ source, id, type, title, depOf }) => ({ source, id, type, title, depOf: depOf || null })),
+          locked: lockedList,
+        }, '*');
+      } catch { /* not loaded yet; it says hello when it is */ }
     };
+    const toggle = async (it) => {
+      const i = staged.findIndex(x => !x.depOf && sameThing(x, it));
+      if (i >= 0) {
+        // Out, with what came in with it.
+        const gone = staged[i];
+        staged.splice(i, 1);
+        for (let j = staged.length - 1; j >= 0; j--) if (staged[j].depOf && sameThing({ title: staged[j].depOf }, { title: gone.title })) staged.splice(j, 1);
+      } else if (!staged.some(x => sameThing(x, it)) && !lockedList.some(x => sameThing(x, it))) {
+        staged.push({ source: it.source, id: it.id, type: it.type, title: it.title, icon: it.icon || null });
+        if (it.type === 'mod' && !server) {
+          paint(); send();
+          for (const d of await requiredDeps(it, version, loader)) {
+            if (!staged.some(x => sameThing(x, d)) && !lockedList.some(x => sameThing(x, d))) staged.push({ ...d, depOf: it.title });
+          }
+        }
+      }
+      paint(); send();
+    };
+    const onMessage = (e) => {
+      if (e.source !== frame.contentWindow || !e.data || typeof e.data !== 'object') return;
+      if (e.data.niCollect === 'hello') send();
+      else if (e.data.niCollect === 'toggle' && e.data.item) toggle(e.data.item);
+    };
+    window.addEventListener('message', onMessage);
+
     const ov = document.createElement('div');
     ov.className = 'ni-collect';
+    // The bar floats over the content, not above the frame: the page in the
+    // frame is laid out exactly as it is in the shell -- room left for the
+    // title bar and the sidebar, which are drawn over it -- and putting the
+    // frame below a bar of its own showed that empty title-bar strip.
     const bar = document.createElement('div');
     bar.className = 'ni-collect-bar';
     const t = document.createElement('div');
     t.className = 't';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'ghost';
+    cancel.textContent = 'Cancel';
     const done = document.createElement('button');
     done.type = 'button';
-    done.textContent = 'Done';
-    bar.append(t, done);
-    const paintCount = () => {
-      t.textContent = extras.length
-        ? `${extras.length} added — installed once ${name || 'the instance'} is created`
-        : `Nothing added yet — whatever you add is installed once ${name || 'the instance'} is created`;
+    bar.append(t, cancel, done);
+    const label = name || 'the instance';
+    const paint = () => {
+      const own = staged.filter(x => !x.depOf).length, deps = staged.length - own;
+      t.textContent = own
+        ? `${own} to add${deps ? `, and ${deps} ${deps === 1 ? 'mod' : 'mods'} they need` : ''} — installed once ${label} is created`
+        : `Nothing added — pick what to install with ${label}`;
+      done.textContent = `Add to ${label}`;
     };
-    paintCount();
-    const frame = document.createElement('iframe');
+    paint();
     const q = new URLSearchParams({
       install: '1', collect: '1',
       type: server ? (['fabric', 'quilt', 'forge', 'neoforge'].includes(loader) ? 'mod' : 'plugin') : loader === 'vanilla' ? 'resourcepack' : 'mod',
@@ -1345,18 +1428,22 @@
     });
     if (server) q.set('server', '1');
     frame.src = 'modrinth.html?' + q.toString();
-    ov.append(bar, frame);
+    ov.append(frame, bar);
     document.body.appendChild(ov);
     const close = () => {
       ov.remove();
+      window.removeEventListener('message', onMessage);
       document.removeEventListener('keydown', onKey, true);
-      try { delete window.__niCollect; } catch { window.__niCollect = null; }
-      if (onChange) onChange();
     };
     const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
     document.addEventListener('keydown', onKey, true);
-    done.onclick = close;
-    return { close };
+    cancel.onclick = close;
+    done.onclick = () => {
+      extras.splice(0, extras.length, ...staged);
+      close();
+      if (onChange) onChange();
+    };
+    return { close, toggle, get staged() { return staged.slice(); } };
   }
 
   function pickFinalize(opts) {
@@ -1599,6 +1686,48 @@
     };
     contents.append(contentsLabel, contentsList, contentsNote);
 
+    // ── what goes in with it, and adding to it ──
+    // `coming` is what is installed anyway -- the mod it was made from (and
+    // what that needs), or the pack's own mods. It is listed, and the browser
+    // shows it as included rather than as something to add. What is added
+    // goes in the list after it, each with a way to leave it out.
+    const KIND_NAMES = { shader: 'shader pack', resourcepack: 'resource pack', world: 'world', mod: 'mod', plugin: 'plugin', datapack: 'data pack' };
+    const coming = [];   // { title, type, source?, id?, icon?, why }
+    const drawChosen = () => {
+      const items = coming.map(c => ({ name: c.title, kind: c.why === 'pack' ? (c.kind || 'mod') : (c.why && c.why !== 'base' ? 'needed' : (KIND_NAMES[c.type] || 'mod')), icon: c.icon || null }))
+        .concat(extras.map(x => ({ name: x.title, kind: x.depOf ? 'needed' : (KIND_NAMES[x.type] || 'mod'), icon: x.icon, extra: x })));
+      if (!items.length) { showNote('Nothing yet.'); return; }
+      showList(items);
+      [...contentsList.children].forEach((li, i) => {
+        const it = items[i];
+        if (!it.extra || it.extra.depOf) return;
+        const x = document.createElement('button');
+        x.type = 'button'; x.className = 'ni-x-small'; x.title = 'Leave it out'; x.textContent = '✕';
+        x.onclick = () => {
+          const gone = it.extra;
+          extras.splice(extras.indexOf(gone), 1);
+          for (let j = extras.length - 1; j >= 0; j--) if (extras[j].depOf === gone.title) extras.splice(j, 1);
+          drawChosen();
+        };
+        li.appendChild(x);
+      });
+    };
+    const addSection = () => {
+      const addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.className = 'ni-addbtn';
+      addBtn.innerHTML = '<i class="material-icons">add</i><span></span>';
+      addBtn.querySelector('span').textContent = opts.server ? 'Add mods or plugins…'
+        : loader === 'vanilla' ? 'Add resource packs, data packs, shaders or worlds…' : 'Add mods, resource packs, data packs, shaders or worlds…';
+      addBtn.onclick = () => openCollector({
+        version, loader, server: !!opts.server, name: name.value.trim() || autoName, extras,
+        locked: coming.map(c => ({ source: c.source || null, id: c.id != null ? c.id : null, type: c.type || null, title: c.title,
+          why: c.why === 'pack' ? 'In the pack' : c.why === 'base' ? 'It is made from this' : `Needed by ${c.why}` })),
+        onChange: drawChosen,
+      });
+      contents.appendChild(addBtn);
+    };
+
     if (opts.pack && opts.packUrl) {
       contentsLabel.textContent = 'What it installs';
       showNote('Reading the pack…');
@@ -1607,7 +1736,8 @@
         if (!r || r.error) return showNote('Its mod list could not be read before installing.');
         if (r.mods && r.mods.length) {
           contentsLabel.textContent = `What it installs (${r.mods.length})`;
-          return showList(r.mods);
+          for (const m of r.mods) coming.push({ title: m.name, type: m.kind === 'resource pack' ? 'resourcepack' : m.kind === 'shader pack' ? 'shader' : 'mod', kind: m.kind, icon: m.icon || null, why: 'pack' });
+          return drawChosen();
         }
         // A CurseForge pack lists ids, not names.
         if (r.unnamed) {
@@ -1616,6 +1746,8 @@
         }
         showNote('This pack brings no files of its own.');
       }).catch(() => { if (contents.isConnected) showNote('Its mod list could not be read before installing.'); });
+      contentsList.style.flex = '1 1 auto';
+      addSection();
       fields.appendChild(contents);
     } else if (opts.project) {
       // What a dev instance actually is, said plainly before it is made:
@@ -1641,39 +1773,23 @@
       contentsNote.style.whiteSpace = 'pre-line';
       fields.appendChild(contents);
     } else {
-      // ── what goes in with it ──
-      // The mod it was started from, if any, and whatever else is added: in
-      // the mod browser itself, opened over this page in its "install into"
-      // mode for this version and loader, where the buttons add to this list
-      // instead of downloading. Installed once the instance exists.
+      // The mod it was started from, if any, what that mod needs, and
+      // whatever is added in the browser (addSection above).
       contentsLabel.textContent = 'What it installs';
-      const base = pre.projectTitle ? [{ name: pre.projectTitle, kind: pre.projectKind || 'mod', icon: pre.icon || null }] : [];
-      const KIND_NAMES = { shader: 'shader pack', resourcepack: 'resource pack', world: 'world', mod: 'mod', plugin: 'plugin' };
-      const drawChosen = () => {
-        const items = base.concat(extras.map(x => ({ name: x.title, kind: KIND_NAMES[x.type] || 'mod', icon: x.icon, extra: x })));
-        if (!items.length) { showNote('Nothing yet.'); return; }
-        showList(items);
-        [...contentsList.children].forEach((li, i) => {
-          const it = items[i];
-          if (!it.extra) return;
-          const x = document.createElement('button');
-          x.type = 'button'; x.className = 'ni-x-small'; x.title = 'Leave it out'; x.textContent = '✕';
-          x.onclick = () => { extras.splice(extras.indexOf(it.extra), 1); drawChosen(); };
-          li.appendChild(x);
-        });
-      };
+      if (pre.projectTitle) {
+        const base = { title: pre.projectTitle, type: pre.projectKind || 'mod', icon: pre.icon || null, why: 'base',
+          source: pre.source || (pre.curseId ? 'curseforge' : 'modrinth'), id: pre.projectId || pre.curseId || null };
+        coming.push(base);
+        if (base.id && base.type === 'mod' && !opts.server) {
+          requiredDeps({ source: base.source, id: base.id }, version, loader).then((deps) => {
+            for (const d of deps) if (!coming.some(c => sameThing(c, d))) coming.push({ ...d, why: base.title });
+            if (contents.isConnected) drawChosen();
+          });
+        }
+      }
       contentsList.style.maxHeight = '50%';
       contentsList.style.flex = '0 0 auto';
-      const addBtn = document.createElement('button');
-      addBtn.type = 'button';
-      addBtn.className = 'ni-addbtn';
-      addBtn.innerHTML = '<i class="material-icons">add</i><span></span>';
-      addBtn.querySelector('span').textContent = opts.server ? 'Add mods or plugins…'
-        : loader === 'vanilla' ? 'Add resource packs, shaders or worlds…' : 'Add mods, resource packs, shaders or worlds…';
-      addBtn.onclick = () => openCollector({
-        version, loader, server: !!opts.server, name: name.value.trim() || autoName, extras, onChange: drawChosen,
-      });
-      contents.appendChild(addBtn);
+      addSection();
       drawChosen();
       fields.appendChild(contents);
     }

@@ -1946,7 +1946,8 @@
     async function modrinthModUrl(projectId, version, loader, type = 'mod') {
       const res = await fetch(`https://api.modrinth.com/v2/project/${projectId}/version`
         + `?game_versions=${encodeURIComponent(JSON.stringify([version]))}`
-        + (type === 'mod' ? `&loaders=${encodeURIComponent(JSON.stringify([loader]))}` : ''));
+        + (type === 'mod' ? `&loaders=${encodeURIComponent(JSON.stringify([loader]))}`
+          : type === 'datapack' ? `&loaders=${encodeURIComponent(JSON.stringify(['datapack']))}` : ''));
       let versions = res.ok ? await res.json() : [];
       // Packs and shaders load on other versions: the newest one at all when
       // none names this one.

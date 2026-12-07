@@ -70,6 +70,13 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
         : type === "resourcepack" ? [{ project_id: "fa", title: "Faithful 32x", downloads: 5e6 }] : [];
       return { ok: true, json: async () => ({ hits }) };
     }
+    // Sodium needs Fabric API, as far as these tests are concerned.
+    if (u.includes("api.modrinth.com/v2/project/sod/version")) {
+      return { ok: true, json: async () => [{ dependencies: [{ dependency_type: "required", project_id: "fapi" }, { dependency_type: "optional", project_id: "x" }] }] };
+    }
+    if (u.includes("api.modrinth.com/v2/projects?ids=")) {
+      return { ok: true, json: async () => [{ id: "fapi", title: "Fabric API", icon_url: null }] };
+    }
     if (u.includes("/search")) {
       const body = JSON.parse(init.body);
       const data = body.classId === 4471 ? [] : body.classId === 6 ? [{ id: 1, name: "Sodium", downloadCount: 30e6 }, { id: 2, name: "JEI", downloadCount: 400e6 }] : [];
@@ -82,6 +89,11 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
 <script src="${path.join(FE, "newinstance.js")}"><\/script>
 </body></html>`;
 fs.writeFileSync(path.join(OUT, "probe.html"), html);
+fs.writeFileSync(path.join(OUT, "modrinth.html"), `<!doctype html><body><script>
+  window.__state = null;
+  addEventListener("message", (e) => { if (e.data && e.data.niCollect === "state") window.__state = e.data; });
+  parent.postMessage({ niCollect: "hello" }, "*");
+<\/script></body>`);
 
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium", args: ["--no-sandbox"] });
 const p = await (await browser.newContext({ viewport: { width: 1100, height: 760 } })).newPage();
@@ -251,25 +263,44 @@ const params = src && Object.fromEntries(new URLSearchParams(src.split("?")[1]))
 check("the add button opens the browser in collect mode for this version and loader",
   params && [src.split("?")[0], params.install, params.collect, params.version, params.loader, params.type],
   ["modrinth.html", "1", "1", "26.3", "fabric", "mod"]);
-// What the browser's Add buttons call.
-const toggled = await p.evaluate(() => {
-  const c = window.__niCollect;
-  const jei = { source: "curseforge", id: 2, type: "mod", title: "JEI", icon: null };
-  const out = [c.toggle(jei), c.has(jei)];
-  // The same project from the other site is the same thing.
-  out.push(c.has({ source: "modrinth", id: "jei-mr", type: "mod", title: "JEI" }));
-  c.toggle({ source: "modrinth", id: "fa", type: "resourcepack", title: "Faithful 32x" });
-  c.toggle({ source: "modrinth", id: "sod", type: "mod", title: "Sodium" });
-  out.push(c.toggle({ source: "modrinth", id: "sod", type: "mod", title: "Sodium" }));
-  return out;
-});
-check("Add puts it on the list, the same name from the other site counts, a second press takes it off",
-  toggled, [true, true, true, false]);
-check("the bar says how many are added",
-  await p.$eval(".ni-collect-bar .t", e => e.textContent), "2 added — installed once Fabric 26.3 is created");
-await p.click(".ni-collect-bar button");
+// What the browser's buttons send. A stand-in for the browser page, at the
+// address the frame opens, that does what the real one does: says hello,
+// keeps the state it is sent, and asks for toggles -- by message, because the
+// launcher's file pages cannot reach each other's windows.
+const stage = (it) => p.frame({ url: /modrinth\.html/ }).evaluate((x) => window.parent.postMessage({ niCollect: "toggle", item: x }, "*"), it);
+const seen = () => p.frame({ url: /modrinth\.html/ }).evaluate(() => window.__state);
+await stage({ source: "curseforge", id: 2, type: "mod", title: "JEI" });
+await stage({ source: "modrinth", id: "fa", type: "resourcepack", title: "Faithful 32x" });
+await stage({ source: "modrinth", id: "sod", type: "mod", title: "Sodium" });
+await p.waitForTimeout(300);
+const st = await seen();
+check("the browser is told what is staged, with what a mod needs staged beside it",
+  st && st.items.map(x => [x.title, x.depOf]), [["JEI", null], ["Faithful 32x", null], ["Sodium", null], ["Fabric API", "Sodium"]]);
+check("the bar says so", await p.$eval(".ni-collect-bar .t", e => e.textContent),
+  "3 to add, and 1 mod they need — installed once Fabric 26.3 is created");
+await stage({ source: "modrinth", id: "sod", type: "mod", title: "Sodium" });
 await p.waitForTimeout(200);
-check("Done closes it and the page lists them",
+check("taking a mod off takes what it needed with it", (await seen()).items.map(x => x.title), ["JEI", "Faithful 32x"]);
+// The same project from the other site is the same thing: pressing it (it
+// reads "Added" there) takes the one that is staged off.
+await stage({ source: "modrinth", id: "jei-mr", type: "mod", title: "JEI" });
+await p.waitForTimeout(200);
+check("the same project from the other site is the same one", (await seen()).items.map(x => x.title), ["Faithful 32x"]);
+// Cancel leaves the page as it was.
+await p.evaluate(() => [...document.querySelectorAll(".ni-collect-bar button")].find(b => b.textContent === "Cancel").click());
+await p.waitForTimeout(150);
+check("Cancel closes it and adds nothing",
+  [await p.$$eval(".ni-collect", e => e.length), await p.$$eval(".ni-contents .list li .t", ts => ts.map(t => t.textContent))],
+  [0, []]);
+// Again, and this time confirmed.
+await p.click(".ni-addbtn");
+await p.waitForTimeout(400);
+await stage({ source: "curseforge", id: 2, type: "mod", title: "JEI" });
+await stage({ source: "modrinth", id: "fa", type: "resourcepack", title: "Faithful 32x" });
+await p.waitForTimeout(200);
+await p.evaluate(() => [...document.querySelectorAll(".ni-collect-bar button")].find(b => /^Add to/.test(b.textContent)).click());
+await p.waitForTimeout(200);
+check("Add to <name> puts them on the last page and comes back to it",
   [await p.$$eval(".ni-collect", e => e.length), await p.$$eval(".ni-contents .list li .t", ts => ts.map(t => t.textContent))],
   [0, ["JEI", "Faithful 32x"]]);
 await p.click(".ni-autoupdate input");

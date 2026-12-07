@@ -276,7 +276,37 @@
     // instance has been made. The creator hands over its list as
     // window.parent.__niCollect.
     const collectMode = installMode && mrParams.get('collect') === '1';
-    const collector = collectMode ? (() => { try { return window.parent.__niCollect || null; } catch { return null; } })() : null;
+    //
+    // By message, not by calling into the parent: file pages are each their
+    // own origin in the launcher, so the parent's window cannot be reached.
+    // This keeps a copy of the creator's list -- what is staged, and what is
+    // coming anyway -- which the creator sends whenever it changes.
+    const collectPainters = new Set();
+    const collector = collectMode ? (() => {
+      let items = [], locked = [];
+      const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const same = (a, b) => (a.source && a.source === b.source && a.id != null && String(a.id) === String(b.id))
+        || (!!norm(a.title) && norm(a.title) === norm(b.title) && (!a.type || !b.type || a.type === b.type));
+      window.addEventListener('message', (e) => {
+        if (e.source !== window.parent || !e.data || e.data.niCollect !== 'state') return;
+        items = e.data.items || [];
+        locked = e.data.locked || [];
+        for (const paint of [...collectPainters]) paint();
+      });
+      try { window.parent.postMessage({ niCollect: 'hello' }, '*'); } catch { /* nobody to tell */ }
+      return {
+        // 'added' (staged here), 'included' (coming anyway, or needed by
+        // something added -- with why), or null.
+        state(it) {
+          const l = locked.find(x => same(x, it));
+          if (l) return { kind: 'included', why: l.why };
+          const x = items.find(y => same(y, it));
+          if (!x) return null;
+          return x.depOf ? { kind: 'included', why: `Needed by ${x.depOf}` } : { kind: 'added' };
+        },
+        toggle(it) { try { window.parent.postMessage({ niCollect: 'toggle', item: it }, '*'); } catch { } },
+      };
+    })() : null;
     // The kind being installed: where the page was opened from, then
     // whichever tab is picked -- any kind the target can take, not only the
     // one tab it was opened from.
@@ -293,12 +323,12 @@
     // What the instance already has, by provider and project, so a card for
     // something installed says so instead of offering it again. Loaded once;
     // an install from this page adds to it.
-    const INSTALL_TAB = { mod: 'mods', resourcepack: 'resourcepacks', shader: 'shaderpacks' };
+    const INSTALL_TAB = { mod: 'mods', resourcepack: 'resourcepacks', datapack: 'datapacks', shader: 'shaderpacks' };
     // What each target can take, as tabs.
     const INSTALL_KINDS = installMode && installInstance && installInstance.isServer
-      ? ['mod', 'plugin']
+      ? ['mod', 'plugin', 'datapack']
       // A vanilla instance-to-be has nowhere to put a mod.
-      : (collectMode && installInstance.loader === 'vanilla' ? ['resourcepack', 'shader', 'world'] : ['mod', 'resourcepack', 'shader', 'world']);
+      : (collectMode && installInstance.loader === 'vanilla' ? ['resourcepack', 'datapack', 'shader', 'world'] : ['mod', 'resourcepack', 'datapack', 'shader', 'world']);
     const installedHere = new Set();
     const installedKey = (source, id) => `${source}:${String(id)}`;
     // By name too: the same mod from the other site has another project id,
@@ -366,7 +396,10 @@
     // take an exact match if there is one, else the CLOSEST game version.
     function pickCompatible(versions, requireLoader) {
       const arr = (Array.isArray(versions) ? versions : []);
-      const loaderOk = (v) => !requireLoader || v.loaders.includes(installInstance.loader === 'vanilla' ? 'vanilla' : installInstance.loader);
+      // A data pack is often the same project as a mod: its build is the one
+      // whose loader is "datapack", never the jar.
+      const loaderOk = (v) => installType === 'datapack' ? (v.loaders || []).includes('datapack')
+        : (!requireLoader || v.loaders.includes(installInstance.loader === 'vanilla' ? 'vanilla' : installInstance.loader));
       const exact = arr.filter(v => loaderOk(v) && v.game_versions.includes(installInstance.version))
         .sort((a, b) => new Date(b.date_published) - new Date(a.date_published));
       if (exact.length) return exact[0];
@@ -609,7 +642,7 @@
       const url = new URL(location.href);
       for (const k of ['install', 'type', 'instanceId', 'serverId', 'loader', 'version', 'name', 'anyVersion']) url.searchParams.delete(k);
       if (r.extra) { location.href = url.pathname.split('/').pop() + url.search; return; }
-      const kinds = ['mod', 'resourcepack', 'shader', 'world'];
+      const kinds = ['mod', 'resourcepack', 'datapack', 'shader', 'world'];
       const now = document.querySelector('#typeTabs .tab.active')?.dataset.type;
       url.searchParams.set('install', '1');
       url.searchParams.set('type', kinds.includes(now) ? now : 'mod');
@@ -878,9 +911,13 @@
           };
           const fits = api !== "modrinth" || isHitCompatible(proj);
           const paint = () => {
-            const added = !!(collector && collector.has(item));
-            installBtn.textContent = added ? "Added" : "Add";
-            installBtn.classList.toggle("collected", added);
+            if (!installBtn.isConnected && collectPainters.has(paint)) { collectPainters.delete(paint); return; }
+            const st = collector && collector.state(item);
+            installBtn.textContent = !st ? "Add" : st.kind === "added" ? "Added" : "Included";
+            installBtn.classList.toggle("collected", !!st);
+            // What is coming anyway is not something to take off here.
+            installBtn.disabled = !!st && st.kind === "included";
+            installBtn.title = st && st.why ? st.why : "";
           };
           if (!fits) {
             card.classList.add("incompatible");
@@ -888,7 +925,8 @@
             installBtn.disabled = true;
           } else {
             paint();
-            installBtn.onclick = (e) => { e.stopPropagation(); if (collector) collector.toggle(item); paint(); };
+            collectPainters.add(paint);
+            installBtn.onclick = (e) => { e.stopPropagation(); if (collector) collector.toggle(item); };
           }
           // Reading a project's page here would leave the creator behind it,
           // so a card's click is its button.
