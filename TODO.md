@@ -9,6 +9,22 @@ started.
 
 ---
 
+## 0. Round 93
+
+- [x] **Restart now does not come back to the right tab and scroll.** It
+      reopened Settings on its first panel at the top. The page now hands its
+      panel and scroll to the restart (settings.html?section=&scroll=) and
+      puts them back once it has its height.
+- [x] **Restart closes the terminal the launcher was started from; no logs.**
+      app.relaunch() starts the new launcher on its own. npm start / npm run
+      app now go through scripts/dev-run.cjs, which runs Electron attached to
+      the terminal and starts it again there when it exits asking to (75).
+      `electron .` straight: the new one is started attached, once the old one
+      has let go of the single-instance lock. The installed app: relaunch.
+- [x] **Drop the "(...)" from the font choices.** System, Custom.
+
+---
+
 ## 0. Round 92
 
 - [x] **A font file for the launcher; "Custom (system)" split into System and

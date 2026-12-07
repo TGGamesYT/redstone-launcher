@@ -1148,12 +1148,31 @@ ipcMain.handle('plugins:pickAndInstall', async (event) => {
 // font). Not while something is being installed or launched: that work
 // would be cut off. Games and servers carry on -- they are detached -- and
 // the window reopens on Settings.
-ipcMain.handle('app:relaunch', () => {
+ipcMain.handle('app:relaunch', (event, { page } = {}) => {
   if (launchWorkers.size || [...modpackInstalls.values()].some(st => st && !st.finished)) {
     return { success: false, error: 'Something is being installed or launched. Restart once it has finished.' };
   }
-  try { storage.set('reopenPage', 'settings.html'); } catch { /* opens on the home page then */ }
-  app.relaunch();
+  const back = typeof page === 'string' && /^[\w.-]+\.html(\?[\w=&.%-]*)?$/.test(page) ? page : 'settings.html';
+  try { storage.set('reopenPage', back); } catch { /* opens on the home page then */ }
+  if (process.env.RL_DEV_RUNNER === '1') {
+    // Started by scripts/dev-run.cjs (npm start): it starts the launcher
+    // again, in the same terminal, when it exits with this code.
+    app.once('quit', () => app.exit(75));
+  } else if (!app.isPackaged) {
+    // `electron .` straight from a terminal: the new one is started attached
+    // to it, so its logs still come out there. app.relaunch() starts it on
+    // its own, and the terminal is left with nothing.
+    // Once this one has quit and let go of the single-instance lock, or the
+    // new one would find it held and close at once.
+    app.once('quit', () => {
+      try { app.releaseSingleInstanceLock(); } catch { /* gone with it */ }
+      try {
+        spawn(process.execPath, process.argv.slice(1), { stdio: 'inherit', env: process.env, cwd: process.cwd() });
+      } catch (e) { devtoolsLog('[restart] could not start the new one:', e.message); }
+    });
+  } else {
+    app.relaunch();
+  }
   app.quit();
   return { success: true };
 });
@@ -1534,7 +1553,7 @@ function createWindow() {
   // that page, once, instead of the home page.
   try {
     const back = storage.get('reopenPage', null);
-    if (back && /^[\w.-]+\.html$/i.test(back)) {
+    if (back && /^[\w.-]+\.html(\?[\w=&.%-]*)?$/i.test(back)) {
       storage.delete('reopenPage');
       win.webContents.once('did-finish-load', () => { try { win.webContents.send('shell-navigate', back); } catch { } });
     }

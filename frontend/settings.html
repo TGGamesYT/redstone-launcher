@@ -988,8 +988,8 @@
         <option value="Tahoma">Tahoma</option>
         <option value="Courier New">Courier New</option>
         <option value="Times New Roman">Times New Roman</option>
-        <option value="System">System (a font installed on this computer)</option>
-        <option value="Custom">Custom (a font file)</option>
+        <option value="System">System</option>
+        <option value="Custom">Custom</option>
       </select>
       <!-- System: any installed font, by name. Custom: a font file, copied
            into the launcher's data folder (font:pick in main.js). -->
@@ -1573,11 +1573,21 @@
       // Whichever panel the page opens on: the one it was left on, or the one
       // the markup starts with.
       let openOn = null;
+      // Opened by a restart from this page ("Restart now"): the panel and the
+      // scroll it was left at, from the address.
+      const backTo = new URLSearchParams(location.search);
       try {
-        const was = sessionStorage.getItem('settingsSection');
+        const was = backTo.get('section') || sessionStorage.getItem('settingsSection');
         if (was) openOn = switcherBtns.find(b => b.dataset.section === was) || null;
       } catch { /* private window */ }
       if (openOn) showSection(openOn);
+      if (openOn && backTo.has('scroll')) {
+        const y = Number(backTo.get('scroll')) || 0;
+        const sec = document.getElementById(openOn.dataset.section);
+        // Once the page has its height (fitheight.js) and the controls are in.
+        const put = (n) => { if (sec) sec.scrollTop = y; if (n > 0 && sec && Math.abs(sec.scrollTop - y) > 2) setTimeout(() => put(n - 1), 100); };
+        requestAnimationFrame(() => put(20));
+      }
       else {
         markSwitcher(switcherBtns.find(b => {
           const sec = document.getElementById(b.dataset.section);
@@ -2082,7 +2092,12 @@
       document.getElementById('font-smoothing-restart').addEventListener('click', async (e) => {
         const btn = e.currentTarget;
         btn.disabled = true;
-        const r = await ipcRenderer.invoke('app:relaunch').catch(err => ({ success: false, error: err.message }));
+        // Back to this panel, scrolled to where it is now.
+        const open = [...document.querySelectorAll('.section')].find(sec => sec.style.display !== 'none' && sec.offsetParent);
+        const q = new URLSearchParams();
+        if (open && open.id) { q.set('section', open.id); q.set('scroll', String(Math.round(open.scrollTop || 0))); }
+        const r = await ipcRenderer.invoke('app:relaunch', { page: 'settings.html' + (q.toString() ? '?' + q : '') })
+          .catch(err => ({ success: false, error: err.message }));
         if (r && r.success === false) { btn.disabled = false; alert(r.error); }
       });
       sharpFontCb.addEventListener('change', () => {

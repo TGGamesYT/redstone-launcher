@@ -8,9 +8,9 @@
   "scripts": {
     "postinstall": "node scripts/ensure-electron.cjs",
     "prestart": "node scripts/ensure-electron.cjs",
-    "start": "electron .",
+    "start": "node scripts/dev-run.cjs",
     "preapp": "node scripts/ensure-electron.cjs",
-    "app": "electron .",
+    "app": "node scripts/dev-run.cjs",
     "sidecar": "node scripts/build-sidecar.mjs",
     "sidecar:all": "node scripts/build-sidecar.mjs --all",
     "anim": "node bbmodelconvert.js",
