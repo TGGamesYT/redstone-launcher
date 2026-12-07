@@ -33,4 +33,6 @@ jobs:
         if: always()
         with:
           name: fonts
-          path: ${{ runner.temp }}\fonts
+          path: |
+            ${{ runner.temp }}\fonts
+            ${{ runner.temp }}\fonts-noaa

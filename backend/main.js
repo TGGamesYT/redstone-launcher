@@ -1053,6 +1053,14 @@ for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
 (function applyFontSmoothing() {
   try {
     const how = settings.get("fontSmoothing", "sharp");
+    // "Sharp font": no anti-aliasing on text at all. Chromium's
+    // NoFontAntialiasing feature; measured with scripts/font-raster, the
+    // pixel font then has no partly lit pixels at any size. The two switches
+    // above it only made the smoothing grey and the glyphs land on whole
+    // pixels -- still smoothed, which is what was reported.
+    if (settings.get("sharpFont", true) !== false && how === "sharp") {
+      app.commandLine.appendSwitch("enable-features", "NoFontAntialiasing");
+    }
     if (how === "sharp") {
       app.commandLine.appendSwitch("disable-lcd-text");
       app.commandLine.appendSwitch("disable-font-subpixel-positioning");
@@ -3972,7 +3980,7 @@ async function adoptiumLatest({ javaVersion, osName, arch, needJdk }) {
       res.on("error", () => resolve(null));
     }).on("error", () => resolve(null));
   });
-  let downloadUrl = null, downloadRelease = null;
+  let downloadUrl = null, downloadRelease = null, downloadKind = null;
   outer:
   for (const releaseType of ["ga", "ea"]) {
     // A JDK first when javac is wanted, since a JRE has none.
@@ -3980,19 +3988,23 @@ async function adoptiumLatest({ javaVersion, osName, arch, needJdk }) {
       const url = `https://api.adoptium.net/v3/assets/latest/${javaVersion}/hotspot?architecture=${arch}&os=${osName}&image_type=${imageType}&release_type=${releaseType}`;
       const apiData = await fetchAdoptium(url);
       const link = Array.isArray(apiData) && apiData[0]?.binary?.package?.link;
-      if (link) { downloadUrl = link; downloadRelease = String(apiData[0].release_name || apiData[0].version?.semver || link); devtoolsLog(`[Java] Using Adoptium ${imageType}/${releaseType} for Java ${javaVersion}`); break outer; }
+      // Not logged here: this is also the startup check of every installed
+      // runtime for a newer build, and it printed a line per runtime every
+      // time. The download says what it is getting.
+      if (link) { downloadUrl = link; downloadRelease = String(apiData[0].release_name || apiData[0].version?.semver || link); downloadKind = `${imageType}/${releaseType}`; break outer; }
     }
   }
   if (!downloadUrl) {
     throw new Error(`Could not find a downloadable Java ${javaVersion} build (Adoptium had no ga/ea jre/jdk).`);
   }
-  return { link: downloadUrl, release: downloadRelease };
+  return { link: downloadUrl, release: downloadRelease, kind: downloadKind };
 }
 
 // Download and unpack the newest build into `installPath`, and record which
 // release it is (`.release`), so it can be told apart from a newer one later.
 async function installAdoptium({ javaVersion, osName, arch, needJdk, installPath, forWhat = "", want = "jre", latest = null }) {
-  const { link: downloadUrl, release } = latest || await adoptiumLatest({ javaVersion, osName, arch, needJdk });
+  const { link: downloadUrl, release, kind } = latest || await adoptiumLatest({ javaVersion, osName, arch, needJdk });
+  devtoolsLog(`[Java] Downloading Adoptium ${kind || ""} ${release} for Java ${javaVersion}`.replace(/\s+/g, " "));
   const tmpZip = path.join(os.tmpdir(), `java${javaVersion}${needJdk ? "jdk" : ""}-${process.pid}-${Date.now().toString(36)}.zip`);
 
   // 10️⃣ Download

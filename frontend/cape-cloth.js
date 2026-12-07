@@ -40,7 +40,11 @@
   const BEND = 0.35;                 // how hard it resists folding (0..1)
   // The body, in the figure's own frame (model px): the torso and the legs
   // under it, a box the cloth may not enter.
-  const BODY = { x: 4.6, zFront: 2.6, zBack: -2.6, yTop: 8.6, yBottom: -16 };
+  // The back is at z -2; the sheet's middle is kept 0.75 behind it, so its
+  // inner face stays a quarter of a pixel clear. Closer, the two surfaces
+  // fought over the same pixels and the cape flickered where it lay flat.
+  const BODY = { x: 4.6, zFront: 2.75, zBack: -2.75, yTop: 8.6, yBottom: -16 };
+  const CLEAR = 0.25;
 
   function ensure(group) {
     if (!group || group._cloth) return group && group._cloth;
@@ -74,6 +78,46 @@
     };
     const uvOuter = fit(1), uvInner = fit(-1);
     if (!uvOuter || !uvInner) return null;
+    // Any face of the box: its texture coordinates as a linear function of the
+    // box coordinates (x, y, z), fitted to that face's own corners. The edges
+    // of the sheet use the box's edge faces -- the one-pixel strips of the
+    // texture around the cape -- rather than smearing across from one big face
+    // to the other, which sampled whatever lay between them.
+    const fitFace = (axis, sign) => {
+      const pos = box.geometry.getAttribute('position'), uv = box.geometry.getAttribute('uv');
+      const half = { x: W / 2, y: H / 2, z: THICK / 2 }[axis];
+      const get = { x: (i) => pos.getX(i), y: (i) => pos.getY(i), z: (i) => pos.getZ(i) }[axis];
+      const others = ['x', 'y', 'z'].filter(a => a !== axis);
+      const at = (i) => others.map(a => ({ x: pos.getX(i), y: pos.getY(i), z: pos.getZ(i) })[a]);
+      // The box shares no vertex between faces (each face has its own four),
+      // so the face is the four vertices on that plane with this face's UVs:
+      // taken in groups of four, as BoxGeometry writes them.
+      for (let f = 0; f < pos.count; f += 4) {
+        let on = true;
+        for (let k = 0; k < 4; k++) if (Math.abs(get(f + k) - sign * half) > 1e-3) { on = false; break; }
+        if (!on) continue;
+        const pts = [0, 1, 2, 3].map(k => [...at(f + k), uv.getX(f + k), uv.getY(f + k)]);
+        // u and v each linear in the two in-plane coordinates.
+        const solve = (col) => {
+          const [a, b, c] = pts;
+          const det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+          if (Math.abs(det) < 1e-9) return null;
+          const k1 = ((b[col] - a[col]) * (c[1] - a[1]) - (c[col] - a[col]) * (b[1] - a[1])) / det;
+          const k2 = ((c[col] - a[col]) * (b[0] - a[0]) - (b[col] - a[col]) * (c[0] - a[0])) / det;
+          return (p, q) => a[col] + k1 * (p - a[0]) + k2 * (q - a[1]);
+        };
+        const fu = solve(2), fv = solve(3);
+        if (!fu || !fv) continue;
+        return (x, y, z) => {
+          const c = { x, y, z };
+          const [p, q] = others.map(o => c[o]);
+          return [fu(p, q), fv(p, q)];
+        };
+      }
+      return null;
+    };
+    const uvTop = fitFace('y', 1), uvBottom = fitFace('y', -1);
+    const uvLeft = fitFace('x', -1), uvRight = fitFace('x', 1);
 
     // ── the grid ──
     // Grid point (i, j): i across from -W/2 to W/2, j down from the top. In
@@ -84,7 +128,7 @@
     const restLocal = [];
     for (let j = 0; j < NY; j++) {
       for (let i = 0; i < NX; i++) {
-        restLocal.push([-W / 2 + (W * i) / (NX - 1), -(H * j) / (NY - 1), THICK / 2]);
+        restLocal.push([-W / 2 + (W * i) / (NX - 1), -(H * j) / (NY - 1), THICK / 2 + CLEAR]);
       }
     }
     const idx = (i, j) => j * NX + i;
@@ -152,16 +196,28 @@
     };
     const outer = face(1, uvOuter);
     const inner = face(-1, uvInner);
-    // Edges: each pair of neighbouring points along the border, outer to inner.
-    const edge = (list) => {
+    // Edges: a strip of their own vertices along each border, outer side to
+    // inner side, textured from the box's own edge face. Their own, so the
+    // faces' normals are not averaged into the edges either.
+    const edge = (list, map) => {
+      if (!map) return;
+      const base = verts.length;
+      for (const a of list) {
+        const r = restLocal[a];
+        const bx = r[0], by = r[1] + H / 2;
+        // Just inside the edge face, so a texel of the strip is sampled
+        // rather than the border between it and the next one.
+        pushV(a, 1, map(bx * 0.999, by * 0.999 + 0, THICK / 2 * 0.98));
+        pushV(a, -1, map(bx * 0.999, by * 0.999 + 0, -THICK / 2 * 0.98));
+      }
       for (let k = 0; k + 1 < list.length; k++) {
-        const a = list[k], b = list[k + 1];
-        tris.push(outer + a, inner + a, outer + b, outer + b, inner + a, inner + b);
+        const o0 = base + 2 * k, i0 = o0 + 1, o1 = base + 2 * (k + 1), i1 = o1 + 1;
+        tris.push(o0, i0, o1, o1, i0, i1);
       }
     };
     const col = (i) => Array.from({ length: NY }, (_, j) => idx(i, j));
     const row = (j) => Array.from({ length: NX }, (_, i) => idx(i, j));
-    edge(col(0)); edge(col(NX - 1)); edge(row(0)); edge(row(NY - 1));
+    edge(col(0), uvLeft); edge(col(NX - 1), uvRight); edge(row(0), uvTop); edge(row(NY - 1), uvBottom);
 
     const geo = new BufferGeometry();
     const posAttr = new Attr(new Float32Array(verts.length * 3), 3);
@@ -213,7 +269,42 @@
 
     // ── the simulation ──
     const gDir = new V3(), gTmp = new V3(), inv = new M4();
-    let lastW = 0, speed = 0;
+    let lastWv = [0, 0, 0], speed = 0;
+    // The figure's orientation as the camera sees it, last frame and now. The
+    // camera is in skinview3d's scene; the figure is the cape's parent.
+    const Quat = group.quaternion.constructor;
+    const qPrev = new Quat(), qNow = new Quat(), qd = new Quat(), mTmp = new M4();
+    let havePrev = false;
+    const findCamera = () => {
+      let o = group;
+      while (o.parent) o = o.parent;
+      let cam = null;
+      o.traverse((c) => { if (!cam && c.isCamera) cam = c; });
+      return cam;
+    };
+    let camera = null;
+    // A turn bigger than this in one frame is a jump, not a turn: pooled
+    // renders show one card's last angle and the next one's first back to
+    // back (the spin code ignores those the same way).
+    const JUMP = 0.35;
+    function measureTurn(dt) {
+      if (!camera) camera = findCamera();
+      const fig = group.parent;
+      if (!camera || !fig || !(dt > 0)) return [0, 0, 0];
+      camera.updateMatrixWorld(true);
+      mTmp.multiplyMatrices(camera.matrixWorldInverse, fig.matrixWorld);
+      qNow.setFromRotationMatrix(mTmp);
+      if (!havePrev) { qPrev.copy(qNow); havePrev = true; return [0, 0, 0]; }
+      // The change, in the figure's own frame: prev^-1 * now.
+      qd.copy(qPrev).invert().multiply(qNow);
+      qPrev.copy(qNow);
+      if (qd.w < 0) { qd.x = -qd.x; qd.y = -qd.y; qd.z = -qd.z; qd.w = -qd.w; }
+      const angle = 2 * Math.acos(Math.min(1, qd.w));
+      if (angle < 1e-6 || angle > JUMP) return [0, 0, 0];
+      const sin = Math.sqrt(1 - qd.w * qd.w) || 1;
+      const k = angle / sin / dt;
+      return [qd.x * k, qd.y * k, qd.z * k];
+    }
     const collide = (a) => {
       const k = a * 3;
       const x = P[k], y = P[k + 1], z = P[k + 2];
@@ -225,19 +316,28 @@
       else if (m === dFront) P[k + 2] = BODY.zFront;
       else P[k] = Math.sign(x || 1) * BODY.x;
     };
-    function substep(w, alpha, h) {
+    // One step in the figure's frame, which turns at angular velocity
+    // W = (wx, wy, wz) and speeds up or slows at A: centrifugal (-W x (W x r))
+    // throws the cloth out from the axis, Coriolis (-2 W x v) turns its motion
+    // aside, and the change of turn (-A x r) drags it the other way.
+    function substep(W, A, h) {
       const h2 = h * h;
       speed = 0;
+      const [wx, wy, wz] = W, [axx, axy, axz] = A;
       for (let a = NX; a < n; a++) {          // the top row is pinned
         const k = a * 3;
         const x = P[k], y = P[k + 1], z = P[k + 2];
-        const vx = (x - Q[k]) / h, vz = (z - Q[k + 2]) / h;
-        // The figure's frame turns at w about its own y. Centrifugal pushes
-        // out from the axis, Coriolis turns motion sideways, and the turn
-        // speeding up or slowing down drags the cloth the other way.
-        const ax = gDir.x * GRAVITY + w * w * x - 2 * w * vz - alpha * z;
-        const ay = gDir.y * GRAVITY;
-        const az = gDir.z * GRAVITY + w * w * z + 2 * w * vx + alpha * x;
+        const vx = (x - Q[k]) / h, vy = (y - Q[k + 1]) / h, vz = (z - Q[k + 2]) / h;
+        // W x r, then W x (W x r)
+        const cx = wy * z - wz * y, cy = wz * x - wx * z, cz = wx * y - wy * x;
+        const ccx = wy * cz - wz * cy, ccy = wz * cx - wx * cz, ccz = wx * cy - wy * cx;
+        // W x v
+        const vx2 = wy * vz - wz * vy, vy2 = wz * vx - wx * vz, vz2 = wx * vy - wy * vx;
+        // A x r
+        const ex = axy * z - axz * y, ey = axz * x - axx * z, ez = axx * y - axy * x;
+        const ax = gDir.x * GRAVITY - ccx - 2 * vx2 - ex;
+        const ay = gDir.y * GRAVITY - ccy - 2 * vy2 - ey;
+        const az = gDir.z * GRAVITY - ccz - 2 * vz2 - ez;
         const nx = x + (x - Q[k]) * DRAG + ax * h2;
         const ny = y + (y - Q[k + 1]) * DRAG + ay * h2;
         const nz = z + (z - Q[k + 2]) * DRAG + az * h2;
@@ -269,8 +369,11 @@
     const cloth = {
       mesh,
       rested: true,
+      // `omega` is accepted for callers but not needed: the turn is measured
+      // here, as the figure's turn relative to the camera. That is the same
+      // whether the figure turns or the camera orbits it, sideways or up and
+      // down -- the spin code only ever knew the sideways part.
       step(omega, dt) {
-        const w = Number.isFinite(omega) ? omega : 0;
         dt = Math.min(Math.max(dt || 0, 0), 0.1);
         refreshMatrices();
         // Down, in the figure's frame (it can lean: flying lays it flat).
@@ -280,17 +383,18 @@
           gTmp.set(0, -1, 0);
           gDir.copy(gTmp).transformDirection(inv.copy(parent.matrixWorld).invert());
         } else gDir.set(0, -1, 0);
-        const alpha = dt > 0 ? Math.max(-80, Math.min(80, (w - lastW) / dt)) : 0;
-        lastW = w;
+        const W = measureTurn(dt);
+        const A = dt > 0 ? W.map((w, i) => Math.max(-80, Math.min(80, (w - lastWv[i]) / dt))) : [0, 0, 0];
+        lastWv = W;
         const steps = Math.min(MAX_SUBSTEPS, Math.max(1, Math.round(dt / SUB)));
         const h = dt > 0 ? dt / steps : SUB;
-        for (let s = 0; s < steps; s++) substep(w, alpha, h);
+        for (let s = 0; s < steps; s++) substep(W, A, h);
         writeMesh();
-        cloth.rested = speed < 2.5 && Math.abs(w) < 0.05;
+        cloth.rested = speed < 2.5 && Math.hypot(W[0], W[1], W[2]) < 0.05;
       },
       // Straight to hanging still, as after a long rest.
       settle() {
-        for (let s = 0; s < 360; s++) { refreshMatrices(); gDir.set(0, -1, 0); substep(0, 0, SUB); }
+        for (let s = 0; s < 360; s++) { refreshMatrices(); gDir.set(0, -1, 0); substep([0, 0, 0], [0, 0, 0], SUB); }
         writeMesh();
         cloth.rested = true;
       },

@@ -9,6 +9,30 @@ started.
 
 ---
 
+## 0. Round 89
+
+- [x] **Cape glitches at its top and bottom.** The edge strips shared the
+      faces' vertices, so their texture ran from the outer picture across to
+      the inner one (speckles of whatever lay between) and their shading was
+      averaged with the faces'. They have their own vertices now, textured
+      from the box's real edge strips. And hanging flat its inner face was
+      0-0.1px off the back, which fought the body for the same pixels: a
+      quarter pixel of clearance.
+- [x] **Up/down drags do nothing to the cape, left/right do.** The spin code
+      only knew the sideways turn. The cloth now measures the turn itself --
+      the figure's orientation as the camera sees it, frame to frame -- and
+      takes the whole angular velocity, so a vertical drag swings it too.
+- [x] **Sharp font does nothing, like the Edges dropdown; the launcher text
+      is still blurred.** Both only made the smoothing grey. Chromium's
+      NoFontAntialiasing feature turns it off: measured on a Windows runner,
+      0 partly lit pixels at 10-24px (12px: 734 before). Sharp font sets it
+      at start.
+- [x] **Java lines at every start ("Using Adoptium jdk/ga for Java 16"...).**
+      The startup check for newer builds of each installed Java logged the
+      lookup; only a download is logged now.
+
+---
+
 ## 0. Round 88
 
 - [x] **Name tag: drawn in the launcher's font -- Minecraft's as pixels when

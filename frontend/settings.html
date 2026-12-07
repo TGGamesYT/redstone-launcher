@@ -991,12 +991,10 @@
         <option value="Custom">Custom (system)</option>
       </select>
       <br>
-      <!-- One switch for how sharp the font is drawn. On Windows the text of
-           the pages themselves is smoothed by Windows, from its own "Smooth
-           edges of screen fonts" setting, whatever a page asks -- measured:
-           scripts/font-raster. What this decides is everything the launcher
-           draws itself (name tags) and the Chromium switches for the rest. -->
-      <label class="setting-toggle" data-tip="Draws the font with hard pixel edges: name tags over player renders become hard pixels, and the page text loses its colour fringes and lands on whole pixels. On Windows, page text is still smoothed by Windows itself (its own Smooth edges of screen fonts setting) -- no app can switch that off for its own text. A normal typeface looks jagged without smoothing, so switch this off if you have chosen one. Takes a restart."><input type="checkbox" id="sharp-font"> Sharp font</label>
+      <!-- Sharp font: no anti-aliasing on any text (Chromium's
+           NoFontAntialiasing feature, set at start -- backend/main.js), and
+           hard pixels on what the launcher draws itself (name tags). -->
+      <label class="setting-toggle" data-tip="Draws all text with hard pixel edges and no smoothing -- right for the launcher's pixel font, jagged for a normal typeface, so switch it off if you have chosen one. Takes a restart."><input type="checkbox" id="sharp-font"> Sharp font</label>
       <span id="font-smoothing-note" class="slider-value" style="display:none;opacity:0.75;font-size:12px;margin-left:8px;">Restart the launcher to see this</span>
       <br>
       <!-- Not "border radius": it rounds the panels, the buttons, the
