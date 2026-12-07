@@ -277,7 +277,7 @@ async function makeServer({ name, version, type, launchArgs, loaderVersion, icon
 }
 
 // --- Edit a server (rename, change version/type, launch args) ---
-async function editServer(name, { newName, version, type, launchArgs, loaderVersion, icon, jarPath }, javaPath) {
+async function editServer(name, { newName, version, type, launchArgs, loaderVersion, icon, jarPath, pluginSettings }, javaPath) {
   const dir = path.join(serversDir, name);
   const infoPath = path.join(dir, "serverinfo.json");
   if (!fs.existsSync(infoPath)) throw new Error("Server not found");
@@ -310,6 +310,9 @@ async function editServer(name, { newName, version, type, launchArgs, loaderVers
   if (launchArgs !== undefined) info.launchArgs = launchArgs;
   if (loaderVersion !== undefined) info.loaderVersion = loaderVersion;
   if (icon !== undefined) info.icon = icon;
+  // What launcher plugins keep for this server (frontend/plugins.js): plain
+  // settings, never a file.
+  if (pluginSettings !== undefined && pluginSettings && typeof pluginSettings === "object") info.pluginSettings = pluginSettings;
 
   if (changedJar) {
     const meta = await provisionServer(dir, info.version, info.type, javaPath, info.loaderVersion, jarPath);

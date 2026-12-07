@@ -1,0 +1,149 @@
+// Instance and server settings in the creator's look (instance-settings.js).
+//
+// The settings were the old creator's form with another title on it. They
+// are the creator's last page now, with every option the old form had on
+// tabs beside it -- so what is checked here is that none fell off, that the
+// version and loader open the creator's own pages and come back with the rest
+// as it was, and that Save hands the page exactly what was changed.
+import { chromium } from "playwright";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const FE = path.join(ROOT, "frontend");
+const OUT = path.join(ROOT, "node_modules", ".cache", "instsettings");
+fs.mkdirSync(OUT, { recursive: true });
+
+let bad = 0;
+const check = (label, got, want, note) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) bad++;
+  console.log(`${ok ? "ok  " : "FAIL"} ${label}${note ? "  — " + note : ""}` + (ok ? "" : `\n       got  ${JSON.stringify(got)}\n       want ${JSON.stringify(want)}`));
+};
+
+const html = `<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="${path.join(FE, "server.css")}"></head><body>
+<script>
+  window.require = () => ({ ipcRenderer: {
+    on() {}, send() {}, removeListener() {},
+    invoke: async (ch, a) => {
+      if (ch === "icon:pickerVersions") return { releases: [{ id: "26.3" }, { id: "1.21.4" }], snapshots: [], latest: { release: "26.3", snapshot: "26.4-snapshot-1" } };
+      if (ch === "loader:supported") return { success: true, offer: ["vanilla", "fabric", "forge"] };
+      if (ch === "loader:versions") return { versions: ["52.0.1", "52.0.0"] };
+      if (ch === "server:pickJar") return { file: "/tmp/my.jar", name: "my.jar", size: 2097152 };
+      return null;
+    },
+  } });
+  window.fetch = async (u) => ({ ok: true, json: async () => String(u).includes("fabricmc") ? [{ version: "0.17.2" }, { version: "0.16.9" }] : [] });
+<\/script>
+<script src="${path.join(FE, "modalfx.js")}"><\/script>
+<script src="${path.join(FE, "newinstance.js")}"><\/script>
+<script src="${path.join(FE, "instance-settings.js")}"><\/script>
+</body></html>`;
+fs.writeFileSync(path.join(OUT, "probe.html"), html);
+
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium", args: ["--no-sandbox"] });
+const p = await (await browser.newContext({ viewport: { width: 1100, height: 760 } })).newPage();
+const errors = [];
+p.on("pageerror", (e) => errors.push(e.message));
+await p.goto("file://" + path.join(OUT, "probe.html"), { waitUntil: "domcontentloaded" });
+await p.waitForTimeout(150);
+
+const top = ".ni-overlay:not([data-rlm-closing])";
+const title = () => p.$eval(`${top} .ni-card h2`, e => e.textContent);
+const tabs = () => p.$$eval(`${top} .ni-tabs button`, bs => bs.map(b => b.textContent + (b.classList.contains("active") ? "*" : "")));
+const tab = (name) => p.evaluate(([t, n]) => [...document.querySelectorAll(`${t} .ni-tabs button`)].find(b => b.textContent === n).click(), [top, name]);
+const labels = () => p.$$eval(`${top} .ni-set-body label.k`, ls => ls.filter(l => l.offsetParent).map(l => l.textContent));
+const switches = () => p.$$eval(`${top} .ni-set-body .ni-switch`, rs => rs.map(r => [r.querySelector(".t").textContent, r.querySelector("input").checked]));
+
+// ── an instance ──
+await p.evaluate(() => {
+  window.__saved = null;
+  window.InstanceSettings.open({
+    kind: "instance",
+    profile: { id: "a", name: "My pack", version: "1.21.4", loader: "fabric", loaderVersion: "0.16.9", autoUpdateVersion: false, launchArgs: "-Xss2m", ramMin: 1024, ramMax: null, icon: null },
+    defaults: { ramMin: 2048, ramMax: 4096 },
+    extraTabs: [{ id: "dev", label: "Developer", build: (el) => { el.textContent = "dev tab"; } }],
+    onSave: async (st) => { window.__saved = JSON.parse(JSON.stringify(st)); },
+  });
+});
+await p.waitForTimeout(600);
+check("instance settings open in the creator's card", await title(), "Instance settings");
+check("with tabs for every part of the old form, and the page's own", await tabs(), ["General*", "Java", "Developer"]);
+check("General: name, what it runs, the loader's version", await labels(), ["Name", "Running", "Loader version"]);
+check("the loader version is the one it has, among the loader's own",
+  await p.$eval(`${top} .ni-set-body select`, s => [s.value, [...s.options].map(o => o.value)]), ["0.16.9", ["", "0.17.2", "0.16.9"]]);
+check("and the newest-release switch, off as it was", await switches(), [["Keep it on the newest release", false]]);
+await p.screenshot({ path: path.join(OUT, "general.png") });
+
+await p.fill(`${top} .ni-set-body input.name`, "Renamed");
+await p.click(`${top} .ni-set-body .ni-switch input`);
+// The version is the creator's own page, and comes back with the rest kept.
+await p.evaluate((t) => [...document.querySelectorAll(`${t} .ni-chip`)][0].click(), top);
+await p.waitForTimeout(500);
+check("the Minecraft chip opens the creator's version page", await title(), "Which Minecraft version?");
+await p.evaluate((t) => [...document.querySelectorAll(`${t} .ni-tile`)].find(x => /26\.3/.test(x.textContent) && !/snapshot/i.test(x.textContent)).click(), top);
+await p.waitForTimeout(600);
+check("picking one comes back to the settings", await title(), "Instance settings");
+check("with the name and switch as they were left",
+  [await p.$eval(`${top} .ni-set-body input.name`, i => i.value), (await switches())[0][1]], ["Renamed", true]);
+check("and the chip saying the new version", await p.$$eval(`${top} .ni-chip .v`, vs => vs.map(v => v.textContent)), ["26.3", "Fabric"]);
+
+await tab("Java");
+check("Java: the arguments and both memory fields", await labels(), ["Custom JVM arguments", "Minimum memory (MB)", "Maximum memory (MB)"]);
+check("filled in as they were, the defaults as placeholders",
+  await p.$$eval(`${top} .ni-set-body input`, is => is.map(i => i.value || i.placeholder)), ["-Xss2m", "1024", "4096 (the default)"]);
+await p.fill(`${top} .ni-set-body input[type=number] >> nth=1`, "6144");
+await tab("Developer");
+check("a tab the page adds is drawn by the page", await p.$eval(`${top} .ni-set-body`, b => b.textContent), "dev tab");
+await p.waitForTimeout(300);   // the tabs fade their colour over 0.15s
+await p.screenshot({ path: path.join(OUT, "java.png") });
+
+await p.evaluate((t) => [...document.querySelectorAll(`${t} .ni-actions button`)].find(b => b.textContent === "Save").click(), top);
+await p.waitForTimeout(400);
+const saved = await p.evaluate(() => window.__saved);
+check("Save hands over everything as it now stands",
+  saved && [saved.name, saved.version, saved.loader, saved.follow, saved.launchArgs, saved.ramMin, String(saved.ramMax)],
+  ["Renamed", "26.3", "fabric", true, "-Xss2m", 1024, "6144"]);
+check("the version change cleared a loader version pinned for the old one", saved && saved.loaderVersion, "");
+check("and the card closes", await p.$$eval(top, e => e.length), 0);
+
+// ── a server ──
+await p.evaluate(() => {
+  window.__saved = null;
+  window.InstanceSettings.open({
+    kind: "server",
+    profile: { name: "Survival", version: "26.3", type: "paper", launchArgs: "", icon: null },
+    onSave: async (st) => { window.__saved = JSON.parse(JSON.stringify(st)); },
+  });
+});
+await p.waitForTimeout(500);
+check("a server gets the same settings", [await title(), await tabs()], ["Server settings", ["General*", "Java"]]);
+check("what it runs is a chip, Paper among them", await p.$$eval(`${top} .ni-chip .v`, vs => vs.map(v => v.textContent)), ["26.3", "Paper"]);
+await tab("Java");
+check("Java on a server is its arguments only", await labels(), ["Extra Java arguments"]);
+await tab("General");
+await p.evaluate((t) => [...document.querySelectorAll(`${t} .ni-chip`)][1].click(), top);
+await p.waitForTimeout(500);
+check("the kind chip opens the creator's server kinds, a jar of your own among them",
+  await p.$$eval(`${top} .ni-tile .n`, ns => ns.map(n => n.textContent).includes("Your own jar")), true);
+await p.evaluate((t) => [...document.querySelectorAll(`${t} .ni-tile`)].find(x => /Your own jar/.test(x.textContent)).click(), top);
+await p.waitForTimeout(600);
+check("your own jar asks for the jar", await labels(), ["Name", "Running", "Server jar"]);
+await p.evaluate((t) => [...document.querySelectorAll(`${t} .ni-actions button`)].find(b => b.textContent === "Save").click(), top);
+await p.waitForTimeout(200);
+check("and will not save without one", [await p.evaluate(() => window.__saved), await p.$eval(`${top} .ni-actions button:last-child`, b => b.textContent)],
+  [null, "Choose the jar first"]);
+await p.evaluate((t) => [...document.querySelectorAll(`${t} .jar button`)][0].click(), top);
+await p.waitForTimeout(200);
+await p.screenshot({ path: path.join(OUT, "server.png") });
+await p.waitForTimeout(2000);
+await p.evaluate((t) => [...document.querySelectorAll(`${t} .ni-actions button`)].find(b => b.textContent === "Save").click(), top);
+await p.waitForTimeout(300);
+check("with one, it saves as your own jar", await p.evaluate(() => window.__saved && [window.__saved.loader, window.__saved.jar]), ["custom", "/tmp/my.jar"]);
+
+check("no page errors", errors, []);
+await browser.close();
+console.log(bad ? `\n${bad} FAILURES` : "\nall pass");
+process.exit(bad ? 1 : 0);

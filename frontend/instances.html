@@ -1645,7 +1645,126 @@
       });
     }
 
-    async function openEditModal(profile) {
+    // Instance settings: the creator's look (instance-settings.js) with every
+    // option the old form had. The old form below is only what is left if
+    // that script did not load.
+    async function openEditModal(profile, tab) {
+      if (window.InstanceSettings && window.NewInstance) return openInstanceSettings(profile, tab);
+      return openOldEditModal(profile);
+    }
+    async function openInstanceSettings(profile, tab) {
+      let defaults = {};
+      try {
+        const [ramMin, ramMax] = await Promise.all([
+          ipcRenderer.invoke('get-setting', 'ramInstancesMin'), ipcRenderer.invoke('get-setting', 'ramInstancesMax')]);
+        defaults = { ramMin, ramMax };
+      } catch { /* placeholders say "the default" */ }
+      const extraTabs = [];
+      const hint = (text) => { const h = document.createElement('div'); h.className = 'hint'; h.textContent = text; return h; };
+      const form = (el) => { const f = document.createElement('div'); f.className = 'ni-form'; el.appendChild(f); return f; };
+      const sw = (title, desc, checked, onChange) => {
+        const row = document.createElement('label');
+        row.className = 'ni-switch';
+        row.innerHTML = '<input type="checkbox"><span class="ni-sw-body"><span class="t"></span><span class="d"></span></span>';
+        row.querySelector('.t').textContent = title;
+        row.querySelector('.d').textContent = desc || '';
+        const cb = row.querySelector('input');
+        cb.checked = !!checked;
+        cb.onchange = () => onChange(cb.checked, cb);
+        return row;
+      };
+
+      // Shared config: only when the matching sync is on in Settings.
+      // Applied at once (it moves files around), not on Save.
+      let sync = null;
+      try { sync = await ipcRenderer.invoke('sync:status', { profileId: profile.id }); } catch { }
+      if (sync && (sync.options || sync.servers)) {
+        extraTabs.push({ id: 'sync', label: 'Shared config', build: (el) => {
+          const f = form(el);
+          if (sync.options) f.appendChild(sw('Share game options with the other instances', 'Your keys, video settings and the rest, the same everywhere.',
+            sync.instance && sync.instance.options,
+            (on) => ipcRenderer.invoke('sync:setInstance', { profileId: profile.id, kind: 'options', enabled: on })));
+          if (sync.servers) f.appendChild(sw('Share the multiplayer server list', 'One list of servers for every instance that shares it.',
+            sync.instance && sync.instance.servers,
+            (on) => ipcRenderer.invoke('sync:setInstance', { profileId: profile.id, kind: 'servers', enabled: on })));
+          if (sync.servers && sync.instance && sync.instance.merged) {
+            f.appendChild(hint('This instance has servers of its own — they are kept, with the shared ones alongside them.'));
+          }
+          f.appendChild(hint('These apply straight away.'));
+        } });
+      }
+
+      // Dev mods: with Developer mode on, or for a mod project's instance,
+      // which is a developer's instance by what it is. Applied at once.
+      const globalDev = await ipcRenderer.invoke('get-setting', 'devMode').catch(() => false)
+        || !!(profile.project && profile.project.root);
+      if (globalDev) {
+        let dm = null;
+        try { dm = await ipcRenderer.invoke('devmod:get', { type: 'instance', id: profile.id }); } catch { }
+        extraTabs.push({ id: 'dev', label: 'Developer', build: (el) => {
+          const f = form(el);
+          f.appendChild(sw('Dev mods', 'Hot-swap a locally built mod; adds a Dev mods button to the Mods tab.',
+            dm && dm.enabled, (on) => {
+              dm = { ...(dm || {}), enabled: on };
+              ipcRenderer.invoke('devmod:setEnabled', { type: 'instance', id: profile.id, enabled: on });
+            }));
+          f.appendChild(hint('This applies straight away.'));
+        } });
+      }
+
+      // A Modrinth pack can be moved to a newer .mrpack, its changes reviewed
+      // first. A CurseForge pack left nothing to compare against.
+      if (profile.modpack && profile.packSource !== 'curseforge') {
+        extraTabs.push({ id: 'modpack', label: 'Modpack', build: (el) => {
+          const f = form(el);
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'plain';
+          b.innerHTML = '<i class="material-icons" style="vertical-align:middle;font-size:18px;">upgrade</i> Update the modpack from a new .mrpack';
+          b.onclick = () => { if (settingsUi) settingsUi.close(); startModpackUpdate(profile); };
+          f.appendChild(b);
+          f.appendChild(hint('You see what changes — added, updated, removed, and anything you edited — before any of it is applied.'));
+        } });
+      }
+
+      const settingsUi = window.InstanceSettings.open({
+        kind: 'instance', profile, tab, defaults, extraTabs,
+        onSave: async (st) => {
+          const original = profile;
+          const updated = { id: profile.id };
+          const name = st.name.trim();
+          if (name && name !== original.name) updated.name = name;
+          if (st.loader !== original.loader) updated.loader = st.loader;
+          const lv = st.loader === 'vanilla' ? '' : (st.loaderVersion || '');
+          if (lv !== (original.loaderVersion || '')) updated.loaderVersion = lv;
+          if (st.icon && st.icon !== original.icon) updated.icon = st.icon;
+          // One switch for both of the old flags: following the newest.
+          if (st.follow !== !!(original.autoUpdateVersion ?? original.alwaysUpdate)) {
+            updated.autoUpdateVersion = st.follow;
+            updated.alwaysUpdate = st.follow;
+          }
+          const args = (st.launchArgs || '').trim();
+          if (args !== (original.launchArgs || '')) updated.launchArgs = args;
+          const ramMin = parseInt(st.ramMin, 10) || null, ramMax = parseInt(st.ramMax, 10) || null;
+          if (ramMin !== (original.ramMin || null)) updated.ramMin = ramMin;
+          if (ramMax !== (original.ramMax || null)) updated.ramMax = ramMax;
+          if (st.plugin && JSON.stringify(st.plugin) !== JSON.stringify(original.pluginSettings || {})) updated.pluginSettings = st.plugin;
+          if (Object.keys(updated).length > 1) ipcRenderer.send('edit-profile', updated);
+          // A version change goes through the migration path so mods get
+          // updated (or set aside as .toupdate).
+          if (st.version && st.version !== original.version) {
+            const r = await ipcRenderer.invoke('change-instance-version', { profileId: profile.id, newVersion: st.version });
+            if (r && r.success === false) return { error: r.error || 'The version could not be changed' };
+            if (r && r.stoppedTracking && window.notify) {
+              window.notify(`Set to ${st.version}, and it no longer follows the latest version`, 'success');
+            }
+            ipcRenderer.send('get-profiles');
+          }
+        },
+      });
+    }
+
+    async function openOldEditModal(profile) {
       modConstraint = null;   // editing an existing instance is unconstrained
       instanceName.value = profile.name;
       instanceLoader.value = profile.loader;
@@ -6218,6 +6337,7 @@
   <script src="fitheight.js"></script>
   <script src="modpack-install.js"></script>
   <script src="newinstance.js"></script>
+  <script src="instance-settings.js"></script>
   <script src="sidebar.js"></script>
   <script src="onboarding.js"></script>
   <script src="notifications.js"></script>

@@ -779,7 +779,37 @@
       setTimeout(refreshDetailStatus, 600);
     };
     $('dRestart').onclick = async () => { await ipcRenderer.invoke('restart-server', selectedServer.name); setTimeout(refreshDetailStatus, 600); };
-    $('dEdit').onclick = () => openServerModal(selectedServer);
+    // The same settings as an instance's, in the creator's look
+    // (instance-settings.js); the old form only if that did not load.
+    $('dEdit').onclick = () => {
+      const srv = selectedServer;
+      if (!srv) return;
+      if (!(window.InstanceSettings && window.NewInstance)) return openServerModal(srv);
+      $('dMenu').classList.remove('open');
+      window.InstanceSettings.open({
+        kind: 'server', profile: srv,
+        onSave: async (st) => {
+          const type = st.loader || 'vanilla';
+          const version = st.version || srv.version;
+          const typeLabel = type.charAt(0).toUpperCase() + type.slice(1);
+          const name = st.name.trim() || `${typeLabel} ${version}`;
+          const res = await ipcRenderer.invoke('edit-server', {
+            name: srv.name, newName: name, version, type,
+            launchArgs: (st.launchArgs || '').trim(),
+            loaderVersion: type === 'vanilla' ? '' : (st.loaderVersion || ''),
+            icon: st.icon || srv.icon || '',
+            jarPath: st.jar || undefined,
+            pluginSettings: st.plugin,
+          });
+          if (res && (res.error || res.success === false)) return { error: 'Could not save: ' + (res.error || 'unknown error') };
+          selectedServer = null;
+          closeDetail();
+          await loadServers();
+          const again = (await ipcRenderer.invoke('list-servers') || []).find(x => x.name === ((res && res.name) || name));
+          if (again) openDetail(again);
+        },
+      });
+    };
     $('dMenuBtn').onclick = (e) => { e.stopPropagation(); $('dMenu').classList.toggle('open'); };
 
     // ---------- Relay sharing (join over the internet, no port-forwarding) ----------
@@ -1673,6 +1703,7 @@
               name, version: profile.version, type,
               launchArgs: '', loaderVersion: profile.loaderVersion || '',
               icon: profile.icon || '',
+              jarPath: profile.jarPath || undefined,
             });
             if (r && r.error) throw new Error(r.error);
             // Started from a plugin or a mod: put it in, which is the whole
@@ -1809,6 +1840,7 @@
   <script src="fitheight.js"></script>
   <script src="modpack-install.js"></script>
   <script src="newinstance.js"></script>
+  <script src="instance-settings.js"></script>
   <script src="sidebar.js"></script>
   <script src="notifications.js"></script>
 </body>

@@ -42,8 +42,14 @@ started.
       version and loader: Add/Added put things on the page's list (kept through
       version/loader detours), installed once the instance or server exists.
 - [x] **"More settings" is useless now.** Removed.
-- [ ] **Instance settings are still the old creator; modernize it with every
-      option; same creator and editor for servers.**
+- [x] **Instance settings are still the old creator; modernize it with every
+      option; same creator and editor for servers.** instance-settings.js:
+      the creator's last page with tabs: General (icon, name, version and
+      loader as chips opening the creator's pages, loader version, keep on
+      newest), Java (JVM args, memory), and Shared config / Developer /
+      Modpack where they apply. Servers open the same editor (kind as a chip,
+      Java args, the jar for one that runs its own); the server creator got
+      "Your own jar", the one thing only the old form could make.
 - [ ] **Launcher plugins, with docs.** Layout/CSS, instance and server options
       (e.g. version/loader from a fetched JSON on a schedule); limited to
       changing settings, never downloading or running files.

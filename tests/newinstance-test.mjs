@@ -71,7 +71,7 @@ await openLoaderStep("server");
 await p.waitForTimeout(400);
 check("a server is asked what KIND of server", await title(), "What kind of server?");
 check("and offered the plugin kinds as well as the loaders",
-  await tiles(), ["Vanilla", "Paper", "Purpur", "Folia", "Fabric", "NeoForge"],
+  await tiles(), ["Vanilla", "Paper", "Purpur", "Folia", "Fabric", "NeoForge", "Your own jar"],
   "most servers run plugins, and those were not offered at all");
 await p.screenshot({ path: path.join(OUT, "server.png") });
 
@@ -80,7 +80,7 @@ await p.evaluate(() => { window.__loaderOffer = ["vanilla"]; });
 await openLoaderStep("server");
 await p.waitForTimeout(400);
 check("a version no loader supports still offers the plugin kinds",
-  await tiles(), ["Vanilla", "Paper", "Purpur", "Folia"],
+  await tiles(), ["Vanilla", "Paper", "Purpur", "Folia", "Your own jar"],
   "the per-version list is about mod loaders, and must not take Paper away");
 await p.evaluate(() => { window.__loaderOffer = ["vanilla", "fabric", "neoforge"]; });
 

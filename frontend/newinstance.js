@@ -948,6 +948,11 @@
     pickVersion,
     pickLoader,
     pickFinalize,
+    // The collector, and the pieces the settings editor (instance-settings.js)
+    // is built from, so it looks and behaves like the creator it edits for.
+    openCollector,
+    // A getter: the lists are declared further down this file than this.
+    get _parts() { return { shell, ensureStyle, LOADERS, SERVER_KINDS, LOADER_NAMES, offeredLoaders }; },
     /**
      * The last page for a modpack: what is about to be made, what it will
      * install, and a chance to name it and give it an icon before anything is
@@ -1288,7 +1293,8 @@
   // with it. `onCreate(profile, prefill)` is handed the finished thing -- the
   // page that opened this owns the making of it, because it also owns what
   // happens next (opening the instance, putting the mod in it).
-  const LOADER_NAMES = { vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt' };
+  const LOADER_NAMES = { vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt',
+    paper: 'Paper', purpur: 'Purpur', folia: 'Folia', custom: 'Your own jar' };
 
   // ── Adding to an instance that does not exist yet ─────────────────────────
   // The mod browser, in its "install into" mode for this version and loader,
@@ -1490,6 +1496,33 @@
 
     fields.append(nameWrap, chipWrap);
 
+    // ── a server that runs a jar you already have ──
+    let jarPath = null;
+    if (opts.server && loader === 'custom') {
+      const jarWrap = document.createElement('div');
+      const jarLabel = document.createElement('label');
+      jarLabel.textContent = 'Server jar';
+      const jarRow = document.createElement('div');
+      jarRow.style.cssText = 'display:flex;gap:10px;align-items:center;';
+      const jarBtn = document.createElement('button');
+      jarBtn.type = 'button';
+      jarBtn.className = 'ni-linkish';
+      jarBtn.style.padding = '9px 14px';
+      jarBtn.textContent = 'Choose a jar…';
+      const jarName = document.createElement('span');
+      jarName.style.cssText = 'font-size:12px;opacity:.8;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      jarName.textContent = 'nothing chosen';
+      jarBtn.onclick = async () => {
+        const r = await ipcRenderer.invoke('server:pickJar');
+        if (!r || r.canceled) return;
+        jarPath = r.file;
+        jarName.textContent = `${r.name} (${(r.size / 1048576).toFixed(1)} MB)`;
+      };
+      jarRow.append(jarBtn, jarName);
+      jarWrap.append(jarLabel, jarRow);
+      fields.appendChild(jarWrap);
+    }
+
     // ── keep it on the newest ──
     // The old creator's "auto-update to newer game versions", offered when it
     // means something: the version picked is the newest release or snapshot.
@@ -1642,6 +1675,11 @@
     make.textContent = opts.pack ? 'Install it' : 'Create';
     make.style.background = 'var(--base-color)';
     make.onclick = async () => {
+      if (opts.server && loader === 'custom' && !jarPath) {
+        make.textContent = 'Choose the jar first';
+        setTimeout(() => { make.textContent = 'Create'; }, 2000);
+        return;
+      }
       make.disabled = true;
       make.textContent = 'Creating…';
       let finalIcon = icon;
@@ -1654,6 +1692,7 @@
         loaderVersion: '',
         icon: finalIcon || null,
         ...(autoUpdate ? { autoUpdateVersion: true } : {}),
+        ...(jarPath ? { jarPath } : {}),
         // Only a dev instance has one, and it is what makes it one.
         ...(opts.project ? { project: opts.project } : {}),
       }, extras.length ? { ...pre, extras: extras.slice() } : pre);
@@ -2003,6 +2042,8 @@
     { id: 'paper', name: 'Paper', sub: 'Plugins, and much faster', icon: 'assets/icons/Java_Edition_icon.png' },
     { id: 'purpur', name: 'Purpur', sub: 'Paper, with more to tweak', icon: 'assets/icons/Java_Edition_icon.png' },
     { id: 'folia', name: 'Folia', sub: 'Paper, spread over threads', icon: 'assets/icons/Java_Edition_icon.png' },
+    // The old form's "A jar of my own", which the creator had no way to make.
+    { id: 'custom', name: 'Your own jar', sub: 'A server jar you already have', icon: 'assets/icons/Java_Edition_icon.png' },
   ];
 
   const LOADERS = [
@@ -2050,7 +2091,8 @@
     // A server's choices are the mod loaders AND the plugin kinds. Vanilla
     // sits first either way.
     const all = opts.server
-      ? [LOADERS[0], ...SERVER_KINDS, ...LOADERS.slice(1)]
+      // A jar of your own last: it is the way out of all the others.
+      ? [LOADERS[0], ...SERVER_KINDS.filter(k => k.id !== 'custom'), ...LOADERS.slice(1), ...SERVER_KINDS.filter(k => k.id === 'custom')]
       : LOADERS;
     let offered = only ? all.filter(l => only.has(l.id)) : all;
     let shown = offered.length ? offered : all;
