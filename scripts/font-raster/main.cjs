@@ -6,9 +6,11 @@
 // (anti-aliasing: the blur) or off; the counts are printed per font file and
 // size. A font with no partly lit pixels at a size is drawn as hard squares.
 //
-//   original.ttf          the font as it shipped (glyphs half a pixel in)
-//   frontend/minecraft.ttf         glyphs moved onto whole pixels
-//   frontend/minecraft-sharp.ttf   that, asking for no anti-aliasing (gasp 0)
+//   frontend/minecraft.ttf   the font as shipped (glyphs half a pixel in)
+//   shifted.ttf              glyphs moved onto whole pixels
+//   strikes.ttf              the shipped font with 1-bit bitmap strikes for
+//                            8..32px (make-strikes.py), drawn as they are by
+//                            a rasteriser that uses embedded bitmaps
 const { app, BrowserWindow } = require("electron");
 const path = require("path");
 const fs = require("fs");
@@ -20,11 +22,11 @@ app.commandLine.appendSwitch("force-device-scale-factor", "1");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const fonts = {
-  original: path.join(__dirname, "original.ttf"),
-  fixed: path.join(ROOT, "frontend", "minecraft.ttf"),
-  sharp: path.join(ROOT, "frontend", "minecraft-sharp.ttf"),
+  shipped: path.join(ROOT, "frontend", "minecraft.ttf"),
+  shifted: path.join(__dirname, "shifted.ttf"),
+  strikes: path.join(__dirname, "strikes.ttf"),
 };
-const SIZES = [10, 12, 13, 14, 16, 18, 20, 24];
+const SIZES = [10, 11, 12, 13, 14, 16, 18, 20, 24];
 const OUT = process.env.FONT_OUT || path.join(__dirname, "out");
 fs.mkdirSync(OUT, { recursive: true });
 
