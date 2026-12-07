@@ -5216,7 +5216,10 @@ const HOME_TYPES = [
         id: "align", label: "Where in its space", kind: "choice", default: "center",
         choices: [{ value: "left", label: "Left" }, { value: "center", label: "Middle" }, { value: "right", label: "Right" }],
       },
-      { id: "showName", label: "Show the account name", kind: "toggle", default: true },
+      // As the game draws them (frontend/mc-render-extras.js). The name tag
+      // replaces the plain label that used to sit under the render.
+      { id: "shadow", label: "Shadow under it", kind: "toggle", default: true },
+      { id: "nameTag", label: "Name tag over it", kind: "toggle", default: true },
     ],
   },
   {

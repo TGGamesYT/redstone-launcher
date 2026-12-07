@@ -481,20 +481,20 @@
     armOut: [0.0085, 0.26], armLag: [0.105, 0.62],
     // The cape is cloth, not a limb: it lifts much more readily, and it
     // twists as it sways (one edge catches the air before the other).
-    capeLift: [0.03, 0.62], capeSway: [0.12, 0.7], capeTwist: [0.07, 0.5],
+    // Between the two attempts at it: at a limb's values it moved like part of
+    // the body, and at 2.5x the lift on a very soft spring it read as made of
+    // nothing. This is cloth with some weight to it.
+    capeLift: [0.019, 0.42], capeSway: [0.105, 0.6], capeTwist: [0.04, 0.3],
     headLag: [0.055, 0.40], bodyTwist: [0.020, 0.16],
     legLag: [0.038, 0.30],
   };
   const clamp = (v, m) => Math.max(-m, Math.min(m, v));
 
-  // The cape's own spring: far softer and far less damped than a limb's, so
-  // it trails further behind the turn, swings past when the turn stops and
-  // takes a few swings to settle -- light cloth rather than a body part.
-  // Less damped than a limb (0.5 of critical against a limb's 0.65)
-  // and slower (4 rad/s against 5.8), so it visibly trails and swings -- and
-  // still settles inside the two seconds a card waits before it goes back to
-  // its still picture.
-  const CAPE_SPRING = { stiffness: 16, damping: 4.0 };
+  // The cape's own spring: softer and less damped than a limb's (0.6 of
+  // critical against a limb's 0.65, 4.9 rad/s against 5.8), so it trails
+  // the turn a little and swings past once when it stops -- without the
+  // floating, many-swings drift of the softer spring tried before.
+  const CAPE_SPRING = { stiffness: 24, damping: 5.9 };
   const CAPE_PARTS = new Set(['capeLift', 'capeSway', 'capeTwist']);
 
   function newSpinState() {
@@ -640,8 +640,8 @@
       state.flutterT = (state.flutterT || 0) + dt;
       const air = Math.min(1, Math.abs(w) / 6) + Math.min(1, Math.abs(state.capeSway.v) / 3) * 0.5;
       const ft = state.flutterT;
-      const flutter = air * (0.045 * Math.sin(ft * 13.1) + 0.025 * Math.sin(ft * 21.7 + 1.3));
-      cp.rotation.x += v.capeLift + Math.abs(flutter) * 0.6;
+      const flutter = air * (0.02 * Math.sin(ft * 11.3) + 0.01 * Math.sin(ft * 19.7 + 1.3));
+      cp.rotation.x += v.capeLift + Math.abs(flutter) * 0.4;
       cp.rotation.z -= v.capeSway;
       cp.rotation.y += v.capeTwist + flutter;
     }

@@ -11,13 +11,24 @@ started.
 
 ## 0. Round 87
 
-- [ ] **Cape feels made of nothing now.** (Round 86 overcorrected.)
-- [ ] **Shadow and name tag move a little when spun; tag drifts left/right
-      even when the spin is perfectly level.**
-- [ ] **Name tag text not sharp: the Minecraft font should be crisp pixels
-      everywhere.**
-- [ ] **Home page skin renders: no shadow/name tag option, and an old name
-      label under the render that should go.**
+- [x] **Cape feels made of nothing now.** Round 86 gave it 2.5x the lift on a
+      very soft spring plus flutter. Now between that and the limb values:
+      spring 24/5.9 (0.6 of critical), lift 0.019, half the twist and flutter.
+- [x] **Shadow and name tag move a little when spun; tag drifts left/right
+      even when the spin is perfectly level.** Both hung on the wrapper that
+      turns, the tag half a font pixel off-centre, so that half pixel went
+      round in a circle (and a tilt tilted the shadow). They are in the scene
+      now and do not move (tests/mc-render-extras-test.mjs).
+- [x] **Name tag text not sharp: the Minecraft font should be crisp pixels
+      everywhere.** Drawn as type it was anti-aliased and monospaced, and
+      skinview3d's FXAA then blurred it. The tag is now laid out from the
+      game's glyph bitmaps (sampled from minecraft.ttf, the game's widths)
+      at one texel per font pixel, nearest-filtered, and drawn after the
+      FXAA: on screen it is exactly three colours.
+- [x] **Home page skin renders: no shadow/name tag option, and an old name
+      label under the render that should go.** "Shadow under it" and "Name
+      tag over it" options (an old "show the account name" setting carries
+      over as the tag); the label is gone.
 - [ ] **Add-to-instance: a confirm that adds and returns to the creator;
       things already coming (the mod it was made from, the pack's mods,
       dependencies) shown as added.**

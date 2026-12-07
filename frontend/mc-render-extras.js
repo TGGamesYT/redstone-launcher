@@ -114,33 +114,83 @@
     return Number.isFinite(min) ? min : -16;
   }
 
-  // The name tag's picture, in font pixels times `k`: the background from
-  // one pixel left of the text to its right edge, one above to nine below.
-  function tagCanvas(text, k) {
-    const font = (px) => `${px}px Pixel, monospace`;
-    const probe = document.createElement('canvas').getContext('2d');
-    // The game's glyphs sit in an 8px cell with a 7px capital. The font is
-    // sized so its capital is 7 font pixels whatever its own metrics are.
-    probe.font = font(8 * k);
-    const capAt8 = probe.measureText('H').actualBoundingBoxAscent || 7 * k;
-    const size = 8 * k * (7 * k) / capAt8;
-    probe.font = font(size);
-    // Width in whole font pixels, as Font.width counts it (each glyph's
-    // advance, its trailing pixel included).
-    const width = Math.max(1, Math.round(probe.measureText(text).width / k));
+  // ── the game's font, as pixels ──
+  // minecraft.ttf has the game's glyphs, but drawn as type it comes out
+  // anti-aliased and monospaced: every letter 6 pixels apart, where the game
+  // gives "i" 2 and "W" 6. So each glyph is drawn once at 8x size and read
+  // back cell by cell -- the centre of each font pixel, which is either ink or
+  // not -- and the text is laid out from those bitmaps the way the game lays
+  // it out: each glyph its ink width plus one, a space four.
+  //
+  // At 10px the face's grid is one font pixel per px (a capital is 7 tall,
+  // its baseline 9 rows down from the top of the em box), which is what the
+  // sampling relies on.
+  const GLYPH_S = 8;
+  const glyphs = new Map();
+  function glyph(ch) {
+    if (glyphs.has(ch)) return glyphs.get(ch);
+    const S = GLYPH_S;
     const c = document.createElement('canvas');
-    c.width = (width + 1) * k;
-    c.height = 10 * k;
+    c.width = 14 * S; c.height = 12 * S;
     const g = c.getContext('2d');
-    g.fillStyle = `rgba(0,0,0,${BACKGROUND})`;
-    g.fillRect(0, 0, c.width, c.height);
-    g.font = font(size);
-    g.fillStyle = '#ffffff';
-    g.textBaseline = 'alphabetic';
-    g.imageSmoothingEnabled = false;
-    // Text starts one pixel in (the background reaches one past it on the
-    // left), its capitals' tops one pixel below the background's top.
-    g.fillText(text, k, k + 7 * k);
+    g.font = `${10 * S}px Pixel`;
+    g.fillStyle = '#fff';
+    g.fillText(ch, 0, 9 * S);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    // Rows 2..9 of the sample are the glyph's 8-pixel cell: 7 above the
+    // baseline, 1 below it for descenders.
+    const rows = [];
+    let maxX = -1;
+    for (let y = 0; y < 8; y++) {
+      const row = [];
+      for (let x = 0; x < 14; x++) {
+        const a = d[(((y + 2) * S + S / 2) * c.width + x * S + S / 2) * 4 + 3];
+        const on = a > 127;
+        row.push(on);
+        if (on && x > maxX) maxX = x;
+      }
+      rows.push(row);
+    }
+    const g2 = { rows, advance: ch === ' ' ? 4 : (maxX < 0 ? 6 : maxX + 2) };
+    glyphs.set(ch, g2);
+    return g2;
+  }
+  // Font.width: every glyph's advance, the last one's trailing pixel included.
+  function textWidth(text) {
+    let w = 0;
+    for (const ch of text) w += glyph(ch).advance;
+    return w;
+  }
+
+  // The name tag's picture, one texel per font pixel, drawn with nearest
+  // filtering so each one is a hard square however big it is on screen: the
+  // background from one pixel left of the text to its right edge and from
+  // one pixel above the line to nine below it, the text white on top.
+  function tagCanvas(text) {
+    const width = Math.max(1, textWidth(text));
+    const c = document.createElement('canvas');
+    c.width = width + 1;
+    c.height = 10;
+    const g = c.getContext('2d');
+    const img = g.createImageData(c.width, c.height);
+    const bgA = Math.round(BACKGROUND * 255);
+    for (let i = 0; i < img.data.length; i += 4) img.data[i + 3] = bgA;
+    let x0 = 1;
+    for (const ch of text) {
+      const gl = glyph(ch);
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < gl.rows[y].length; x++) {
+          if (!gl.rows[y][x]) continue;
+          const px = x0 + x, py = 1 + y;
+          if (px >= c.width) continue;
+          const i = (py * c.width + px) * 4;
+          img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+          img.data[i + 3] = 255;
+        }
+      }
+      x0 += gl.advance;
+    }
+    g.putImageData(img, 0, 0);
     return { canvas: c, width };
   }
 
@@ -160,23 +210,50 @@
     const shadow = new C.Mesh(quad(C, half), shadowMat);
     shadow.position.set(0, feet + 0.01, 0);
     shadow.renderOrder = -1;
-    // Both ride on the wrapper the figure turns in, so moving the wrapper to
-    // frame them (below) moves the three together.
-    const holder = viewer.playerWrapper || viewer.scene;
+    shadow.visible = opts.shadow !== false;
+    // Not on the wrapper the figure turns in: the ground does not turn, and a
+    // billboard placed half a pixel off-centre on a turning parent swings
+    // left and right as it goes round, which is what the tag did. A group of
+    // their own in the scene, moved only to frame the picture.
+    const holder = new viewer.playerWrapper.constructor();   // three's Group
+    viewer.scene.add(holder);
     holder.add(shadow);
 
     // ── name tag ──
+    // Drawn in a pass of its own AFTER skinview3d's anti-aliasing, and then
+    // copied to the screen. FXAA runs over the whole frame and blurred the
+    // edges of every font pixel -- the text came out soft where the game's is
+    // hard squares. The model keeps its smoothing; the tag never gets any.
+    const tagScene = new viewer.scene.constructor();
+    const tagHolder = new viewer.playerWrapper.constructor();
+    tagScene.add(tagHolder);
+    try {
+      const RenderPass = viewer.renderPass.constructor;
+      const ShaderPass = viewer.fxaaPass.constructor;
+      const over = new RenderPass(tagScene, viewer.camera);
+      over.clear = false;
+      const copy = new ShaderPass({
+        uniforms: { tDiffuse: { value: null } },
+        vertexShader: viewer.fxaaPass.material.vertexShader,
+        fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { gl_FragColor = texture2D(tDiffuse, vUv); }',
+      });
+      viewer.composer.addPass(over);
+      viewer.composer.addPass(copy);
+    } catch {
+      // No composer to hook into: the tag goes in the scene, soft but there.
+      viewer.scene.add(tagHolder);
+    }
     let tag = null;
-    const K = 8;                                          // texture pixels per font pixel
     function setName(text) {
-      if (tag) { holder.remove(tag); try { tag.material.map.dispose(); tag.material.dispose(); } catch { /* gone */ } tag = null; }
+      if (tag) { tagHolder.remove(tag); try { tag.material.map.dispose(); tag.material.dispose(); } catch { /* gone */ } tag = null; }
       if (!text) return;
       const draw = () => {
-        const { canvas, width } = tagCanvas(text, K);
+        const { canvas, width } = tagCanvas(text);
         const t = new C.Texture(canvas);
         t.magFilter = 1003; t.minFilter = 1003;             // nearest, like the game's font atlas
         t.needsUpdate = true;
-        const m = new C.SpriteMaterial({ map: t, transparent: true, depthWrite: false });
+        t.generateMipmaps = false;
+        const m = new C.SpriteMaterial({ map: t, transparent: true, depthWrite: false, depthTest: false });
         tag = new C.Sprite(m);
         const px = NAMETAG_SCALE * BLOCK;                 // one font pixel, in render units
         tag.scale.set((width + 1) * px, 10 * px, 1);
@@ -185,7 +262,7 @@
         // pixels below (from 1 above to 9 below, y pointing down).
         tag.position.set(-0.5 * px, feet + NAME_TAG_HEIGHT * BLOCK - 4 * px, 0);
         tag.renderOrder = 10;
-        holder.add(tag);
+        tagHolder.add(tag);
       };
       // The pixel font has to be loaded before it is measured.
       if (document.fonts && document.fonts.load) document.fonts.load('16px Pixel', text).then(draw, draw);
@@ -199,10 +276,15 @@
     // the wrapper is lowered to centre all of it, and `fit` is what the zoom
     // has to be multiplied by for all of it to fit the same frame.
     const px = NAMETAG_SCALE * BLOCK;
-    const top = feet + NAME_TAG_HEIGHT * BLOCK - 4 * px + 5 * px;
+    // Without a tag the top is the head (32 units over the feet, 0.5 of the
+    // outer layer above that).
+    const top = opts.name ? feet + NAME_TAG_HEIGHT * BLOCK - 4 * px + 5 * px : feet + 32.5;
     const centre = (top + feet) / 2;
     const fit = 16.5 / ((top - feet) / 2 + 0.5);
-    if (opts.frame && viewer.playerWrapper) viewer.playerWrapper.position.y = -centre;
+    if (opts.frame && viewer.playerWrapper) {
+      viewer.playerWrapper.position.y = -centre;
+      holder.position.y = tagHolder.position.y = -centre;
+    }
 
     // The shadow fades with the camera's distance, as the game's does.
     const feetPoint = new C.Vector3();
@@ -219,7 +301,7 @@
     if (prevRender) viewer.render = function () { update(); return prevRender(); };
 
     viewer._mcExtras = {
-      setName, shadow, fit: opts.frame ? fit : 1,
+      setName, shadow, tagScene, fit: opts.frame ? fit : 1,
       get tag() { return tag; },
       // For the test: what the game's numbers come out as here.
       measures: { BLOCK, feet, shadowRadius: SHADOW_RADIUS * SHADOW_DISC * BLOCK, tagAnchor: feet + NAME_TAG_HEIGHT * BLOCK },

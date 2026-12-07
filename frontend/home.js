@@ -876,7 +876,13 @@
         window.SkinAnimations.revealWhenSkinned(v, canvas, 'home-skin');
       }
       let atW = first.w, atH = first.h;
-      v.zoom = 0.9;
+      // The game's shadow and name tag, each optional. A layout saved before
+      // these existed had "showName", which the tag now is.
+      const wantTag = seg.nameTag !== undefined ? seg.nameTag !== false : seg.showName !== false;
+      const extras = window.McRenderExtras
+        ? window.McRenderExtras.attach(v, { name: wantTag ? (account.name || '') : '', frame: true, shadow: seg.shadow !== false })
+        : null;
+      v.zoom = 0.9 * ((extras && extras.fit) || 1);
       v.autoRotate = !!seg.spin;
       // Whether it can be turned by hand. Some people want a picture, not a
       // toy that spins off-centre the moment the mouse crosses it.
@@ -1023,7 +1029,6 @@
           if (lose) lose.loseContext();
         } catch { /* nothing to hand back */ }
       });
-      if (seg.showName !== false) box.appendChild(el('div', 'hs-sub', account.name || ''));
     },
 
     async friends(seg, node) {
