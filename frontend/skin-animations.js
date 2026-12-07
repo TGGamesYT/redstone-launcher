@@ -479,23 +479,37 @@
     // speed. (armOut goes with omega SQUARED because centrifugal force does;
     // the trailing ones are linear in omega, like drag.)
     armOut: [0.0085, 0.26], armLag: [0.105, 0.62],
-    capeLift: [0.012, 0.30], capeSway: [0.095, 0.55],
+    // The cape is cloth, not a limb: it lifts much more readily, and it
+    // twists as it sways (one edge catches the air before the other).
+    capeLift: [0.03, 0.62], capeSway: [0.12, 0.7], capeTwist: [0.07, 0.5],
     headLag: [0.055, 0.40], bodyTwist: [0.020, 0.16],
     legLag: [0.038, 0.30],
   };
   const clamp = (v, m) => Math.max(-m, Math.min(m, v));
 
+  // The cape's own spring: far softer and far less damped than a limb's, so
+  // it trails further behind the turn, swings past when the turn stops and
+  // takes a few swings to settle -- light cloth rather than a body part.
+  // Less damped than a limb (0.5 of critical against a limb's 0.65)
+  // and slower (4 rad/s against 5.8), so it visibly trails and swings -- and
+  // still settles inside the two seconds a card waits before it goes back to
+  // its still picture.
+  const CAPE_SPRING = { stiffness: 16, damping: 4.0 };
+  const CAPE_PARTS = new Set(['capeLift', 'capeSway', 'capeTwist']);
+
   function newSpinState() {
     const k = {};
-    for (const n of ['armOut', 'armLag', 'capeLift', 'capeSway', 'headLag', 'bodyTwist', 'legLag']) {
+    for (const n of ['armOut', 'armLag', 'capeLift', 'capeSway', 'capeTwist', 'headLag', 'bodyTwist', 'legLag']) {
       k[n] = { x: 0, v: 0 };
     }
+    k.flutterT = 0;
     return k;
   }
 
   // One spring step. dt is clamped by the caller.
-  function springTo(s, target, dt) {
-    s.v += ((target - s.x) * SPIN.stiffness - s.v * SPIN.damping) * dt;
+  function springTo(s, target, dt, spring) {
+    const k = spring || SPIN;
+    s.v += ((target - s.x) * k.stiffness - s.v * k.damping) * dt;
     s.x += s.v * dt;
     return s.x;
   }
@@ -521,7 +535,7 @@
   // trailing, crossing rest within a few frames of the stop.
   const KICK = 16;
   const KICK_FROM = 2.5;
-  const KICKED = ['armLag', 'capeSway', 'headLag', 'bodyTwist', 'legLag'];
+  const KICKED = ['armLag', 'capeSway', 'capeTwist', 'headLag', 'bodyTwist', 'legLag'];
   // Only a CATCH kicks. A render let go of, a card easing home as the
   // pointer leaves it, the turn reversing on the way back -- those change
   // speed sharply too, and gave the same burst of flailing on a simple
@@ -555,13 +569,14 @@
       armLag: clamp(SPIN.armLag[0] * w, SPIN.armLag[1]),
       capeLift: clamp(SPIN.capeLift[0] * abs, SPIN.capeLift[1]),
       capeSway: clamp(SPIN.capeSway[0] * w, SPIN.capeSway[1]),
+      capeTwist: clamp(SPIN.capeTwist[0] * w, SPIN.capeTwist[1]),
       headLag: clamp(SPIN.headLag[0] * w, SPIN.headLag[1]),
       bodyTwist: clamp(SPIN.bodyTwist[0] * w, SPIN.bodyTwist[1]),
       legLag: clamp(SPIN.legLag[0] * w, SPIN.legLag[1]),
     };
     const v = {};
     for (const n of Object.keys(t)) {
-      v[n] = springTo(state[n], t[n], dt);
+      v[n] = springTo(state[n], t[n], dt, CAPE_PARTS.has(n) ? CAPE_SPRING : null);
       // A kick may throw a part past where the spin alone ever takes it, but
       // not round the back of the figure.
       const lim = SPIN[n][1] * 1.4;
@@ -586,7 +601,9 @@
     state.moving = moving;
     let rested = true;
     for (const n of Object.keys(t)) {
-      if (Math.abs(v[n]) > 0.004 || Math.abs(state[n].v) > 0.02) { rested = false; break; }
+      // A degree of cloth is nothing anybody can see; a degree of arm is.
+      const still = CAPE_PARTS.has(n) ? [0.02, 0.1] : [0.004, 0.02];
+      if (Math.abs(v[n]) > still[0] || Math.abs(state[n].v) > still[1]) { rested = false; break; }
     }
     state.rested = rested;
     if (!moving) return;
@@ -615,10 +632,19 @@
     const bd = part('body');
     if (bd) bd.rotation.y -= v.bodyTwist;
 
-    // The cape is cloth in moving air: it lifts away from the back and streams
-    // out to the side the turn is coming from.
+    // The cape is cloth in moving air: it lifts away from the back, streams
+    // out to the side the turn is coming from and twists as it goes, with a
+    // flutter on top that grows with the speed of the turn and dies with it.
     const cp = part('cape');
-    if (cp) { cp.rotation.x += v.capeLift; cp.rotation.z -= v.capeSway; }
+    if (cp) {
+      state.flutterT = (state.flutterT || 0) + dt;
+      const air = Math.min(1, Math.abs(w) / 6) + Math.min(1, Math.abs(state.capeSway.v) / 3) * 0.5;
+      const ft = state.flutterT;
+      const flutter = air * (0.045 * Math.sin(ft * 13.1) + 0.025 * Math.sin(ft * 21.7 + 1.3));
+      cp.rotation.x += v.capeLift + Math.abs(flutter) * 0.6;
+      cp.rotation.z -= v.capeSway;
+      cp.rotation.y += v.capeTwist + flutter;
+    }
   }
 
   // How fast the page says the figure is turning. It is set from outside every

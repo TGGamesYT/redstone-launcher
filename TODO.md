@@ -9,6 +9,43 @@ started.
 
 ---
 
+## 0. Round 86
+
+- [x] **Scrollbar still appears when switching instance tabs.** The detail
+      pane itself scrolled: fitheight.js gives it overflow auto, and the new
+      tab's 4px slide-in poked out of it for a frame. It is overflow hidden.
+- [x] **Same mod installed twice (CurseForge + Modrinth).** Installing a jar
+      now replaces any other jar with the same mod id; the browser treats a
+      same-named project as installed; the Mods tab tags duplicates.
+- [x] **Sidebar Modrinth/CurseForge icon has no change animation.** It now
+      plays one whenever the provider changes.
+- [x] **Install into INSTANCE only showed the tab it was opened from.** Every
+      kind that fits the instance (mods, packs, shaders, worlds; mods and
+      plugins on servers) is a tab in install mode.
+- [x] **"Browse worlds" switched the browser to CurseForge for good.** The
+      page-load toggle refresh was saving the provider (the load event was
+      passed as "persist"); only a click saves it now.
+- [x] **Mod browser: a "Select instance" button.** Picks an instance and
+      enters the same install-into mode.
+- [x] **Skins page: Minecraft's shadow and name tag under/over the render.**
+      Numbers read from 26.3's client code (mc-render-extras.js lists them):
+      0.5-block shadow disc at 0.5 x (1 - d^2/256) alpha, tag 2.3 blocks up at
+      0.025 per pixel with a 0.25 black background. The frame is zoomed out to
+      fit them.
+- [x] **Skin card spin: momentum lost on re-hover; a fling stopped dead.** A
+      re-hover keeps the spin it has, and any free spin hands over to the
+      hover spin when it slows down to it instead of stopping.
+- [x] **Cape looked like it was made of the body's material.** Its own lighter,
+      less damped spring, with flutter and a twist.
+- [ ] **Finalize: a button opening install-into (collect mode) instead of the
+      search; remove "More settings"; modern instance settings with every
+      option; same creator/editor for servers.**
+- [ ] **Launcher plugins, with docs.** Layout/CSS, instance and server options
+      (e.g. version/loader from a fetched JSON on a schedule); limited to
+      changing settings, never downloading or running files.
+
+---
+
 ## 0. Round 85
 
 - [x] **Preset options: Cancel and Back did the same thing.** Every step now

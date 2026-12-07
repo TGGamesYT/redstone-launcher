@@ -705,6 +705,7 @@
   <script src="gender-render.js"></script>
   <!-- Optional hand-made animations; falls back to skinview3d's own if empty. -->
   <script src="skin-animations.js"></script>
+  <script src="mc-render-extras.js"></script>
   <script>
     // A confirm dialog in the launcher's own styling. window.confirm() opens a
     // native Chromium box that looks nothing like the rest of the app and blocks
@@ -1434,9 +1435,36 @@
     }
 
     // Carry the flick, level the pitch, then hand over to easeHome.
-    function cardFreeSpin(L, holder, done) {
+    // The hover spin's own speed, per frame: OrbitControls turns the camera
+    // by 2*PI/60 radians a second at autoRotateSpeed 1, and in the direction
+    // that makes theta go DOWN.
+    const AUTO_RATE = (2 * Math.PI / 60) / CARD_FPS;
+
+    // Back to the ordinary hover spin, starting at `from` (a fraction of its
+    // normal speed) and easing up to it -- so a coast that has slowed down
+    // carries straight on into it instead of jumping to full speed or stopping.
+    function resumeHoverSpin(L, from = 0) {
+      if (!L || !L.owner || L.owner._live !== L) return;
+      if (L.rampRaf) cancelAnimationFrame(L.rampRaf);
+      let speed = Math.max(0, Math.min(1, from));
+      try { L.v.autoRotate = true; L.v.autoRotateSpeed = speed; } catch { }
+      const ramp = () => {
+        L.rampRaf = null;
+        if (!L.owner || L.owner._live !== L || L.freeRaf) return;
+        speed = Math.min(1, speed + 0.03);
+        try { L.v.autoRotateSpeed = speed; L.spin.camRate = AUTO_RATE * speed * CARD_FPS; } catch { }
+        if (speed < 1) L.rampRaf = requestAnimationFrame(ramp);
+      };
+      if (speed < 1) L.rampRaf = requestAnimationFrame(ramp);
+    }
+
+    // `handoff`: still hovered, so once the coast is down to the hover spin's
+    // own speed (in its direction) it simply becomes the hover spin.
+    function cardFreeSpin(L, holder, done, opts = {}) {
       const stop = () => { if (L.freeRaf) { cancelAnimationFrame(L.freeRaf); L.freeRaf = null; } };
       stop();
+      if (L.rampRaf) { cancelAnimationFrame(L.rampRaf); L.rampRaf = null; }
+      try { L.v.autoRotate = false; } catch { }
       const step = () => {
         L.freeRaf = null;
         if (L.owner !== holder) return;            // the card lost its viewer
@@ -1446,6 +1474,13 @@
           const cur = camSpherical(cam.position);
           const home = L.home ? L.home.phi : Math.PI / 2;
           L.velTheta *= CARD_SPIN_DAMP;
+          if (opts.handoff && L.velTheta <= 0 && -L.velTheta <= AUTO_RATE) {
+            const from = -L.velTheta / AUTO_RATE;
+            L.velTheta = 0;
+            L.spin.camRate = AUTO_RATE * from * CARD_FPS;
+            done(from);
+            return;
+          }
           L.velPhi += (home - cur.phi) * levelPull(L.velTheta);
           L.velPhi *= LEVEL_DAMP;
           L.velTheta = Math.max(-CARD_MAX_VEL, Math.min(CARD_MAX_VEL, L.velTheta));
@@ -1457,7 +1492,11 @@
           L.spin.camRate = -L.velTheta * CARD_FPS;
 
           const offP = Math.abs(home - cur.phi);
-          if (Math.abs(L.velTheta) + Math.abs(L.velPhi) < 0.004 && offP < 0.02) {
+          // Handing over to the hover spin, a turn still going its way runs on
+          // until it is down to that speed; stopping it first, below the
+          // usual threshold, made it hand over from a standstill.
+          const handingOver = opts.handoff && L.velTheta < 0;
+          if (!handingOver && Math.abs(L.velTheta) + Math.abs(L.velPhi) < 0.004 && offP < 0.02) {
             L.spin.camRate = 0;
             done();
             return;
@@ -1741,15 +1780,15 @@
           if (easing.raf) { cancelAnimationFrame(easing.raf); easing.raf = null; }
           if (easing.freeRaf) { cancelAnimationFrame(easing.freeRaf); easing.freeRaf = null; }
           easing.easing = false;
-          easing.velTheta = easing.velPhi = 0;
+          // The turn it still has is kept: it was thrown away here, so a card
+          // spun hard enough to leave the pointer behind and then hovered
+          // again started over at the ordinary hover speed. It coasts on from
+          // where it is and becomes the hover spin when it has slowed to it.
           easing.lastTheta = easing.lastPhi = null;
-          if (easing.spin) easing.spin.camRate = 0;
           holder._live = easing;
-          try {
-            easing.v.renderPaused = false;
-            easing.v.autoRotate = true; easing.v.autoRotateSpeed = 1.0;
-          } catch { }
+          try { easing.v.renderPaused = false; } catch { }
           if (holder._still) holder._still.style.visibility = "hidden";
+          cardFreeSpin(easing, holder, (from) => resumeHoverSpin(easing, from || 0), { handoff: true });
           return;
         }
         if (holder._live) return;            // already ours
@@ -1796,7 +1835,9 @@
                   if (L.flick) { const o = L.flick.release(); L.velTheta = o.theta; L.velPhi = o.phi; }
                   // Still hovered: spin on from the flick and level out, but
                   // stay where it is rather than going home.
-                  if (L.owner && L.owner._live === L) cardFreeSpin(L, L.owner, () => { });
+                  // When it has slowed down, it goes back to spinning as a
+                  // hovered card does -- it used to just stop.
+                  if (L.owner && L.owner._live === L) cardFreeSpin(L, L.owner, (from) => resumeHoverSpin(L, from || 0), { handoff: true });
                 });
               } catch { }
             }
@@ -1806,7 +1847,10 @@
       hoverEl.addEventListener("mouseleave", () => {
         const L = holder._live; if (!L || L.owner !== holder) return;
         holder._live = null;
+        if (L.rampRaf) { cancelAnimationFrame(L.rampRaf); L.rampRaf = null; }
         try { L.v.autoRotate = false; } catch { }
+        // An ordinary hover spin leaves with the speed it had, too.
+        if (!L.freeRaf && Math.abs(L.velTheta || 0) < AUTO_RATE) L.velTheta = -AUTO_RATE * Math.max(0, Math.min(1, L.v.autoRotateSpeed || 0));
         // Let whatever the drag gave it play out — turning on, slowing down and
         // levelling its own pitch — and only then ease back to the front.
         cardFreeSpin(L, holder, () => easeHome(L, holder));
@@ -1990,7 +2034,11 @@
         } else {
           try { window.skinViewer.setSize(vw, vh); } catch { }
         }
-        try { window.skinViewer.zoom = 0.82; } catch { }
+        // The ground shadow and the name tag, drawn as the game draws them
+        // (mc-render-extras.js says where each number comes from). They make
+        // the picture taller, so the zoom takes `fit` to keep all of it in.
+        const extras = window.McRenderExtras ? window.McRenderExtras.attach(window.skinViewer, { name, frame: true }) : null;
+        try { window.skinViewer.zoom = 0.82 * ((extras && extras.fit) || 1); } catch { }
         try { window.skinViewer.controls.enableZoom = false; } catch { }  // scroll = page scroll, not zoom
         limitPitch(window.skinViewer);
         setupMainViewerLife(window.skinViewer);
