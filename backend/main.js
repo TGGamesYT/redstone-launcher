@@ -16893,6 +16893,24 @@ ipcMain.handle("devmod:build", async (event, { type, id, folder } = {}) => {
   }
   return { ...r, swap };
 });
+// Build a dev instance's own project into a jar (gradle build), as a dev
+// mod is built -- the instance itself runs it through runClient, but the jar
+// is what you hand to anyone else. Streams on the same channel, with the
+// project root as the folder.
+ipcMain.handle("project:build", async (event, { profileId } = {}) => {
+  try {
+    const profiles = await loadProfiles();
+    const profile = profiles.find(p => String(p.id) === String(profileId));
+    const root = profile && profile.project && profile.project.root;
+    if (!root) return { success: false, error: "This instance is not a mod project" };
+    if (devBuilds.has(devBuildKey("project", profileId, root))) return { success: false, error: "It is already building" };
+    const send = (line) => { try { event.sender.send("devmod:buildLog", { type: "project", id: profileId, folder: root, line }); } catch { } };
+    const r = await buildDevMod({ type: "project", id: profileId, folder: root, root, onLine: send });
+    const libs = path.join(root, "build", "libs");
+    const jar = fs.existsSync(libs) ? newestJar(libs) : null;
+    return { ...r, libs, jar: jar ? path.basename(jar) : null };
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
 // List the buildable jars in a folder (for the "change version" picker), newest first.
 ipcMain.handle("devmod:listJars", (event, { folder }) => {
   try {

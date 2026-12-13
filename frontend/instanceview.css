@@ -369,3 +369,41 @@
   color: #fff;
   vertical-align: middle;
 }
+
+/* A dev mod's or the project's details (openModDetail in instances.html). */
+.mod-detail-box { max-width: 720px; width: 92vw; display: flex; flex-direction: column; gap: 12px; }
+.mod-detail-head { display: flex; align-items: center; gap: 14px; }
+.mod-detail-head h2 { margin: 0; }
+.mod-detail-icon { width: 48px; height: 48px; border-radius: 10px; object-fit: cover; image-rendering: pixelated; background: var(--menu-bg); }
+.mod-detail-kind { font-size: 12px; opacity: 0.7; margin-top: 2px; }
+.mod-detail-tabs { align-self: flex-start; }
+.mod-detail-tabs > button.attention::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: #e0a030; vertical-align: middle; }
+.mod-detail-body { min-height: 180px; max-height: 60vh; overflow: auto; }
+.mod-detail-pane { display: flex; flex-direction: column; gap: 10px; animation: tabFadeIn 0.2s ease; }
+.mod-detail-row { display: grid; grid-template-columns: 130px 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--text-color) 5%, transparent); }
+.mod-detail-row .k { font-size: 12px; opacity: 0.7; }
+.mod-detail-row .v { word-break: break-all; font-size: 13px; }
+.mod-detail-note { margin: 0; font-size: 13px; line-height: 1.5; opacity: 0.85; }
+.mod-detail-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.mod-detail-btn.mod-detail-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px;
+  border-radius: var(--border-radius); border: 1px solid color-mix(in srgb, var(--text-color) 16%, transparent);
+  background: color-mix(in srgb, var(--text-color) 10%, var(--menu-bg)); color: var(--text-color);
+  font-family: var(--text-font); cursor: pointer; box-shadow: none;
+}
+.mod-detail-btn.mod-detail-btn.primary { background: var(--base-color); border-color: transparent; }
+.mod-detail-btn.mod-detail-btn.danger:hover { background: #a33; }
+.mod-detail-btn.mod-detail-btn:hover { background: var(--third-color); }
+.mod-detail-btn.mod-detail-btn:disabled { opacity: 0.5; cursor: default; }
+.mod-detail-btn .material-icons { font-size: 18px; }
+.mod-detail-log { max-height: 260px; overflow: auto; margin: 0; }
+.mod-detail-list { display: flex; flex-direction: column; gap: 4px; }
+.mod-detail-jar.mod-detail-jar {
+  display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid transparent; background: var(--menu-bg); color: var(--text-color);
+  font-family: var(--text-font); text-align: left; cursor: pointer; box-shadow: none;
+}
+.mod-detail-jar.mod-detail-jar:hover { background: var(--menu-hover-bg); }
+.mod-detail-jar.on { border-color: var(--accent); }
+.mod-detail-jar .n { word-break: break-all; }
+.mod-detail-jar .t { opacity: 0.6; font-size: 11px; white-space: nowrap; }

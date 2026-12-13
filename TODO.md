@@ -22,8 +22,15 @@ started.
       top edge held by the figure, so it is dragged round by its own inertia
       and no turn rate is needed. A real jump (a pooled render moving to
       another card) is carried across whole.
-- [ ] Dev/project mods in the mods list: a detail modal (tabs) instead of the
-      inline git/folder/version buttons; dev mods can be built.
+- [x] **Dev and project mods: a details modal instead of card buttons, and
+      building.** The cards had folder / version / git icon buttons, and
+      building was only offered by the Git window after a checkout. Clicking
+      a dev mod now opens its details in tabs -- Overview (where its jars
+      and sources are; change folder, remove), Build (gradle build, the
+      output shown, the new jar loaded), Versions (pick a built jar, or back
+      to the newest), Git (when it is a repository). The instance's own
+      project opens the same with Overview, Build (a jar of it into
+      build/libs) and Git.
 - [x] **Adding to a not-yet-created instance: "Added" by name.** Staged
       items were matched by id or by name, so another project that shares a
       name showed "Added" though it was not, and would not be, installed. On

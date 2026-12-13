@@ -4044,6 +4044,199 @@
           });
         }
 
+        // ── A dev mod's or the instance's own project's details ──────────────
+        // Clicking either card opens this, in tabs, instead of a row of small
+        // buttons on the card -- folder, version, git -- which said nothing
+        // about what they did until hovered, and had no way to build at all
+        // (only the Git window could, after a checkout).
+        //
+        //   kind 'dev':     Overview, Build, Versions (the jars it built), Git
+        //   kind 'project': Overview, Build (a jar of it), Git
+        // Git is only there when the sources are in a repository.
+        async function openModDetail({ kind, mod, project, refresh }) {
+          const type = 'instance', id = profile.id;
+          const src = kind === 'dev' ? (mod.root || null) : project.root;
+          const title = kind === 'dev' ? mod.modId : (project.modId || project.root.split(/[\\/]/).filter(Boolean).pop());
+          const ov = document.createElement('div');
+          ov.className = 'modal-overlay active mod-detail';
+          ov.style.zIndex = 6000;
+          ov.innerHTML = `<div class="modal-content mod-detail-box">
+            <div class="modal-header mod-detail-head">
+              <img class="mod-detail-icon" alt="">
+              <div><h2 class="mod-detail-title"></h2><div class="mod-detail-kind"></div></div>
+            </div>
+            <div class="tabstrip mod-detail-tabs"></div>
+            <div class="mod-detail-body"></div>
+            <div class="modal-actions"><button type="button" class="mod-detail-close">Close</button></div>
+          </div>`;
+          document.body.appendChild(ov);
+          ov.querySelector('.mod-detail-title').textContent = title;
+          ov.querySelector('.mod-detail-kind').textContent = kind === 'dev' ? 'Dev mod -- built from your own sources and swapped in' : 'This instance’s own project -- run by Gradle';
+          const icon = ov.querySelector('.mod-detail-icon');
+          icon.src = (kind === 'project' ? profile.icon : mod.icon) || DEFAULT_ICON;
+          icon.onerror = () => { icon.src = DEFAULT_ICON; };
+          let changed = false;
+          const close = () => { ov.remove(); if (changed && refresh) refresh(); };
+          ov.querySelector('.mod-detail-close').onclick = close;
+          ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
+
+          const tabs = ov.querySelector('.mod-detail-tabs');
+          const body = ov.querySelector('.mod-detail-body');
+          const panes = {};
+          const addTab = (key, label, build) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = label;
+            b.dataset.tab = key;
+            b.onclick = () => show(key);
+            tabs.appendChild(b);
+            panes[key] = { build, el: null };
+          };
+          const show = (key) => {
+            for (const b of tabs.children) b.classList.toggle('active', b.dataset.tab === key);
+            for (const [k, p] of Object.entries(panes)) {
+              if (k === key && !p.el) { p.el = document.createElement('div'); p.el.className = 'mod-detail-pane'; body.appendChild(p.el); p.build(p.el); }
+              if (p.el) p.el.style.display = k === key ? '' : 'none';
+            }
+          };
+          const row = (label, value, opts = {}) => {
+            const r = document.createElement('div');
+            r.className = 'mod-detail-row';
+            const l = document.createElement('div'); l.className = 'k'; l.textContent = label;
+            const v = document.createElement('div'); v.className = 'v'; v.textContent = value || '--';
+            r.append(l, v);
+            if (opts.open && value) {
+              const ob = document.createElement('button');
+              ob.type = 'button'; ob.className = 'card-action-btn'; ob.title = 'Open the folder';
+              ob.innerHTML = '<i class="material-icons">folder_open</i>';
+              ob.onclick = () => ipcRenderer.send('open-folder-path', { pather: value });
+              r.appendChild(ob);
+            }
+            return r;
+          };
+          const btn = (icon, text, cls, onclick) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'mod-detail-btn' + (cls ? ' ' + cls : '');
+            b.innerHTML = `<i class="material-icons">${icon}</i> `;
+            b.append(text);
+            b.onclick = onclick;
+            return b;
+          };
+
+          addTab('overview', 'Overview', (el) => {
+            if (kind === 'dev') {
+              el.append(
+                row('Mod id', mod.modId),
+                row('Built jars from', mod.folder, { open: true }),
+                row('Sources', mod.root || 'not known -- only its built jars', { open: !!mod.root }),
+                row('Loaded build', mod.pinnedJar ? `${mod.pinnedJar} (picked -- stays when you rebuild)` : 'always the newest in the folder'),
+              );
+              const acts = document.createElement('div'); acts.className = 'mod-detail-acts';
+              acts.append(
+                btn('drive_file_move', 'Change folder', '', async () => { await changeDevModFolder(type, id, mod, null); changed = true; close(); }),
+                btn('delete', 'Remove dev mod', 'danger', async () => {
+                  if (!await uiConfirm(`Stop loading ${mod.modId} from ${mod.folder}?`, { title: 'Remove dev mod', ok: 'Remove', danger: true })) return;
+                  await ipcRenderer.invoke('devmod:remove', { type, id, folder: mod.folder });
+                  changed = true; close();
+                }),
+              );
+              el.appendChild(acts);
+            } else {
+              el.append(
+                row('Mod id', project.modId),
+                row('Project', project.root, { open: true }),
+                row('Runs with', `gradle ${project.task || 'runClient'}`),
+              );
+            }
+          });
+
+          addTab('build', 'Build', (el) => {
+            const what = document.createElement('p');
+            what.className = 'mod-detail-note';
+            what.textContent = kind === 'dev'
+              ? (src ? 'Runs gradle build in its sources (without the tests), then loads the new jar into this instance.'
+                : 'There are no sources known for it -- it was added from a folder of built jars -- so it cannot be built from here. Change its folder to the project to build it.')
+              : 'Runs gradle build in the project (without the tests) and leaves the jar in build/libs, to hand to anyone else. Playing it here does not need this: the instance runs it straight from the sources.';
+            el.appendChild(what);
+            const acts = document.createElement('div'); acts.className = 'mod-detail-acts';
+            const log = document.createElement('pre'); log.className = 'dm-log mod-detail-log'; log.style.display = 'none';
+            const go = btn('construction', kind === 'dev' ? 'Build and load' : 'Build jar', 'primary', async () => {
+              go.disabled = true; log.style.display = ''; log.textContent = '';
+              if (kind === 'dev') {
+                const r = await runDevBuild(type, id, mod.folder, log);
+                if (r && r.success) changed = true;
+              } else {
+                const onLine = (_e, m) => { if (!m || m.folder !== project.root) return; log.textContent += (log.textContent ? '\n' : '') + m.line; log.scrollTop = log.scrollHeight; };
+                ipcRenderer.on('devmod:buildLog', onLine);
+                try {
+                  const r = await ipcRenderer.invoke('project:build', { profileId: id });
+                  if (r && r.success) { log.textContent += `\n\nBuilt ${r.jar || 'the jar'} in ${r.libs}`; if (window.notify) notify(`Built ${r.jar || 'the jar'}`, 'success'); }
+                  else { log.textContent += `\n\n${(r && r.error) || 'The build failed'}`; if (window.notify) notify((r && r.error) || 'The build failed', 'error'); }
+                  log.scrollTop = log.scrollHeight;
+                } finally { ipcRenderer.removeListener('devmod:buildLog', onLine); }
+              }
+              go.disabled = false;
+            });
+            if (kind === 'dev' && !src) go.disabled = true;
+            acts.appendChild(go);
+            if (kind === 'project') acts.appendChild(btn('folder_open', 'Open build/libs', '', () => ipcRenderer.send('open-folder-path', { pather: project.root.replace(/[\\/]+$/, '') + '/build/libs' })));
+            el.append(acts, log);
+          });
+
+          if (kind === 'dev') {
+            addTab('versions', 'Versions', async (el) => {
+              const jars = await ipcRenderer.invoke('devmod:listJars', { folder: mod.folder });
+              if (!jars || !jars.length) { el.innerHTML = '<p class="mod-detail-note">No jars in its build folder yet. Build it first.</p>'; return; }
+              const note = document.createElement('p'); note.className = 'mod-detail-note';
+              note.textContent = 'Pick the build to load. A picked one stays, even when you build again, until you go back to the newest.';
+              el.appendChild(note);
+              const list = document.createElement('div'); list.className = 'mod-detail-list';
+              for (const j of jars) {
+                const r = document.createElement('button');
+                r.type = 'button';
+                r.className = 'mod-detail-jar' + (mod.pinnedJar === j.name ? ' on' : '');
+                r.innerHTML = '<span class="n"></span><span class="t"></span>';
+                r.querySelector('.n').textContent = j.name;
+                r.querySelector('.t').textContent = new Date(j.mtime).toLocaleString();
+                r.onclick = async () => {
+                  const x = await ipcRenderer.invoke('devmod:swapTo', { type, id, modId: mod.modId, folder: mod.folder, jar: j.name });
+                  if (x && x.error) { if (window.notify) notify('Swap failed: ' + x.error, 'error'); return; }
+                  mod.pinnedJar = j.name; changed = true;
+                  for (const c of list.children) c.classList.toggle('on', c === r);
+                  if (window.notify) notify('Loaded ' + j.name, 'success');
+                };
+                list.appendChild(r);
+              }
+              el.appendChild(list);
+              const acts = document.createElement('div'); acts.className = 'mod-detail-acts';
+              acts.appendChild(btn('update', 'Always use the newest', '', async () => {
+                const x = await ipcRenderer.invoke('devmod:unpin', { type, id, folder: mod.folder });
+                if (x && x.error) { if (window.notify) notify('Swap failed: ' + x.error, 'error'); return; }
+                delete mod.pinnedJar; changed = true;
+                for (const c of list.children) c.classList.remove('on');
+                if (window.notify) notify('Tracking the newest build again', 'success');
+              }));
+              el.appendChild(acts);
+            });
+          }
+
+          // Git, when the sources are a repository.
+          let g = null;
+          // A dev mod's build folder is usually inside its repository, so it
+          // stands in when the sources are not known.
+          const gitDir = kind === 'dev' ? (mod.root || mod.folder) : null;
+          try { g = await ipcRenderer.invoke('git:info', kind === 'dev' ? { dir: gitDir } : { profileId: id }); } catch { }
+          if (g && g.success && g.repo && window.GitTab) {
+            addTab('git', 'Git', (el) => {
+              window.GitTab.mount(el, kind === 'dev'
+                ? { dir: gitDir, onChanged: () => { const b = tabs.querySelector('[data-tab="build"]'); if (b) b.classList.add('attention'); } }
+                : { profileId: id });
+            });
+          }
+          show('overview');
+        }
+
         // ── Minecraft text-component renderer (resource-pack descriptions) ──
         const MC_LEGACY = { '0':'#000000','1':'#0000AA','2':'#00AA00','3':'#00AAAA','4':'#AA0000','5':'#AA00AA','6':'#FFAA00','7':'#AAAAAA','8':'#555555','9':'#5555FF','a':'#55FF55','b':'#55FFFF','c':'#FF5555','d':'#FF55FF','e':'#FFFF55','f':'#FFFFFF' };
         const MC_NAMED = { black:'#000000', dark_blue:'#0000AA', dark_green:'#00AA00', dark_aqua:'#00AAAA', dark_red:'#AA0000', dark_purple:'#AA00AA', gold:'#FFAA00', gray:'#AAAAAA', grey:'#AAAAAA', dark_gray:'#555555', dark_grey:'#555555', blue:'#5555FF', green:'#55FF55', aqua:'#55FFFF', red:'#FF5555', light_purple:'#FF55FF', yellow:'#FFFF55', white:'#FFFFFF' };
@@ -4139,15 +4332,19 @@
           info.append(name, details);
           li.appendChild(info);
 
+          // Its details -- where it is, building a jar of it, its git -- are
+          // a click away (openModDetail), not a row of buttons here.
           const actions = document.createElement("div");
           actions.className = "card-actions";
-          const open = document.createElement("button");
-          open.className = "card-action-btn";
-          open.innerHTML = `<i class="material-icons">folder_open</i>`;
-          open.title = "Open the project folder";
-          open.onclick = (e) => { e.stopPropagation(); ipcRenderer.send("open-folder-path", { pather: project.root }); };
-          actions.appendChild(open);
+          const more = document.createElement("button");
+          more.className = "card-action-btn";
+          more.innerHTML = `<i class="material-icons">tune</i>`;
+          more.title = "Details: build, git";
+          more.onclick = (e) => { e.stopPropagation(); openModDetail({ kind: "project", project }); };
+          actions.appendChild(more);
           li.appendChild(actions);
+          li.style.cursor = "pointer";
+          li.onclick = () => openModDetail({ kind: "project", project });
           return li;
         }
 
@@ -4339,30 +4536,14 @@
           };
           actions.appendChild(toggle);
 
-          // Dev-mod extras: change the build folder, or swap to a different jar
-          // from that folder.
+          // A dev mod opens its details (build, versions, git) on a click:
+          // see openModDetail.
           if (devMod) {
-            const cf = document.createElement("button");
-            cf.className = "card-action-btn"; cf.title = "Change build folder";
-            cf.innerHTML = `<i class="material-icons">folder_open</i>`;
-            cf.onclick = (e) => { e.stopPropagation(); changeDevModFolder("instance", profile.id, devMod, refresh); };
-            actions.appendChild(cf);
-            const cv = document.createElement("button");
-            cv.className = "card-action-btn"; cv.title = "Change version (pick a jar from the build folder)";
-            cv.innerHTML = `<i class="material-icons">swap_horiz</i>`;
-            cv.onclick = (e) => { e.stopPropagation(); changeDevModVersion("instance", profile.id, devMod, refresh); };
-            actions.appendChild(cv);
-            // Its sources' Git: branches, pull, fetch -- shown only when the
-            // folder really is in a repository.
-            const src = devMod.root || devMod.folder;
-            ipcRenderer.invoke("git:info", { dir: src }).then(g => {
-              if (!g || !g.success || !g.repo) return;
-              const gb = document.createElement("button");
-              gb.className = "card-action-btn"; gb.title = "Git (branches, pull)";
-              gb.innerHTML = `<i class="material-icons">account_tree</i>`;
-              gb.onclick = (e) => { e.stopPropagation(); openDevModGit(profile.id, devMod, refresh); };
-              actions.insertBefore(gb, cv.nextSibling);
-            }).catch(() => {});
+            const more = document.createElement("button");
+            more.className = "card-action-btn"; more.title = "Details: build, versions, git";
+            more.innerHTML = `<i class="material-icons">tune</i>`;
+            more.onclick = (e) => { e.stopPropagation(); openModDetail({ kind: "dev", mod: { ...devMod, icon: p.icon }, refresh }); };
+            actions.insertBefore(more, actions.firstChild);
           }
 
           // Change-version: open this project's Versions tab, pre-filtered to the
@@ -4420,8 +4601,12 @@
           actions.appendChild(del);
           li.appendChild(actions);
 
-          // Clicking a resolved item opens its project page on the right provider.
-          if (p.projectId || p.curseId) {
+          // A dev mod's click is its details; anything else resolved opens its
+          // project page on the right provider.
+          if (devMod) {
+            li.style.cursor = "pointer";
+            li.onclick = () => openModDetail({ kind: "dev", mod: { ...devMod, icon: p.icon }, refresh });
+          } else if (p.projectId || p.curseId) {
             li.style.cursor = "pointer";
             li.onclick = () => {
               const type = installTypeForTab[tabName] || "mod";
