@@ -31,9 +31,18 @@ started.
       CurseForge (the same mod on both -- and the same author, where both
       say) or where there is no id. What a mod brings with it is tied to that
       mod's id rather than its title, too.
-- [ ] Shaders tab only with a shader mod or shader packs; warning + install
-      Iris/OptiFine when packs but no mod.
-- [ ] Schematics tab (Litematica/Schematica or a schematics folder).
+- [x] **Shaders tab only with a shader mod or shader packs.** It was on
+      every instance. Shown now when Iris, Oculus or OptiFine is installed
+      or there is a shaderpacks folder; with no shader mod it warns, with a
+      button that installs the one for the loader and version (Iris for
+      Fabric/Quilt/NeoForge, Oculus for Forge, with what they require:
+      Sodium, Embeddium). Where nothing on Modrinth fits it says so and links
+      OptiFine's downloads, which is not on Modrinth or CurseForge.
+- [x] **Schematics tab.** Shown when Litematica, Forgematica or Schematica is
+      installed or there is a schematics folder: lists .litematic, .schem,
+      .schematic and .nbt files (in subfolders too) with format and size,
+      add from file, show in folder, delete; warns and offers the mod (with
+      MaLiLib) the same way.
 - [ ] Schematics in the mod browser, from shulkr, in the mod's format.
 - [ ] Mod browser redesign: cluttered top, missing filters, layout, inputs.
 

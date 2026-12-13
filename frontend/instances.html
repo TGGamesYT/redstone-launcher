@@ -3009,7 +3009,14 @@
         // ninth. Asked of the main process rather than guessed from a .git
         // folder, because a project can sit anywhere inside a repository
         // and only git knows where the top of one is.
-        const tabs = ["Logs", "Resourcepacks", "Mods", "Shaderpacks", "Worlds", "Servers", "Screenshots", "Files"];
+        const tabs = ["Logs", "Resourcepacks", "Mods", "Shaderpacks", "Schematics", "Worlds", "Servers", "Screenshots", "Files"];
+        // Shaders and Schematics are each only shown with the mod that uses
+        // them, or the folder it reads (backend/helper-mods.js): a Shaders tab
+        // on an instance that cannot load a shader pack offered nothing that
+        // would work.
+        let features = { shaderMod: null, schematicMod: null, shaderpacks: false, schematics: false };
+        try { features = (await ipcRenderer.invoke("instance:features", { profileId: profile.id })) || features; } catch { }
+        if (overtaken()) return;
         if (profile.project && profile.project.root) {
           try {
             const g = await ipcRenderer.invoke("git:info", { profileId: profile.id });
@@ -3055,7 +3062,7 @@
           return li;
         }
         // map content tabs -> the modrinth project type used by the install browser
-        const installTypeForTab = { mods: "mod", resourcepacks: "resourcepack", shaderpacks: "shader" };
+        const installTypeForTab = { mods: "mod", resourcepacks: "resourcepack", shaderpacks: "shader", schematics: "schematic" };
         const DEFAULT_ICON = window.DEFAULT_ICON;
 
         // Is the instance's MC version >= target (for quick-play support)?
@@ -3076,7 +3083,7 @@
         // differs, which the main process works out.
         const FROM_FILE_WORDS = {
           mods: "Add mod files", plugins: "Add plugin files",
-          resourcepacks: "Add pack files", shaderpacks: "Add shader files",
+          resourcepacks: "Add pack files", shaderpacks: "Add shader files", schematics: "Add schematic files",
           datapacks: "Add data packs",
         };
         function fromFileBtn(type, id, tabName, after) {
@@ -4150,11 +4157,73 @@
           mods: "No mods yet. Install some with the buttons above, or add a .jar from a file.",
           resourcepacks: "No resource packs yet. Install some with the buttons above, or add a .zip from a file.",
           shaderpacks: "No shader packs yet. Install some with the buttons above, or add a .zip from a file.",
+          schematics: "No schematics yet. Install some with the buttons above, or add .litematic, .schem or .schematic files.",
           datapacks: "No data packs yet.",
           worlds: "No worlds yet. Create one in game, or import a .zip or a folder.",
           servers: "No servers yet. Add one with the button above.",
           screenshots: "No screenshots yet. Press F2 in game to take one.",
         };
+        // "No shader mod installed" / "No schematic mod installed", with a
+        // button to install the one for this instance's loader and version
+        // (Iris or Oculus; Litematica, Forgematica or Schematica). Where no
+        // mod on Modrinth fits -- a vanilla instance, an old Forge -- it says
+        // so, and for shaders points at OptiFine's own downloads, which is
+        // the way there.
+        const HELPER_WORDS = {
+          shader: { what: "shader packs", none: "No shader mod is installed, so these shader packs will not load.", mods: { fabric: "Iris", quilt: "Iris", neoforge: "Iris", forge: "Oculus" } },
+          schematic: { what: "schematics", none: "No schematic mod is installed, so these schematics cannot be placed in the game.", mods: { fabric: "Litematica", quilt: "Litematica", neoforge: "Forgematica", forge: "Litematica" } },
+        };
+        function helperWarning(kind, refresh) {
+          const w = HELPER_WORDS[kind];
+          const box = document.createElement("div");
+          box.className = "tab-warning";
+          const icon = document.createElement("i");
+          icon.className = "material-icons";
+          icon.textContent = "warning";
+          const text = document.createElement("div");
+          text.className = "tab-warning-text";
+          text.textContent = w.none;
+          box.append(icon, text);
+          const loader = String(profile.loader || "vanilla").toLowerCase();
+          const optifine = () => {
+            const b = document.createElement("button");
+            b.className = "tab-install-btn secondary";
+            b.innerHTML = `<i class="material-icons">open_in_new</i> OptiFine downloads`;
+            b.title = "OptiFine is not on Modrinth or CurseForge; it is downloaded from its own site";
+            b.onclick = () => require("electron").shell.openExternal("https://optifine.net/downloads");
+            return b;
+          };
+          const modName = w.mods[loader];
+          if (modName) {
+            const b = document.createElement("button");
+            b.className = "tab-install-btn";
+            b.innerHTML = `<i class="material-icons">download</i> Install ${modName}`;
+            b.onclick = async () => {
+              b.disabled = true;
+              b.innerHTML = `<i class="material-icons">hourglass_top</i> Installing…`;
+              const r = await ipcRenderer.invoke("instance:installHelperMod", { profileId: profile.id, kind });
+              if (r && r.success) {
+                if (window.notify) notify(`Installed ${r.installed.join(", ")}`, "success");
+                features = (await ipcRenderer.invoke("instance:features", { profileId: profile.id })) || features;
+                refresh();
+                return;
+              }
+              b.disabled = false;
+              b.innerHTML = `<i class="material-icons">download</i> Install ${modName}`;
+              if (r && r.none) {
+                text.textContent = `${w.none} None of the usual mods has a build for ${profile.loader} ${profile.version}.`;
+                b.remove();
+                if (kind === "shader") box.appendChild(optifine());
+              } else if (window.notify) notify((r && r.error) || "It could not be installed", "error");
+            };
+            box.appendChild(b);
+          } else {
+            text.textContent = `${w.none} A ${loader === "vanilla" ? "vanilla" : loader} instance cannot load mods for ${w.what}${loader === "vanilla" ? " -- make it a Fabric or Forge instance first" : ""}.`;
+            if (kind === "shader") box.appendChild(optifine());
+          }
+          return box;
+        }
+
         function emptyNote(tabName) {
           const d = document.createElement("div");
           d.className = "tab-empty";
@@ -4925,6 +4994,8 @@
           let alwaysVisible = ["logs", "servers", "worlds", "files", "resourcepacks", "git"].includes(tName)
             || (tName === "mods" && isModded);
           let exists = alwaysVisible ? true
+            : tName === "shaderpacks" ? !!(features.shaderMod || features.shaderpacks)
+            : tName === "schematics" ? !!(features.schematicMod || features.schematics)
             : await ipcRenderer.invoke("check-instance-tab", { profileId: profile.id, tab: tName });
           if (overtaken()) return;
           if (!exists && !alwaysVisible) continue;
@@ -5293,6 +5364,7 @@
                   lastPainted = items || [];
                   tabContent.innerHTML = "";
                   tabContent.appendChild(buildBar());
+                  if (tabName === "shaderpacks" && !features.shaderMod) tabContent.appendChild(helperWarning("shader", renderContentTab));
                   const ul = document.createElement("ul");
                   ul.className = "profile-list";
                   // A dev instance's own project, at the top of its mods.
@@ -5347,6 +5419,79 @@
                 paintList(fileInfos);
               };
               await renderContentTab();
+
+            } else if (tabName === "schematics") {
+              logsEl.style.display = "none";
+              const renderSchematics = async () => {
+                const r = await ipcRenderer.invoke("schematics:list", { profileId: profile.id });
+                if (!ensureStillActive()) return;
+                const keepScroll = tabContent.scrollTop;
+                tabContent.innerHTML = "";
+                const bar = document.createElement("div");
+                bar.className = "tab-action-bar";
+                const ib = installBtnFor("schematics");
+                if (ib) { ib.textContent = "Install Schematics"; bar.appendChild(ib); }
+                const fileBtn = fromFileBtn("instance", profile.id, "schematics", renderSchematics);
+                if (fileBtn) bar.appendChild(fileBtn);
+                const openBtn = document.createElement("button");
+                openBtn.className = "tab-install-btn secondary";
+                openBtn.textContent = "Open Schematics Folder";
+                openBtn.onclick = () => ipcRenderer.send("open-instance-folder", { profileId: profile.id, sub: "schematics" });
+                bar.appendChild(openBtn);
+                const refreshBtn = document.createElement("button");
+                refreshBtn.className = "tab-install-btn secondary";
+                refreshBtn.innerHTML = `<i class="material-icons" style="font-size:16px;vertical-align:middle;">refresh</i> Refresh`;
+                refreshBtn.onclick = () => renderSchematics();
+                bar.appendChild(refreshBtn);
+                tabContent.appendChild(bar);
+                if (!features.schematicMod) tabContent.appendChild(helperWarning("schematic", renderSchematics));
+                const ul = document.createElement("ul");
+                ul.className = "profile-list";
+                const FORMAT = { litematic: "Litematica", schematic: "Schematica / MCEdit", schem: "Sponge (WorldEdit)", nbt: "Structure block" };
+                const size = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+                for (const it of (r && r.items) || []) {
+                  const li = document.createElement("li");
+                  li.className = "profile-item schematic-item";
+                  const ic = document.createElement("i");
+                  ic.className = "material-icons schematic-icon";
+                  ic.textContent = "architecture";
+                  const info = document.createElement("div");
+                  info.className = "profile-info";
+                  const nm = document.createElement("div");
+                  nm.className = "profile-name";
+                  nm.textContent = it.name.replace(/\.[^.]+$/, "");
+                  const det = document.createElement("div");
+                  det.className = "profile-details";
+                  det.textContent = [FORMAT[it.format] || it.format, size(it.size), it.folder ? `in ${it.folder}` : ""].filter(Boolean).join(" · ");
+                  info.append(nm, det);
+                  const acts = document.createElement("div");
+                  acts.className = "schematic-actions";
+                  const show = document.createElement("button");
+                  show.className = "icon-btn";
+                  show.title = "Show in folder";
+                  show.innerHTML = `<i class="material-icons">folder_open</i>`;
+                  show.onclick = (e) => { e.stopPropagation(); ipcRenderer.invoke("schematics:reveal", { profileId: profile.id, rel: it.rel }); };
+                  const del = document.createElement("button");
+                  del.className = "icon-btn";
+                  del.title = "Delete";
+                  del.innerHTML = `<i class="material-icons">delete</i>`;
+                  del.onclick = async (e) => {
+                    e.stopPropagation();
+                    if (!confirm(`Delete ${it.name}?`)) return;
+                    const d = await ipcRenderer.invoke("schematics:delete", { profileId: profile.id, rel: it.rel });
+                    if (d && !d.success && window.notify) notify(d.error || "It could not be deleted", "error");
+                    renderSchematics();
+                  };
+                  acts.append(show, del);
+                  li.append(ic, info, acts);
+                  ul.appendChild(li);
+                }
+                tabContent.appendChild(ul);
+                if (!ul.children.length) tabContent.appendChild(emptyNote("schematics"));
+                tabContent.scrollTop = keepScroll;
+                if (window.fitHeights) window.fitHeights();
+              };
+              await renderSchematics();
 
             } else if (tabName === "worlds") {
               logsEl.style.display = "none";

@@ -137,6 +137,29 @@
   color: inherit;
 }
 
+/* "No shader mod installed", with the button that fixes it. */
+.tab-warning {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--border-radius);
+  border: 1px solid color-mix(in srgb, #e0a030 60%, transparent);
+  background: color-mix(in srgb, #e0a030 14%, var(--menu-bg));
+}
+.tab-warning > .material-icons { color: #e0a030; }
+.tab-warning-text { flex: 1 1 240px; }
+.tab-warning .tab-install-btn .material-icons { font-size: 16px; }
+
+.schematic-item { display: flex; align-items: center; gap: 12px; }
+.schematic-icon { font-size: 32px; width: 48px; text-align: center; opacity: 0.85; }
+.schematic-item .profile-info { flex: 1; min-width: 0; }
+.schematic-actions { display: flex; gap: 4px; }
+.schematic-actions .icon-btn { background: transparent; border: 0; color: inherit; cursor: pointer; padding: 4px; border-radius: 6px; }
+.schematic-actions .icon-btn:hover { background: color-mix(in srgb, var(--text-color) 12%, transparent); }
+
 .tab-action-bar {
   display: flex;
   gap: 8px;

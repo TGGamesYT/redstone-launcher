@@ -50,6 +50,7 @@ import { pathToFileURL } from 'url';
 import { createRequire } from 'module';
 import { screenSkinPixels } from './skinFilter.js';
 import * as iconModels from './icon-models.js';
+import * as helperMods from './helper-mods.js';
 // cachedJarPath says where the client jar for a version is kept. The default
 // skins are cut out of that jar, and buildDefaultSkins() called it without it
 // ever having been imported -- so every run threw ReferenceError, landed in
@@ -6430,6 +6431,7 @@ const CONTENT_FILES = {
   resourcepacks: { name: "Resource packs", extensions: ["zip"] },
   shaderpacks: { name: "Shader packs", extensions: ["zip"] },
   datapacks: { name: "Data packs", extensions: ["zip"] },
+  schematics: { name: "Schematics", extensions: ["litematic", "schematic", "schem", "nbt"] },
 };
 
 ipcMain.handle("content:addFiles", async (event, { type, id, tab } = {}) => {
@@ -10741,6 +10743,77 @@ function migrateMeta(oldPath, newPath) {
     }
   } catch { /* best effort */ }
 }
+
+// ── Shaders and Schematics: the mod each needs (backend/helper-mods.js) ──
+ipcMain.handle("instance:features", async (event, { profileId } = {}) => {
+  try { return helperMods.features(instanceRoot(profileId)); }
+  catch { return { shaderMod: null, schematicMod: null, shaderpacks: false, schematics: false }; }
+});
+
+// Installs the shader or schematic mod that fits the instance -- the first
+// of helperMods.candidates() with a build for its version and loader -- with
+// what that build requires (Iris needs Sodium, Oculus Embeddium, Litematica
+// MaLiLib). None fits: { success: false, none: true }, and the page offers
+// OptiFine's own download page where that is the way.
+ipcMain.handle("instance:installHelperMod", async (event, { profileId, kind } = {}) => {
+  try {
+    const profiles = await loadProfiles();
+    const profile = profiles.find(p => String(p.id) === String(profileId));
+    if (!profile) return { success: false, error: "No such instance" };
+    const loaders = helperMods.loadersFor(profile.loader);
+    const findBuild = async (project) => {
+      const q = `?game_versions=${encodeURIComponent(JSON.stringify([profile.version]))}&loaders=${encodeURIComponent(JSON.stringify(loaders))}`;
+      const r = await fetch(`https://api.modrinth.com/v2/project/${encodeURIComponent(project)}/version${q}`);
+      const vs = r.ok ? await r.json() : [];
+      return Array.isArray(vs) && vs.length ? vs[0] : null;
+    };
+    let chosen = null, build = null;
+    for (const c of helperMods.candidates(kind, profile.loader)) {
+      build = await findBuild(c);
+      if (build) { chosen = c; break; }
+    }
+    if (!build) return { success: false, none: true, loader: profile.loader, version: profile.version };
+    const dir = path.join(instanceRoot(profile.id), "mods");
+    fs.mkdirSync(dir, { recursive: true });
+    const installed = [];
+    const seen = new Set();
+    const put = async (v, title) => {
+      if (!v || seen.has(v.project_id)) return;
+      seen.add(v.project_id);
+      const f = (v.files || []).find(ff => ff.primary) || (v.files || [])[0];
+      if (!f) return;
+      const fileName = path.basename(f.filename || new URL(f.url).pathname);
+      await downloadFile(f.url, path.join(dir, fileName));
+      replaceSameModId(dir, fileName);
+      installed.push(title || fileName);
+      for (const d of (v.dependencies || []).filter(d => d.dependency_type === "required" && d.project_id)) {
+        if (seen.has(d.project_id)) continue;
+        await put(d.version_id
+          ? await fetch(`https://api.modrinth.com/v2/version/${encodeURIComponent(d.version_id)}`).then(r => r.ok ? r.json() : null)
+          : await findBuild(d.project_id));
+      }
+    };
+    await put(build, chosen);
+    return { success: true, project: chosen, installed };
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
+
+ipcMain.handle("schematics:list", async (event, { profileId } = {}) => {
+  try { return { success: true, items: helperMods.listSchematics(instanceRoot(profileId)) }; }
+  catch (e) { return { success: false, error: String(e && e.message || e), items: [] }; }
+});
+
+ipcMain.handle("schematics:delete", async (event, { profileId, rel } = {}) => {
+  const p = helperMods.schematicPath(instanceRoot(profileId), rel);
+  if (!p || !helperMods.SCHEMATIC_EXT.test(p)) return { success: false, error: "Not a schematic of this instance" };
+  try { await shell.trashItem(p); return { success: true }; }
+  catch { try { fs.rmSync(p, { force: true }); return { success: true }; } catch (e) { return { success: false, error: String(e && e.message || e) }; } }
+});
+
+ipcMain.handle("schematics:reveal", async (event, { profileId, rel } = {}) => {
+  const p = helperMods.schematicPath(instanceRoot(profileId), rel);
+  if (p && fs.existsSync(p)) shell.showItemInFolder(p);
+});
 
 ipcMain.handle("check-instance-tab", async (event, { profileId, tab }) => {
   const basePath = path.join(instanceRoot(profileId), tab);
