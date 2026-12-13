@@ -255,175 +255,226 @@
   border-bottom: 1px solid var(--secondary-color);
 }
 
-/* ---------------- SEARCH + PAGINATION AREA ---------------- */
+/* ---------------- SEARCH, FILTERS, PAGES ----------------
+   Three rows: the kind of thing, the search with the provider and target
+   beside it, and the filters -- each a small label over its control, every
+   control the same height and look. Then a line with how many results there
+   are and the pages. */
 
 #searchPagination {
   display: flex;
   flex-direction: column;
   width: 100%;
-  padding: 10px 20px;
-  gap: 12px;
+  box-sizing: border-box;
+  padding: 6px 20px 0;
+  gap: 10px;
 }
+
+#searchPagination .bottom-row { display: flex; align-items: center; min-width: 0; }
+/* The look is `.tabstrip` in server.css, the same strip the instance pages
+   and the settings modal use. It scrolls sideways rather than wrapping when
+   the window is narrow. */
+#typeTabs.tabstrip { max-width: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+#typeTabs::-webkit-scrollbar { display: none; }
 
 #searchPagination .top-row {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
   gap: 8px;
 }
 
+.mb-search {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.mb-search-icon {
+  position: absolute;
+  left: 14px;
+  font-size: 20px;
+  opacity: 0.7;
+  pointer-events: none;
+}
 #searchInput {
   flex: 1;
-  padding: 12px 16px;
+  min-width: 0;
+  height: 40px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 40px 0 42px;
   border-radius: var(--border-radius);
   border: 1px solid var(--border-dark);
   background: var(--very-dark);
   color: var(--text-color);
   font-family: var(--text-font);
-  font-size: 16px;
-  height: 40px;
-  box-sizing: border-box;
+  font-size: 15px;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
-
-#apiSelector {
-  background: var(--third-color);
+#searchInput:focus {
+  border-color: var(--secondary-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--secondary-color) 35%, transparent);
+}
+.mb-search-clear.mb-search-clear {
+  position: absolute;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
   color: var(--text-color);
-  border: 1px solid var(--border-dark);
-  border-radius: var(--border-radius);
-  padding: 10px 14px;
-  font-family: Arial, sans-serif;
+  display: none;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  font-size: 16px;
-  height: 40px;
-  box-sizing: border-box;
+  box-shadow: none;
 }
+.mb-search-clear.shown { display: inline-flex; }
+.mb-search-clear.mb-search-clear:hover { background: color-mix(in srgb, var(--text-color) 14%, transparent); }
+.mb-search-clear .material-icons { font-size: 18px; }
 
-/* ---------------- TYPE TABS ---------------- */
+#apiSelector { display: none; }
 
+/* Filters */
 #searchPagination .filter-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
+  align-items: flex-end;
+  gap: 10px 12px;
 }
+#searchPagination .filter-row,
+#searchPagination .filter-row * { margin-top: 0; margin-bottom: 0; }
 
-#searchPagination .filter-row label {
-  display: inline-flex;
+#searchPagination .mb-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+#searchPagination .mb-label {
+  display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
   font-family: var(--text-font);
-  font-size: 13px;
-  color: var(--text-color);
-  opacity: 0.9;
-  line-height: 1;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.75;
+  line-height: 14px;
   white-space: nowrap;
 }
 
-#searchPagination .filter-row .version-filter-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* Fixed width so adding snapshots (longer names) can't grow the dropdown and
-   push the whole row wider. min-width:0 is required — as a flex child the
-   select's default min-width:auto would otherwise grow it to its longest
-   option and ignore width/max-width. */
-#searchPagination .filter-row #versionFilter {
-  width: 95px;
-  min-width: 0;
-  max-width: 95px;
-  flex: 0 0 95px;
-}
-
-#searchPagination .filter-row .mini-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  opacity: 0.85;
-}
-
-/* Keep the shared 18px custom checkbox size so on/off states match. */
-#searchPagination .filter-row .mini-check input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  flex-shrink: 0;
-}
-
-#searchPagination .filter-row select,
-#searchPagination .filter-row input:not([type="checkbox"]) {
-  padding: 6px 10px;
-  border-radius: var(--border-radius);
+#searchPagination .filter-row select {
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  width: 150px;
+  height: 34px;
+  padding: 0 30px 0 12px;
+  border-radius: calc(var(--border-radius) * 0.6);
   border: 1px solid var(--border-dark);
-  background: var(--very-dark);
+  background-color: var(--very-dark);
+  /* A chevron of our own, in the text colour of a dark theme. */
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
   color: var(--text-color);
   font-family: var(--text-font);
   font-size: 13px;
   cursor: pointer;
-  /* The global `select { margin-bottom: 15px }` throws off vertical centering
-     inside this align-items:center row — zero it out. */
-  margin: 0;
-  vertical-align: middle;
+  text-overflow: ellipsis;
+  outline: none;
+  transition: border-color 0.15s, background-color 0.15s;
 }
+#searchPagination .filter-row select:hover { border-color: var(--secondary-color); }
+#searchPagination .filter-row select:focus-visible { border-color: var(--secondary-color); box-shadow: 0 0 0 2px color-mix(in srgb, var(--secondary-color) 35%, transparent); }
+#searchPagination .filter-row select option { background: var(--very-dark); color: var(--text-color); }
+#searchPagination .filter-row .version-filter-inline { display: flex; }
 
-/* Belt-and-braces: nothing in the filter row keeps a bottom margin. */
-#searchPagination .filter-row,
-#searchPagination .filter-row * {
-  margin-top: 0;
-  margin-bottom: 0;
+/* Small switches: "snapshots" next to the Version label, and Open source. */
+#searchPagination .mini-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 11px;
+  cursor: pointer;
 }
-
-/* "all" versions toggle — a fixed-size switch so it never resizes/reflows the
-   row between states. */
-#searchPagination .filter-row .mini-check input[type="checkbox"] {
+#searchPagination .mini-check input[type="checkbox"] {
   appearance: none;
   -webkit-appearance: none;
   box-sizing: border-box;
-  width: 32px;
-  height: 17px;
-  min-width: 32px;
+  width: 28px;
+  min-width: 28px;
+  height: 15px;
   padding: 0;
-  border-radius: 9px;
+  margin: 0;
+  border-radius: 8px;
   background: var(--menu-bg);
   border: 1px solid var(--border-dark);
   position: relative;
   cursor: pointer;
-  margin: 0;
   flex-shrink: 0;
   transition: background 0.2s;
 }
-
-#searchPagination .filter-row .mini-check input[type="checkbox"]::after {
+#searchPagination .mini-check input[type="checkbox"]::after {
   content: '';
   position: absolute;
   top: 1px;
   left: 1px;
-  width: 13px;
-  height: 13px;
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
   background: var(--text-color);
   transition: transform 0.2s;
 }
+#searchPagination .mini-check input[type="checkbox"]:checked { background: var(--base-color); }
+#searchPagination .mini-check input[type="checkbox"]:checked::after { transform: translateX(13px); }
+/* Open source: the switch on its own, as tall as a select. */
+#searchPagination .mb-switch .mini-check { height: 34px; }
+#searchPagination .mb-switch .mini-check input[type="checkbox"] { width: 38px; min-width: 38px; height: 20px; border-radius: 10px; }
+#searchPagination .mb-switch .mini-check input[type="checkbox"]::after { width: 16px; height: 16px; }
+#searchPagination .mb-switch .mini-check input[type="checkbox"]:checked::after { transform: translateX(18px); }
 
-#searchPagination .filter-row .mini-check input[type="checkbox"]:checked { background: var(--base-color); }
-#searchPagination .filter-row .mini-check input[type="checkbox"]:checked::after { transform: translateX(15px); }
-
-#searchPagination .bottom-row {
-  display: flex;
-  justify-content: space-between;
+.mb-clear.mb-clear {
+  height: 34px;
+  padding: 0 12px;
+  margin: 0;
+  display: inline-flex;
   align-items: center;
+  gap: 4px;
+  border-radius: calc(var(--border-radius) * 0.6);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-color);
+  font-family: var(--text-font);
+  font-size: 12px;
+  opacity: 0.8;
+  cursor: pointer;
+  box-shadow: none;
 }
+.mb-clear.mb-clear:hover { opacity: 1; background: color-mix(in srgb, var(--text-color) 10%, transparent); border-color: transparent; }
+.mb-clear .material-icons { font-size: 16px; }
 
-/* The look is `.tabstrip` in server.css, the same strip the instance pages
-   and the settings modal use: one joined background with a highlight that
-   slides to the selected tab. */
-#typeTabs {
-  max-width: 80%;
+/* How many, and the pages */
+.mb-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+  font-family: var(--text-font);
+  font-size: 12px;
 }
-
-/* ---------------- PAGINATION ---------------- */
+#resultCount { opacity: 0.7; }
 
 #paginationControls {
   display: flex;
@@ -433,29 +484,81 @@
   color: var(--text-color);
   white-space: nowrap;
 }
-
-#paginationControls button {
-  background: var(--third-color);
+#paginationControls .page-numbers { display: inline-flex; align-items: center; gap: 4px; }
+#paginationControls button,
+#paginationControls .page-number {
+  min-width: 28px;
+  height: 26px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  margin: 0;
+  border-radius: calc(var(--border-radius) * 0.5);
   border: 1px solid var(--border-dark);
+  background: var(--menu-bg);
   color: var(--text-color);
-  border-radius: var(--border-radius);
-  padding: 4px 8px;
+  font-family: var(--text-font);
+  font-size: 12px;
   cursor: pointer;
-  transition: background 0.2s;
+  transition: background 0.15s;
 }
+#paginationControls button:hover { background: var(--menu-hover-bg); border-color: var(--menu-hover-border); }
+#paginationControls .current { background: var(--accent); border-color: var(--accent); cursor: default; }
+#paginationControls .page-gap { opacity: 0.6; padding: 0 2px; }
 
-#paginationControls button:hover {
-  background: var(--menu-hover-bg);
-  border-color: var(--menu-hover-border);
-}
+/* The list sits right under the header now, not 20px further down. */
+#modrinthResults { padding-top: 6px; }
 
-/* Highlight current page number */
-#paginationControls .current {
-  background: var(--accent);
-  border-color: var(--accent);
-  padding: 4px 8px;
+/* Schematics come from shulkr, not from a search here: no filters, pages
+   or provider, just the panel. */
+body.mode-schematic #filterRow,
+body.mode-schematic .mb-status,
+body.mode-schematic #searchPagination .top-row { display: none !important; }
+#typeTabs.tabstrip > .tab { flex-shrink: 0; }
+
+.schematic-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 22px;
   border-radius: var(--border-radius);
+  border: 1px solid var(--border-dark);
+  background: var(--menu-bg);
+  color: var(--text-color);
+  max-width: 760px;
 }
+.schematic-head { display: flex; gap: 14px; align-items: center; }
+.schematic-head > .material-icons { font-size: 40px; opacity: 0.9; }
+.schematic-title { font-size: 18px; }
+.schematic-sub { font-size: 13px; opacity: 0.75; margin-top: 2px; }
+.schematic-how { margin: 0; font-size: 14px; line-height: 1.5; }
+.schematic-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.schematic-btn.schematic-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--border-radius);
+  border: 1px solid color-mix(in srgb, var(--text-color) 16%, transparent);
+  background: color-mix(in srgb, var(--text-color) 10%, var(--menu-bg));
+  color: var(--text-color);
+  font-family: var(--text-font);
+  cursor: pointer;
+  box-shadow: none;
+}
+.schematic-btn.schematic-btn.primary { background: var(--base-color); border-color: transparent; }
+.schematic-btn.schematic-btn:hover { background: var(--third-color); }
+.schematic-btn .material-icons { font-size: 18px; }
+.schematic-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.schematic-log:empty { display: none; }
+.schematic-log li::before { font-family: 'Material Icons'; margin-right: 6px; vertical-align: middle; }
+.schematic-log li.ok::before { content: 'check_circle'; color: #6c6; }
+.schematic-log li.warn::before { content: 'warning'; color: #e0a030; }
+.schematic-log li.bad::before { content: 'error'; color: #e66; }
+
 /* Results being replaced: the old ones stay, dimmed and unclickable, until
    the new ones are in, then the list fades in (tab-fade-in). */
 #modrinthResults.is-loading { opacity: 0.45; pointer-events: none; transition: opacity 0.15s ease; }

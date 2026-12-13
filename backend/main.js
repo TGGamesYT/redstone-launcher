@@ -10798,6 +10798,84 @@ ipcMain.handle("instance:installHelperMod", async (event, { profileId, kind } = 
   } catch (e) { return { success: false, error: String(e && e.message || e) }; }
 });
 
+// ── Schematics from shulkr ─────────────────────────────────────────────────
+//
+// shulkr.com has no public API, its downloads pass a Cloudflare Turnstile
+// check, and its terms forbid scraping -- so the launcher does not fetch it
+// behind the scenes. It opens the site itself, in a window of its own, and
+// what you download there (in the format you choose on its Download button)
+// goes straight into the instance's schematics folder rather than to a save
+// dialog. The window is the site and nothing else: no Node, sandboxed, its
+// own session, and links off shulkr open in your browser.
+let shulkrWin = null, shulkrTarget = null;
+const SHULKR_HOSTS = /(^|\.)(shulkr\.com|cloudflare\.com)$/i;
+const JAVA_SCHEMATIC = /\.(litematic|schem|schematic|nbt)$/i;
+ipcMain.handle("shulkr:open", async (event, { profileId } = {}) => {
+  try {
+    const profiles = await loadProfiles();
+    const profile = profiles.find(p => String(p.id) === String(profileId));
+    if (!profile) return { success: false, error: "Pick an instance to install into first" };
+    const feats = helperMods.features(instanceRoot(profile.id));
+    shulkrTarget = { id: profile.id, name: profile.name, mod: feats.schematicMod, format: helperMods.preferredFormat(feats.schematicMod) };
+    if (shulkrWin && !shulkrWin.isDestroyed()) {
+      shulkrWin.setTitle(`shulkr -- installing into ${profile.name}`);
+      shulkrWin.focus();
+      return { success: true };
+    }
+    const ses = electronSession.fromPartition("persist:shulkr");
+    shulkrWin = new BrowserWindow({
+      width: 1200, height: 820, parent: mainWindow || undefined,
+      title: `shulkr -- installing into ${profile.name}`, autoHideMenuBar: true,
+      webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    shulkrWin.on("page-title-updated", (e) => e.preventDefault());
+    shulkrWin.on("closed", () => { shulkrWin = null; });
+    const offSite = (url) => { try { return !SHULKR_HOSTS.test(new URL(url).hostname); } catch { return true; } };
+    shulkrWin.webContents.setWindowOpenHandler(({ url }) => {
+      if (offSite(url)) { if (/^https?:/i.test(url)) shell.openExternal(url); return { action: "deny" }; }
+      shulkrWin.loadURL(url);
+      return { action: "deny" };
+    });
+    shulkrWin.webContents.on("will-navigate", (e, url) => {
+      if (offSite(url)) { e.preventDefault(); if (/^https?:/i.test(url)) shell.openExternal(url); }
+    });
+    ses.removeAllListeners("will-download");
+    ses.on("will-download", (e, item) => {
+      const target = shulkrTarget;
+      const name = path.basename(item.getFilename() || "schematic");
+      if (!target) { e.preventDefault(); return; }
+      if (/\.mcstructure$/i.test(name)) {
+        e.preventDefault();
+        sendEverywhere("schematics:downloaded", { profileId: target.id, ok: false, error: `${name} is the Bedrock format. Choose .litematic or .schem on shulkr's Download button.` });
+        if (shulkrWin && !shulkrWin.isDestroyed()) dialog.showMessageBox(shulkrWin, { type: "warning", message: "That is the Bedrock format", detail: "Java Edition cannot load .mcstructure. Choose .litematic (Litematica) or .schem (WorldEdit) under \"Choose format\" instead." });
+        return;
+      }
+      if (!JAVA_SCHEMATIC.test(name)) { e.preventDefault(); return; }
+      const dir = path.join(instanceRoot(target.id), "schematics");
+      fs.mkdirSync(dir, { recursive: true });
+      const ext = path.extname(name), stem = name.slice(0, name.length - ext.length);
+      let dest = path.join(dir, name), n = 1;
+      while (fs.existsSync(dest)) dest = path.join(dir, `${stem}-${n++}${ext}`);
+      item.setSavePath(dest);
+      item.once("done", (_e, state) => {
+        const format = ext.slice(1).toLowerCase();
+        // Schematica reads only .schematic; Litematica and Forgematica read
+        // .litematic, .schem and .schematic, and .nbt structures in recent
+        // versions.
+        const reads = !target.mod ? null : target.mod.id === "schematica" ? format === "schematic" : true;
+        sendEverywhere("schematics:downloaded", {
+          profileId: target.id, ok: state === "completed", file: path.basename(dest), format,
+          compatible: reads, mod: target.mod && target.mod.name,
+          error: state === "completed" ? null : `The download ${state}`,
+        });
+      });
+    });
+    // A Cloudflare check can abort the first load; the window carries on.
+    shulkrWin.loadURL("https://www.shulkr.com/en/schematics").catch(() => { });
+    return { success: true };
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
+
 ipcMain.handle("schematics:list", async (event, { profileId } = {}) => {
   try { return { success: true, items: helperMods.listSchematics(instanceRoot(profileId)) }; }
   catch (e) { return { success: false, error: String(e && e.message || e), items: [] }; }

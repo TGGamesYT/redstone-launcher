@@ -35,7 +35,7 @@ const visible = () => p.$$eval("#typeTabs .tab", ts => ts.filter(t => getCompute
 
 await p.goto(PAGE + "?install=1&type=resourcepack&instanceId=x&loader=fabric&version=1.21.4&name=Test", { waitUntil: "load" });
 await p.waitForTimeout(700);
-check("installing into an instance offers every kind it takes (Modrinth)", await visible(), ["mod", "resourcepack*", "datapack", "shader"]);
+check("installing into an instance offers every kind it takes (Modrinth)", await visible(), ["mod", "resourcepack*", "datapack", "shader", "schematic"]);
 check("a resource pack is not held to the instance's version", await p.$eval("h1", h => h.textContent), "Install into Test");
 await p.click('#typeTabs .tab[data-type="mod"]');
 await p.waitForTimeout(300);
@@ -44,7 +44,7 @@ check("switching to Mods installs mods, held to the instance's version and loade
   ["Install into Test (fabric 1.21.4)", "fabric"]);
 await p.click("#apiToggle");
 await p.waitForTimeout(300);
-check("on CurseForge, worlds too", await visible(), ["mod*", "resourcepack", "datapack", "shader", "world"]);
+check("on CurseForge, worlds too", await visible(), ["mod*", "resourcepack", "datapack", "shader", "world", "schematic"]);
 check("and clicking the switch is remembered", await p.evaluate(() => localStorage.getItem("modProvider")), "curseforge");
 check("the button names the instance being installed into", await p.$eval("#pickTarget .target-name", e => e.textContent), "Test");
 

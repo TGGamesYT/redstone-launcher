@@ -43,8 +43,24 @@ started.
       .schematic and .nbt files (in subfolders too) with format and size,
       add from file, show in folder, delete; warns and offers the mod (with
       MaLiLib) the same way.
-- [ ] Schematics in the mod browser, from shulkr, in the mod's format.
-- [ ] Mod browser redesign: cluttered top, missing filters, layout, inputs.
+- [x] **Schematics in the mod browser, from shulkr.** A Schematic kind next
+      to the others. shulkr.com has no public API, its downloads go through a
+      Cloudflare Turnstile check, and its terms forbid scraping, so the
+      launcher does not search it behind the scenes: it opens shulkr in a
+      window of its own (sandboxed, own session, other sites open in the
+      browser) and whatever is downloaded there is saved straight into the
+      instance's schematics folder. The format is picked on shulkr's own
+      Download button ("Choose format"); the panel says which one the
+      instance's mod reads, refuses Bedrock .mcstructure, and flags a file
+      the mod cannot read (Schematica takes .schematic only).
+- [x] **Mod browser redesign.** The kinds first, then the search (with an
+      icon and a clear button) beside the provider and target, then the
+      filters as small labels over controls of one size and style with a
+      chevron of their own. Added the missing filters: Environment (client /
+      server) and Open source on Modrinth, and Clear. A result count over
+      the list; the pages were joined with " - ", reading as a range, and are
+      now buttons with an ellipsis for skipped ones. The kinds stay on one
+      row in a narrow window, and the list starts right under the header.
 
 ---
 

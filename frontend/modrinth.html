@@ -74,19 +74,7 @@
   </div>
   <h1>Mod Browser</h1>
   <div id="searchPagination">
-    <div class="top-row" style="display:flex; align-items:stretch; gap:8px;">
-      <input type="text" id="searchInput" placeholder="Search projects..." style="flex:1;" />
-      <select id="apiSelector" style="display:none;">
-        <option value="modrinth">Modrinth</option>
-        <option value="curseforge">CurseForge</option>
-      </select>
-      <button id="apiToggle" class="api-toggle" title="Switch between Modrinth and CurseForge"></button>
-      <!-- Install straight into an instance: pick one and the page becomes
-           that instance's install page, the same as opening it from the
-           instance's own tabs. -->
-      <button id="pickTarget" class="api-toggle target-btn" title="Install into an instance"><i class="material-icons">input</i><span class="target-name"></span></button>
-    </div>
-    
+    <!-- What kind of thing, first: everything under it depends on it. -->
     <div class="bottom-row">
       <div id="typeTabs" class="tabstrip">
         <button class="tab active" data-type="mod">Mod</button>
@@ -97,17 +85,32 @@
         <button class="tab" data-type="plugin">Plugin</button>
         <button class="tab modrinth-only" data-type="server">Server</button>
         <button class="tab curseforge-only" data-type="world" style="display:none;">World</button>
-      </div>
-
-      <div id="paginationControls">
-        <button id="prevPage">&lt;</button>
-        <span id="pageDisplay">1</span>
-        <button id="nextPage">&gt;</button>
+        <!-- From shulkr, not from either site (see the schematic panel). -->
+        <button class="tab no-provider" data-type="schematic">Schematic</button>
       </div>
     </div>
 
+    <div class="top-row">
+      <div class="mb-search">
+        <i class="material-icons mb-search-icon">search</i>
+        <input type="text" id="searchInput" placeholder="Search projects..." autocomplete="off" />
+        <button type="button" id="searchClear" class="mb-search-clear" title="Clear the search"><i class="material-icons">close</i></button>
+      </div>
+      <select id="apiSelector" style="display:none;">
+        <option value="modrinth">Modrinth</option>
+        <option value="curseforge">CurseForge</option>
+      </select>
+      <button id="apiToggle" class="api-toggle" title="Switch between Modrinth and CurseForge"></button>
+      <!-- Install straight into an instance: pick one and the page becomes
+           that instance's install page, the same as opening it from the
+           instance's own tabs. -->
+      <button id="pickTarget" class="api-toggle target-btn" title="Install into an instance"><i class="material-icons">input</i><span class="target-name"></span></button>
+    </div>
+
+    <!-- Each filter is a label over its control, all the same height, in a
+         row that wraps. -->
     <div class="filter-row" id="filterRow">
-      <label>Sort
+      <label class="mb-field"><span class="mb-label">Sort</span>
         <select id="sortSelect">
           <option value="relevance">Relevance</option>
           <option value="downloads">Downloads</option>
@@ -117,13 +120,13 @@
           <option value="random">Random</option>
         </select>
       </label>
-      <label>Version
+      <div class="mb-field"><span class="mb-label">Version
+          <label class="mini-check" title="List snapshots and pre-releases too"><input type="checkbox" id="versionShowAll"> snapshots</label></span>
         <span class="version-filter-inline">
           <select id="versionFilter"><option value="">Any</option></select>
-          <label class="mini-check" title="Include snapshots"><input type="checkbox" id="versionShowAll"> all</label>
         </span>
-      </label>
-      <label class="loader-filter">Loader
+      </div>
+      <label class="mb-field loader-filter"><span class="mb-label">Loader</span>
         <select id="loaderFilter">
           <option value="">Any</option>
           <option value="fabric">Fabric</option>
@@ -135,7 +138,28 @@
           <option value="bukkit">Bukkit</option>
         </select>
       </label>
+      <!-- Modrinth knows which side a mod runs on; CurseForge does not. -->
+      <label class="mb-field env-filter modrinth-filter"><span class="mb-label">Environment</span>
+        <select id="envFilter">
+          <option value="">Any</option>
+          <option value="client">Client</option>
+          <option value="server">Server</option>
+        </select>
+      </label>
       <span id="dynamicFilters" style="display:contents;"></span>
+      <label class="mb-field mb-switch modrinth-filter" title="Only projects with an open-source licence"><span class="mb-label">Open source</span>
+        <span class="mini-check"><input type="checkbox" id="openSourceOnly"></span>
+      </label>
+      <button type="button" id="clearFilters" class="mb-clear" title="Put every filter back to Any"><i class="material-icons">filter_alt_off</i> Clear</button>
+    </div>
+
+    <div class="mb-status">
+      <span id="resultCount"></span>
+      <div id="paginationControls">
+        <button id="prevPage">&lt;</button>
+        <span id="pageDisplay">1</span>
+        <button id="nextPage">&gt;</button>
+      </div>
     </div>
   </div>
 
@@ -337,7 +361,9 @@
     const INSTALL_KINDS = installMode && installInstance && installInstance.isServer
       ? ['mod', 'plugin', 'datapack']
       // A vanilla instance-to-be has nowhere to put a mod.
-      : (collectMode && installInstance.loader === 'vanilla' ? ['resourcepack', 'datapack', 'shader', 'world'] : ['mod', 'resourcepack', 'datapack', 'shader', 'world']);
+      // An instance-to-be has no folder yet for a schematic to go into.
+      : collectMode ? (installInstance.loader === 'vanilla' ? ['resourcepack', 'datapack', 'shader', 'world'] : ['mod', 'resourcepack', 'datapack', 'shader', 'world'])
+      : ['mod', 'resourcepack', 'datapack', 'shader', 'world', 'schematic'];
     const installedHere = new Set();
     const installedKey = (source, id) => `${source}:${String(id)}`;
     // By name too: the same mod from the other site has another project id,
@@ -651,7 +677,7 @@
       const url = new URL(location.href);
       for (const k of ['install', 'type', 'instanceId', 'serverId', 'loader', 'version', 'name', 'anyVersion']) url.searchParams.delete(k);
       if (r.extra) { location.href = url.pathname.split('/').pop() + url.search; return; }
-      const kinds = ['mod', 'resourcepack', 'datapack', 'shader', 'world'];
+      const kinds = ['mod', 'resourcepack', 'datapack', 'shader', 'world', 'schematic'];
       const now = document.querySelector('#typeTabs .tab.active')?.dataset.type;
       url.searchParams.set('install', '1');
       url.searchParams.set('type', kinds.includes(now) ? now : 'mod');
@@ -673,8 +699,17 @@
         version: (document.getElementById('versionFilter') || {}).value || '',
         loader: (document.getElementById('loaderFilter') || {}).value || '',
         categories: mrCats,   // Modrinth: one facet per selected category
-        cfCategory: cfCat     // CurseForge: single category id
+        cfCategory: cfCat,    // CurseForge: single category id
+        env: (document.getElementById('envFilter') || {}).value || '',
+        openSource: !!(document.getElementById('openSourceOnly') || {}).checked,
       };
+    }
+
+    // "1,234 results", over the list.
+    function showCount(n) {
+      const el = document.getElementById('resultCount');
+      if (!el) return;
+      el.textContent = typeof n === 'number' ? `${n.toLocaleString()} result${n === 1 ? '' : 's'}` : '';
     }
 
     async function fetchProjects(type, page = 1, search = "") {
@@ -696,6 +731,10 @@
           if (f.version) facetGroups.push(["versions:" + f.version]);
           if (f.loader) facetGroups.push(["categories:" + f.loader]);
           (f.categories || []).forEach(cat => facetGroups.push(["categories:" + cat]));
+          // Runs on that side at all: needed there, or optional there.
+          if (f.env === 'client') facetGroups.push(["client_side:required", "client_side:optional"]);
+          if (f.env === 'server') facetGroups.push(["server_side:required", "server_side:optional"]);
+          if (f.openSource) facetGroups.push(["open_source:true"]);
           const facets = encodeURIComponent(JSON.stringify(facetGroups));
           const mrIndex = f.sort === 'relevance' ? 'relevance'
             : f.sort === 'downloads' ? 'downloads'
@@ -723,6 +762,7 @@
             currentProjects = shuffled(currentProjects);
           }
           totalPages = Math.ceil((data.total_hits || 0) / projectsPerPage);
+          showCount(data.total_hits);
           return currentProjects;
         } else {
           const curseforgeTypeMap = {
@@ -781,6 +821,7 @@
           // pagination block (capped at the API's 10k index limit), or assume a
           // next page exists whenever we got a full page back.
           const total = data.pagination?.totalCount;
+          showCount(total);
           if (typeof total === "number" && total > 0) {
             totalPages = Math.max(1, Math.ceil(Math.min(total, 10000) / projectsPerPage));
           } else {
@@ -1067,13 +1108,16 @@
       if (!pagesToShow.includes(1)) pagesToShow.unshift(1);
       if (!pagesToShow.includes(totalPages)) pagesToShow.push(totalPages);
 
+      // Numbers side by side, with an ellipsis where pages are skipped
+      // (they used to be joined with " - ", which read as a range).
       span.innerHTML = pagesToShow
-        .map(p =>
-          p === currentPage
+        .map((p, i) =>
+          (i && p - pagesToShow[i - 1] > 1 ? `<span class="page-gap">…</span>` : '') +
+          (p === currentPage
             ? `<span class="page-number current">${p}</span>`
-            : `<button class="page-number">${p}</button>`
+            : `<button class="page-number">${p}</button>`)
         )
-        .join(" - ");
+        .join("");
 
       pageContainer.appendChild(span);
 
@@ -1109,10 +1153,110 @@
     async function loadProjects() {
       const mine = ++loadSeq;
       const type = document.querySelector('#typeTabs .tab.active') ? document.querySelector('#typeTabs .tab.active').dataset.type : 'mod';
+      document.body.classList.toggle('mode-schematic', type === 'schematic');
+      if (type === 'schematic') { renderSchematicPanel(); return; }
       const search = searchInput.value.trim();
       const [projects] = await Promise.all([fetchProjects(type, currentPage, search), installedReady]);
       if (mine !== loadSeq) return;
       renderProjects(projects);
+    }
+
+
+    // ── Schematics, from shulkr ───────────────────────────────────────────
+    // Not from Modrinth or CurseForge: neither has schematics. shulkr does,
+    // but has no API to search it with, checks its downloads against bots and
+    // does not allow scraping -- so this opens shulkr itself (main.js,
+    // shulkr:open) and whatever is downloaded there lands in the instance's
+    // schematics folder. The format is picked on shulkr's Download button
+    // ("Choose format"); this says which one the instance's mod reads.
+    const SCHEMATIC_READS = {
+      litematica: { name: 'Litematica', reads: '.litematic (its own) or .schem', best: '.litematic' },
+      forgematica: { name: 'Forgematica', reads: '.litematic (its own) or .schem', best: '.litematic' },
+      schematica: { name: 'Schematica', reads: '.schematic only, which shulkr does not offer', best: null },
+    };
+    const schematicLog = [];
+    let schematicPainted = null;
+    ipcRenderer.on('schematics:downloaded', (_e, m) => {
+      if (!m || !installInstance || String(m.profileId) !== String(installInstance.id)) return;
+      schematicLog.unshift(m);
+      if (window.notify) {
+        if (!m.ok) notify(m.error || 'The download failed', 'error');
+        else notify(`${m.file} added to ${installInstance.name || 'the instance'}`
+          + (m.compatible === false ? ` -- ${m.mod} cannot read .${m.format}` : ''), m.compatible === false ? 'error' : 'success');
+      }
+      if (schematicPainted) schematicPainted();
+    });
+    async function renderSchematicPanel() {
+      resultsList.classList.remove('is-loading');
+      showCount(null);
+      resultsList.innerHTML = '';
+      const box = document.createElement('div');
+      box.className = 'schematic-panel';
+      const head = document.createElement('div');
+      head.className = 'schematic-head';
+      head.innerHTML = '<i class="material-icons">architecture</i><div><div class="schematic-title">Schematics from shulkr</div>'
+        + '<div class="schematic-sub">Builds to place with Litematica, Forgematica or Schematica. Neither Modrinth nor CurseForge has them, so they come from shulkr.com.</div></div>';
+      box.appendChild(head);
+      const how = document.createElement('p');
+      how.className = 'schematic-how';
+      box.appendChild(how);
+      const actions = document.createElement('div');
+      actions.className = 'schematic-actions';
+      box.appendChild(actions);
+      const log = document.createElement('ul');
+      log.className = 'schematic-log';
+      box.appendChild(log);
+      resultsList.appendChild(box);
+
+      const button = (icon, text, primary, onclick) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'schematic-btn' + (primary ? ' primary' : '');
+        b.innerHTML = `<i class="material-icons">${icon}</i> `;
+        b.append(text);
+        b.onclick = onclick;
+        actions.appendChild(b);
+        return b;
+      };
+
+      if (!installMode || !installInstance || installInstance.isServer) {
+        how.textContent = 'Choose the instance they are for. shulkr opens in a window of its own, and every schematic you download there goes straight into that instance’s schematics folder.';
+        button('input', 'Choose an instance', true, () => pickTarget.click());
+        schematicPainted = null;
+        return;
+      }
+      let feats = null;
+      try { feats = await ipcRenderer.invoke('instance:features', { profileId: installInstance.id }); } catch { }
+      const mod = feats && feats.schematicMod;
+      const reads = mod && SCHEMATIC_READS[mod.id];
+      const into = installInstance.name || 'this instance';
+      how.textContent = `shulkr opens in a window of its own. Download any build there and it goes straight into ${into}’s schematics folder. `
+        + (reads ? `${reads.name} reads ${reads.reads}${reads.best ? ` -- pick ${reads.best} under “Choose format” on the Download button` : ''}.`
+          : 'No schematic mod is installed in it yet; .litematic is what Litematica reads.');
+      button('open_in_new', 'Browse shulkr', true, async () => {
+        const r = await ipcRenderer.invoke('shulkr:open', { profileId: installInstance.id });
+        if (r && !r.success && window.notify) notify(r.error || 'shulkr could not be opened', 'error');
+      });
+      button('swap_horiz', `Into ${into} -- change`, false, () => pickTarget.click());
+      if (!mod) {
+        const ib = button('download', 'Install a schematic mod', false, async () => {
+          ib.disabled = true;
+          const r = await ipcRenderer.invoke('instance:installHelperMod', { profileId: installInstance.id, kind: 'schematic' });
+          ib.disabled = false;
+          if (r && r.success) { if (window.notify) notify(`Installed ${r.installed.join(', ')}`, 'success'); renderSchematicPanel(); }
+          else if (window.notify) notify(r && r.none ? `No schematic mod has a build for ${installInstance.loader} ${installInstance.version}` : ((r && r.error) || 'It could not be installed'), 'error');
+        });
+      }
+      schematicPainted = () => {
+        log.innerHTML = '';
+        for (const m of schematicLog) {
+          const li = document.createElement('li');
+          li.className = m.ok ? (m.compatible === false ? 'warn' : 'ok') : 'bad';
+          li.textContent = m.ok ? `${m.file}${m.compatible === false ? ` -- ${m.mod} cannot read .${m.format}` : ''}` : (m.error || 'Failed');
+          log.appendChild(li);
+        }
+      };
+      schematicPainted();
     }
 
     // Modrinth pings the servers itself and exposes the result on the v3
@@ -1239,7 +1383,7 @@
         const tab = document.querySelector('#typeTabs .tab.active');
         localStorage.setItem('mb_filters', JSON.stringify({
           sort: g('sortSelect'), version: g('versionFilter'), loader: g('loaderFilter'),
-          showAll: g('versionShowAll'),
+          showAll: g('versionShowAll'), env: g('envFilter'), openSource: g('openSourceOnly'),
         }));
         // Session-scoped, and only read back on a back-navigation.
         if (tab) sessionStorage.setItem('mb_type', tab.dataset.type);
@@ -1251,7 +1395,8 @@
       try { s = JSON.parse(localStorage.getItem('mb_filters') || 'null'); } catch { /* ignore */ }
       if (!s) return;
       const set = (id, v) => { const el = document.getElementById(id); if (!el || v == null || v === '') return; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; };
-      set('sortSelect', s.sort); set('loaderFilter', s.loader);
+      set('sortSelect', s.sort); set('loaderFilter', s.loader); set('envFilter', s.env);
+      const os = document.getElementById('openSourceOnly'); if (os) os.checked = !!s.openSource;
       const sa = document.getElementById('versionShowAll'); if (sa) sa.checked = !!s.showAll;
       _wantMbVersion = s.version || '';
 
@@ -1296,16 +1441,42 @@
 
     // Filter/sort changes reload from page 1 (dynamic category selects wire
     // their own handlers when built).
-    ['sortSelect', 'versionFilter', 'loaderFilter'].forEach(id => {
+    ['sortSelect', 'versionFilter', 'loaderFilter', 'envFilter', 'openSourceOnly'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.onchange = () => { if (id === 'versionFilter') _wantMbVersion = null; currentPage = 1; saveMbFilters(); loadProjects(); };
     });
+    // Every filter back to Any (the type and the search stay).
+    document.getElementById('clearFilters').onclick = () => {
+      for (const sel of document.querySelectorAll('#filterRow select')) {
+        // Install mode's loader and version are the target's, not a filter.
+        if (installMode && lockedToTarget() && (sel.id === 'versionFilter' || sel.id === 'loaderFilter')) continue;
+        sel.value = sel.id === 'sortSelect' ? 'relevance' : '';
+      }
+      const os = document.getElementById('openSourceOnly'); if (os) os.checked = false;
+      _wantMbVersion = null;
+      currentPage = 1; saveMbFilters(); loadProjects();
+    };
+    const searchClear = document.getElementById('searchClear');
+    const paintSearchClear = () => searchClear.classList.toggle('shown', !!searchInput.value);
+    searchClear.onclick = () => { searchInput.value = ''; paintSearchClear(); searchInput.oninput(); searchInput.focus(); };
+    searchInput.addEventListener('input', paintSearchClear);
+    setTimeout(paintSearchClear, 0);
 
     // Loaders only apply to code-bearing types; hide the filter elsewhere so we
     // don't accidentally facet resource packs / shaders down to nothing.
     function updateFilterVisibility() {
       const type = document.querySelector('#typeTabs .tab.active')?.dataset.type || 'mod';
       const loaderApplies = ['mod', 'modpack', 'plugin', 'datapack', 'server'].includes(type);
+      // Modrinth-only filters: which side it runs on (for things that run),
+      // and open source.
+      const onMr = apiSelector.value !== 'curseforge';
+      const envApplies = onMr && ['mod', 'modpack'].includes(type);
+      const ef = document.querySelector('.env-filter');
+      if (ef) { ef.style.display = envApplies ? '' : 'none'; if (!envApplies) document.getElementById('envFilter').value = ''; }
+      document.querySelectorAll('.modrinth-filter:not(.env-filter)').forEach(x => {
+        x.style.display = onMr && type !== 'server' ? '' : 'none';
+        if (!onMr) { const c = x.querySelector('input'); if (c) c.checked = false; }
+      });
       const lf = document.querySelector('.loader-filter');
       if (lf) {
         lf.style.display = loaderApplies ? '' : 'none';
@@ -1366,6 +1537,16 @@
     // Rebuild the category filters for the active provider + type. Modrinth
     // exposes several facet groups per type (categories, features, resolutions,
     // performance impact, …) via each tag's `header`; render one select each.
+    // A filter's label over its control, as the fixed ones are.
+    function fieldLabel(text) {
+      const lbl = document.createElement('label');
+      lbl.className = 'mb-field';
+      const t = document.createElement('span');
+      t.className = 'mb-label';
+      t.textContent = text;
+      lbl.appendChild(t);
+      return lbl;
+    }
     function buildDynamicFilters() {
       const holder = document.getElementById('dynamicFilters');
       if (!holder) return;
@@ -1387,8 +1568,7 @@
       if (apiSelector.value === 'curseforge') {
         const cats = CURSEFORGE_CATEGORIES[type];
         if (!cats) return;
-        const lbl = document.createElement('label');
-        lbl.textContent = 'Category';
+        const lbl = fieldLabel('Category');
         const sel = document.createElement('select');
         sel.className = 'cf-cat'; sel.dataset.key = 'cf';
         sel.innerHTML = '<option value="">Any</option>' + cats.map(([id, n]) => `<option value="${id}">${n}</option>`).join('');
@@ -1406,8 +1586,7 @@
         .forEach(c => { (groups[c.header || 'categories'] ||= []).push(c.name); });
 
       Object.keys(groups).sort().forEach(header => {
-        const lbl = document.createElement('label');
-        lbl.textContent = prettyHeader(header);
+        const lbl = fieldLabel(prettyHeader(header));
         const sel = document.createElement('select');
         sel.className = 'mr-cat'; sel.dataset.key = header;
         sel.innerHTML = '<option value="">Any</option>' +
