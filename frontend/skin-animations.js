@@ -605,13 +605,13 @@
       const still = CAPE_PARTS.has(n) ? [0.02, 0.1] : [0.004, 0.02];
       if (Math.abs(v[n]) > still[0] || Math.abs(state[n].v) > still[1]) { rested = false; break; }
     }
-    // The cape is cloth (cape-cloth.js) wherever that is loaded: simulated
-    // in the figure's frame at the same turn rate, every frame, moving or
-    // not -- it is still swinging after everything else has stopped, and the
+    // The cape is cloth (cape-cloth.js) wherever that is loaded: stepped
+    // every frame, moving or not -- it is still swinging after everything else has stopped, and the
     // figure is not at rest until it has stopped too.
     const capeGroup = (rest.find(x => x.name === 'cape') || {}).part;
     const cloth = capeGroup && typeof window !== 'undefined' && window.CapeCloth ? window.CapeCloth.ensure(capeGroup) : null;
     if (cloth) {
+      if (!state.cloth) Object.defineProperty(state, 'cloth', { value: cloth, writable: true, enumerable: false });
       cloth.step(w, dt);
       if (!cloth.rested) rested = false;
     }
@@ -701,6 +701,7 @@
       state.moving = false;
       state.rested = true;
       state.lastW = undefined;      // a new card is not a jolt
+      if (state.cloth && state.cloth.reset) state.cloth.reset();   // nor a fling
     };
     // Whether the limbs have finished reacting. The rotation coming home is
     // not the same thing: the arms are springs hanging off it and they are

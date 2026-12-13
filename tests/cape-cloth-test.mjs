@@ -7,6 +7,10 @@
 //     brings them back down anyway. Everything below them does collide:
 //     flung up and over the head, sideways and up and down, none of it goes
 //     into the head, and nothing is left there once it settles.
+//   - A very fast spin throws it out furthest, and as the spin slows it comes
+//     down steadily. It used to hang limp against the back at speed (a turn
+//     over 0.35 rad in a frame was taken for a jump and counted as none) and
+//     then fly out as the spin slowed under that line.
 //   - A spin throws it out behind; an up-and-down orbit swings it too (the
 //     turn is measured from the camera, not only the sideways spin rate).
 import { chromium } from "playwright";
@@ -109,6 +113,33 @@ await p.evaluate(() => clearInterval(window.__spin));
 check("a fast spin throws it out behind", spun > rest + 8, `${spun.toFixed(1)}px behind`);
 await p.waitForTimeout(2500);
 check("and it comes to rest afterwards", await p.evaluate(() => viewer.playerObject.cape._cloth.rested));
+
+// How far the cloth is flung out from the axis it turns about, at most.
+const out = () => p.evaluate(() => {
+  const c = viewer.playerObject.cape._cloth.mesh, pos = c.geometry.getAttribute('position');
+  viewer.scene.updateMatrixWorld(true);
+  const toP = new (c.matrixWorld.constructor)().copy(viewer.playerWrapper.matrixWorld).invert();
+  const V = viewer.camera.position.constructor, v = new V(); let far = 0;
+  for (let i = 0; i < pos.count; i++) { v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(c.matrixWorld).applyMatrix4(toP); far = Math.max(far, Math.hypot(v.x, v.z)); }
+  return far;
+});
+const restOut = await out();
+// Very fast, then slowing to a stop: 40 rad/s down to nothing over 3 s.
+await p.evaluate(() => {
+  const t0 = performance.now(); window.__trace = [];
+  window.__spin = setInterval(() => {
+    const t = (performance.now() - t0) / 1000, w = Math.max(0, 40 * (1 - t / 3));
+    viewer.playerWrapper.rotation.y += w / 60; SkinAnimations.setSpin(w);
+  }, 1000 / 60);
+});
+const trace = [];
+for (let i = 0; i < 30; i++) { await p.waitForTimeout(100); trace.push(await out()); }
+await p.evaluate(() => clearInterval(window.__spin));
+const early = Math.max(...trace.slice(0, 8));
+let rise = 0;
+for (let i = 12; i < trace.length; i++) rise = Math.max(rise, trace[i] - Math.min(...trace.slice(8, i)));
+check("spun very fast, it is thrown well out from the axis", early > restOut + 10, `${restOut.toFixed(1)}px out at rest, ${early.toFixed(1)}px at speed`);
+check("and as the spin slows it comes down, never flying out again", rise < 3, `rose ${rise.toFixed(1)}px after starting down; ${trace.map(x => x.toFixed(0)).join(" ")}`);
 
 check("no page errors", errors.length === 0, errors.join("; "));
 await b.close();

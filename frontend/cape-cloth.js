@@ -8,12 +8,11 @@
 // client is:
 //
 //   - Verlet integration, each point remembering where it was.
-//   - Gravity, and the forces of being turned: the simulation runs in the
-//     figure's own frame, which spins at the rate the spin code already
-//     works out (the figure turning, or the camera orbiting it -- the same
-//     thing from the cape's point of view). Turning flings the cloth outward
-//     (centrifugal), drags it behind (Coriolis), and starting or stopping a
-//     turn swings it (the turn's own acceleration).
+//   - Gravity and air, in a still frame (the camera's orientation, centred
+//     on the player). Only the top edge is held by the figure, so turning
+//     the figure drags the cape round, flings it out and lets it swing on
+//     after -- the cloth's own inertia, not forces worked out from a turn
+//     rate. Many short steps, so even a hard spin is followed smoothly.
 //   - Distance constraints along and across the sheet keep its size; shear
 //     ones keep it from collapsing sideways; bend ones, a step apart, give it
 //     the stiffness of a heavy cloth rather than a hanky.
@@ -32,11 +31,14 @@
 
   const NX = 4, NY = 9;              // points across, points down
   const W = 10, H = 16, THICK = 1;   // the cape's size in model pixels
-  const SUB = 1 / 120;               // simulation step
-  const MAX_SUBSTEPS = 10;
-  const ITER = 8;                    // constraint passes per step
+  // Many short steps with few passes each rather than a few long ones with
+  // many: a cloth comes out stiffer and steadier for the same work (Macklin
+  // et al., "Small Steps in Physics Simulation", 2019).
+  const SUB = 1 / 240;               // simulation step
+  const MAX_SUBSTEPS = 32;
+  const ITER = 3;                    // constraint passes per step
   const GRAVITY = 260;               // model px / s^2
-  const DRAG = 0.985;                // velocity kept per step
+  const DRAG = 0.9925;               // velocity kept per (1/240 s) step
   const BEND = 0.35;                 // how hard it resists folding (0..1)
   // How far the cloth's surface is kept off the model: a quarter of a pixel.
   // Closer, the two surfaces fought over the same pixels and the cape
@@ -257,12 +259,12 @@
     normals();
     const flip = N[idx(1, 1) * 3 + 2] > 0 ? -1 : 1;
 
-    const writeMesh = () => {
+    const writeMesh = (toG) => {
       normals();
       for (let k = 0; k < verts.length; k++) {
         const [a, side] = verts[k];
         const o = side * flip * THICK / 2;
-        v.set(P[a * 3] + N[a * 3] * o, P[a * 3 + 1] + N[a * 3 + 1] * o, P[a * 3 + 2] + N[a * 3 + 2] * o).applyMatrix4(toGroup);
+        v.set(P[a * 3] + N[a * 3] * o, P[a * 3 + 1] + N[a * 3 + 1] * o, P[a * 3 + 2] + N[a * 3 + 2] * o).applyMatrix4(toG);
         posAttr.setXYZ(k, v.x, v.y, v.z);
       }
       posAttr.needsUpdate = true;
@@ -271,13 +273,22 @@
     };
 
     // ── the simulation ──
-    const gDir = new V3(), gTmp = new V3(), inv = new M4();
-    let lastWv = [0, 0, 0], speed = 0;
-    // The figure's orientation as the camera sees it, last frame and now. The
-    // camera is in skinview3d's scene; the figure is the cape's parent.
+    // The cloth lives in a still frame: the camera's orientation, centred on
+    // the player. Only the top edge is attached to the figure; everything else
+    // keeps moving the way it was moving until gravity, air and the cloth
+    // itself change that. A turning figure therefore drags its cape round and
+    // flings it out -- and a figure turned faster flings it further -- without
+    // the simulation having to know how fast anything turns. (It used to: it
+    // ran in the figure's frame, added the forces of being turned, and took
+    // the turn rate from frame to frame. A turn over 0.35 rad in a frame was
+    // read as a jump and counted as no turn at all, so a fast spin left the
+    // cape hanging limp against the back -- and as the spin slowed under that
+    // line the whole turn came back at once and threw it out.)
+    //
+    // Orbiting the camera, from the cape's point of view, is the figure
+    // turning, so that swings it too, sideways and up and down. Zooming does
+    // not: the frame moves with the player.
     const Quat = group.quaternion.constructor;
-    const qPrev = new Quat(), qNow = new Quat(), qd = new Quat(), mTmp = new M4();
-    let havePrev = false;
     const findCamera = () => {
       let o = group;
       while (o.parent) o = o.parent;
@@ -286,28 +297,45 @@
       return cam;
     };
     let camera = null;
-    // A turn bigger than this in one frame is a jump, not a turn: pooled
-    // renders show one card's last angle and the next one's first back to
-    // back (the spin code ignores those the same way).
-    const JUMP = 0.35;
-    function measureTurn(dt) {
+    const playerOf = () => { let o = group.parent; while (o && !o.skin) o = o.parent; return o || group.parent; };
+    // The figure's frame (the cape's parent) -> the still frame, now and at
+    // the last step, as rotation + position for blending between them.
+    const qA = new Quat(), qB = new Quat(), qS = new Quat();
+    const pA = new V3(), pB = new V3(), pS = new V3(), sc = new V3();
+    const camRot = new M4(), mTmp = new M4(), toS = new M4(), toL = new M4(), gS = new V3();
+    let havePrev = false, snap = false;
+    const frameNow = () => {
       if (!camera) camera = findCamera();
       const fig = group.parent;
-      if (!camera || !fig || !(dt > 0)) return [0, 0, 0];
-      camera.updateMatrixWorld(true);
-      mTmp.multiplyMatrices(camera.matrixWorldInverse, fig.matrixWorld);
-      qNow.setFromRotationMatrix(mTmp);
-      if (!havePrev) { qPrev.copy(qNow); havePrev = true; return [0, 0, 0]; }
-      // The change, in the figure's own frame: prev^-1 * now.
-      qd.copy(qPrev).invert().multiply(qNow);
-      qPrev.copy(qNow);
-      if (qd.w < 0) { qd.x = -qd.x; qd.y = -qd.y; qd.z = -qd.z; qd.w = -qd.w; }
-      const angle = 2 * Math.acos(Math.min(1, qd.w));
-      if (angle < 1e-6 || angle > JUMP) return [0, 0, 0];
-      const sin = Math.sqrt(1 - qd.w * qd.w) || 1;
-      const k = angle / sin / dt;
-      return [qd.x * k, qd.y * k, qd.z * k];
-    }
+      if (!fig) { qB.identity(); pB.set(0, 0, 0); gS.set(0, -1, 0); return; }
+      const pl = playerOf();
+      fig.updateMatrixWorld(true);
+      if (camera) camera.updateMatrixWorld(true);
+      camRot.identity();
+      if (camera) camRot.extractRotation(camera.matrixWorld).invert();
+      const origin = new V3().setFromMatrixPosition(pl.matrixWorld);
+      mTmp.copy(fig.matrixWorld);
+      mTmp.decompose(pB, qB, sc);
+      pB.sub(origin).applyMatrix4(camRot);
+      qB.premultiply(qS.setFromRotationMatrix(camRot));
+      // Down, in the still frame.
+      gS.set(0, -1, 0).applyMatrix4(camRot).normalize();
+    };
+    // The blend t of the way from last step's figure frame to this one's.
+    const frameAt = (t) => {
+      qS.copy(qA).slerp(qB, t);
+      pS.copy(pA).lerp(pB, t);
+      toS.compose(pS, qS, sc.set(1, 1, 1));
+      toL.copy(toS).invert();
+    };
+    const mapAll = (m) => {
+      for (const A of [P, Q]) for (let a = 0; a < n; a++) {
+        const k = a * 3;
+        v.set(A[k], A[k + 1], A[k + 2]).applyMatrix4(m);
+        A[k] = v.x; A[k + 1] = v.y; A[k + 2] = v.z;
+      }
+    };
+    let speed = 0;
     // ── what it cannot go through ──
     // Boxes around the head, the body and the legs, measured off the model
     // each step in the figure's frame -- the head turns and bobs -- and made
@@ -388,34 +416,25 @@
         else if (m === 4) P[k + 2] = z0; else P[k + 2] = z1;
       }
     };
-    // One step in the figure's frame, which turns at angular velocity
-    // W = (wx, wy, wz) and speeds up or slows at A: centrifugal (-W x (W x r))
-    // throws the cloth out from the axis, Coriolis (-2 W x v) turns its motion
-    // aside, and the change of turn (-A x r) drags it the other way.
-    function substep(W, A, h) {
+    // One step of length h, the figure moving t0 -> t1 of the way from last
+    // frame's place to this one's. Moved in the still frame; then fitted to
+    // its constraints and kept out of the body in the figure's own frame
+    // (both only move points against each other, so which rigid frame they
+    // are done in changes nothing), with its top edge put back where the
+    // figure holds it.
+    function substep(t1, h) {
       const h2 = h * h;
-      speed = 0;
-      const [wx, wy, wz] = W, [axx, axy, axz] = A;
       for (let a = NX; a < n; a++) {          // the top row is pinned
         const k = a * 3;
         const x = P[k], y = P[k + 1], z = P[k + 2];
-        const vx = (x - Q[k]) / h, vy = (y - Q[k + 1]) / h, vz = (z - Q[k + 2]) / h;
-        // W x r, then W x (W x r)
-        const cx = wy * z - wz * y, cy = wz * x - wx * z, cz = wx * y - wy * x;
-        const ccx = wy * cz - wz * cy, ccy = wz * cx - wx * cz, ccz = wx * cy - wy * cx;
-        // W x v
-        const vx2 = wy * vz - wz * vy, vy2 = wz * vx - wx * vz, vz2 = wx * vy - wy * vx;
-        // A x r
-        const ex = axy * z - axz * y, ey = axz * x - axx * z, ez = axx * y - axy * x;
-        const ax = gDir.x * GRAVITY - ccx - 2 * vx2 - ex;
-        const ay = gDir.y * GRAVITY - ccy - 2 * vy2 - ey;
-        const az = gDir.z * GRAVITY - ccz - 2 * vz2 - ez;
-        const nx = x + (x - Q[k]) * DRAG + ax * h2;
-        const ny = y + (y - Q[k + 1]) * DRAG + ay * h2;
-        const nz = z + (z - Q[k + 2]) * DRAG + az * h2;
+        const nx = x + (x - Q[k]) * DRAG + gS.x * GRAVITY * h2;
+        const ny = y + (y - Q[k + 1]) * DRAG + gS.y * GRAVITY * h2;
+        const nz = z + (z - Q[k + 2]) * DRAG + gS.z * GRAVITY * h2;
         Q[k] = x; Q[k + 1] = y; Q[k + 2] = z;
         P[k] = nx; P[k + 1] = ny; P[k + 2] = nz;
       }
+      frameAt(t1);
+      mapAll(toL);
       pinTop();
       for (let it = 0; it < ITER; it++) {
         for (const [a, b, len, kk] of cons) {
@@ -432,44 +451,69 @@
         }
         for (let a = NX; a < n; a++) collide(a);
       }
+      mapAll(toS);
+      speed = 0;
       for (let a = NX; a < n; a++) {
         const k = a * 3;
         speed = Math.max(speed, Math.hypot(P[k] - Q[k], P[k + 1] - Q[k + 1], P[k + 2] - Q[k + 2]) / h);
       }
     }
+    const toGroupS = new M4();
+    const draw = () => {
+      // Still frame -> the figure's frame -> the cape group's.
+      frameAt(1);
+      toGroupS.multiplyMatrices(toGroup, toL);
+      writeMesh(toGroupS);
+    };
 
     const cloth = {
       mesh,
       rested: true,
-      // `omega` is accepted for callers but not needed: the turn is measured
-      // here, as the figure's turn relative to the camera. That is the same
-      // whether the figure turns or the camera orbits it, sideways or up and
-      // down -- the spin code only ever knew the sideways part.
+      // `omega` is accepted for callers but not used: see above.
       step(omega, dt) {
         dt = Math.min(Math.max(dt || 0, 0), 0.1);
         refreshMatrices();
-        // Down, in the figure's frame (it can lean: flying lays it flat).
-        const parent = group.parent;
-        if (parent) {
-          parent.updateMatrixWorld(true);
-          gTmp.set(0, -1, 0);
-          gDir.copy(gTmp).transformDirection(inv.copy(parent.matrixWorld).invert());
-        } else gDir.set(0, -1, 0);
         measureBoxes();
-        const W = measureTurn(dt);
-        const A = dt > 0 ? W.map((w, i) => Math.max(-80, Math.min(80, (w - lastWv[i]) / dt))) : [0, 0, 0];
-        lastWv = W;
-        const steps = Math.min(MAX_SUBSTEPS, Math.max(1, Math.round(dt / SUB)));
-        const h = dt > 0 ? dt / steps : SUB;
-        for (let s = 0; s < steps; s++) substep(W, A, h);
-        writeMesh();
-        cloth.rested = speed < 2.5 && Math.hypot(W[0], W[1], W[2]) < 0.05;
+        frameNow();
+        if (!havePrev) { qA.copy(qB); pA.copy(pB); havePrev = true; }
+        // A jump rather than a turn: a pooled render handed to another card
+        // (reset() says so), or a turn no pointer makes -- carried across
+        // whole, as it hangs, instead of being swung.
+        const turned = 2 * Math.acos(Math.min(1, Math.abs(qA.dot(qB))));
+        if (snap || (dt > 0 && turned / dt > 60) || (dt === 0 && turned > 0.5)) {
+          frameAt(0); mapAll(toL);
+          qA.copy(qB); pA.copy(pB);
+          frameAt(1); mapAll(toS);
+          snap = false;
+        }
+        if (dt > 0) {
+          // Short steps, more of them the faster it turns, so even a hard
+          // spin moves the shoulders a small way per step.
+          const steps = Math.min(MAX_SUBSTEPS, Math.max(Math.round(dt / SUB), Math.ceil(turned / 0.05), 1));
+          const h = dt / steps;
+          for (let s = 1; s <= steps; s++) substep(s / steps, h);
+        }
+        qA.copy(qB); pA.copy(pB);
+        draw();
+        cloth.rested = speed < 2.5;
       },
+      // The next step is a jump (a pooled render now showing another card).
+      reset() { snap = true; },
       // Straight to hanging still, as after a long rest.
       settle() {
         measureBoxes();
-        for (let s = 0; s < 360; s++) { refreshMatrices(); gDir.set(0, -1, 0); substep([0, 0, 0], [0, 0, 0], SUB); }
-        writeMesh();
+        refreshMatrices();
+        frameNow();
+        qA.copy(qB); pA.copy(pB); havePrev = true;
+        frameAt(1);
+        for (let a = 0; a < n; a++) {
+          const r = restLocal[a];
+          v.set(r[0], r[1], r[2]).applyMatrix4(toFig).applyMatrix4(toS);
+          P[a * 3] = Q[a * 3] = v.x; P[a * 3 + 1] = Q[a * 3 + 1] = v.y; P[a * 3 + 2] = Q[a * 3 + 2] = v.z;
+        }
+        for (let s = 0; s < 480; s++) substep(1, SUB);
+        for (let a = 0; a < n * 3; a++) Q[a] = P[a];
+        draw();
         cloth.rested = true;
       },
     };

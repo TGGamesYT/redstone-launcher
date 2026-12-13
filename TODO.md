@@ -9,6 +9,30 @@ started.
 
 ---
 
+## 0. Round 94
+
+- [x] **Cape: spun really fast it hugs the body, then flies out as it slows.**
+      The cloth ran in the figure's own frame with the forces of being turned
+      added, from a turn rate read frame to frame -- and a turn over 0.35 rad
+      in one frame was taken for a pooled card's jump and counted as no turn.
+      A fast spin is past that, so the cape felt nothing and hung limp; as it
+      slowed under the line the whole turn arrived at once and flung it out.
+      Now as cloth is normally simulated (Jakobsen's Verlet cloth, position
+      based dynamics, Macklin's many short steps): in a still frame, only the
+      top edge held by the figure, so it is dragged round by its own inertia
+      and no turn rate is needed. A real jump (a pooled render moving to
+      another card) is carried across whole.
+- [ ] Dev/project mods in the mods list: a detail modal (tabs) instead of the
+      inline git/folder/version buttons; dev mods can be built.
+- [ ] Adding to a not-yet-created instance: "Added" matched by name only.
+- [ ] Shaders tab only with a shader mod or shader packs; warning + install
+      Iris/OptiFine when packs but no mod.
+- [ ] Schematics tab (Litematica/Schematica or a schematics folder).
+- [ ] Schematics in the mod browser, from shulkr, in the mod's format.
+- [ ] Mod browser redesign: cluttered top, missing filters, layout, inputs.
+
+---
+
 ## 0. Round 93
 
 - [x] **Restart now does not come back to the right tab and scroll.** It
