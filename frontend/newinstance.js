@@ -1320,8 +1320,21 @@
   // own mods -- and shows as "Included" rather than as something to add.
   // Adding a mod also stages what it needs (Modrinth's and CurseForge's
   // required dependencies), shown as included with it and gone with it.
-  const sameThing = (a, b) => (a.source && a.source === b.source && a.id != null && String(a.id) === String(b.id))
-    || (!!sameName(a.title) && sameName(a.title) === sameName(b.title) && (!a.type || !b.type || a.type === b.type));
+  //
+  // Two items with ids on the same site are the same only if the ids are:
+  // matching those by name too showed a different mod that happens to share
+  // a name as "Added" when it was not, and never would be. By name only
+  // across the two sites (the same mod on Modrinth and CurseForge -- where
+  // both know an author, it must be the same one) or where one has no id.
+  const sameThing = (a, b) => {
+    const sameTitle = !!sameName(a.title) && sameName(a.title) === sameName(b.title) && (!a.type || !b.type || a.type === b.type);
+    if (a.source && b.source && a.id != null && b.id != null) {
+      if (a.source === b.source) return String(a.id) === String(b.id);
+      return sameTitle && (!a.author || !b.author || sameName(a.author) === sameName(b.author));
+    }
+    return sameTitle;
+  };
+  const keyOf = (x) => x.source && x.id != null ? `${x.source}:${x.id}` : `name:${sameName(x.title)}`;
 
   async function requiredDeps(it, version, loader) {
     const out = [];
@@ -1365,7 +1378,7 @@
       try {
         frame.contentWindow.postMessage({
           niCollect: 'state',
-          items: staged.map(({ source, id, type, title, depOf }) => ({ source, id, type, title, depOf: depOf || null })),
+          items: staged.map(({ source, id, type, title, author, depOf }) => ({ source, id, type, title, author: author || null, depOf: depOf || null })),
           locked: lockedList,
         }, '*');
       } catch { /* not loaded yet; it says hello when it is */ }
@@ -1376,13 +1389,13 @@
         // Out, with what came in with it.
         const gone = staged[i];
         staged.splice(i, 1);
-        for (let j = staged.length - 1; j >= 0; j--) if (staged[j].depOf && sameThing({ title: staged[j].depOf }, { title: gone.title })) staged.splice(j, 1);
+        for (let j = staged.length - 1; j >= 0; j--) if (staged[j].depOf && staged[j].depKey === keyOf(gone)) staged.splice(j, 1);
       } else if (!staged.some(x => sameThing(x, it)) && !lockedList.some(x => sameThing(x, it))) {
-        staged.push({ source: it.source, id: it.id, type: it.type, title: it.title, icon: it.icon || null });
+        staged.push({ source: it.source, id: it.id, type: it.type, title: it.title, author: it.author || null, icon: it.icon || null });
         if (it.type === 'mod' && !server) {
           paint(); send();
           for (const d of await requiredDeps(it, version, loader)) {
-            if (!staged.some(x => sameThing(x, d)) && !lockedList.some(x => sameThing(x, d))) staged.push({ ...d, depOf: it.title });
+            if (!staged.some(x => sameThing(x, d)) && !lockedList.some(x => sameThing(x, d))) staged.push({ ...d, depOf: it.title, depKey: keyOf(it) });
           }
         }
       }
@@ -1737,7 +1750,7 @@
         x.onclick = () => {
           const gone = it.extra;
           extras.splice(extras.indexOf(gone), 1);
-          for (let j = extras.length - 1; j >= 0; j--) if (extras[j].depOf === gone.title) extras.splice(j, 1);
+          for (let j = extras.length - 1; j >= 0; j--) if (extras[j].depOf && (extras[j].depKey ? extras[j].depKey === keyOf(gone) : extras[j].depOf === gone.title)) extras.splice(j, 1);
           drawChosen();
         };
         li.appendChild(x);

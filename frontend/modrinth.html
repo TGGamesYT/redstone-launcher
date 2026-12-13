@@ -285,8 +285,17 @@
     const collector = collectMode ? (() => {
       let items = [], locked = [];
       const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-      const same = (a, b) => (a.source && a.source === b.source && a.id != null && String(a.id) === String(b.id))
-        || (!!norm(a.title) && norm(a.title) === norm(b.title) && (!a.type || !b.type || a.type === b.type));
+      // As the creator matches them (sameThing in newinstance.js): on one
+      // site by id alone -- by name too, a different mod sharing a name showed
+      // as "Added" -- and by name only across sites or without an id.
+      const same = (a, b) => {
+        const sameTitle = !!norm(a.title) && norm(a.title) === norm(b.title) && (!a.type || !b.type || a.type === b.type);
+        if (a.source && b.source && a.id != null && b.id != null) {
+          if (a.source === b.source) return String(a.id) === String(b.id);
+          return sameTitle && (!a.author || !b.author || norm(a.author) === norm(b.author));
+        }
+        return sameTitle;
+      };
       window.addEventListener('message', (e) => {
         if (e.source !== window.parent || !e.data || e.data.niCollect !== 'state') return;
         items = e.data.items || [];
@@ -907,7 +916,9 @@
         if (collectMode) {
           const item = {
             source: api, id: api === "modrinth" ? proj.project_id : proj.id,
-            type: activeType, title: proj.title || proj.name, icon: (api === "modrinth" ? proj.icon_url : proj.logo && proj.logo.thumbnailUrl) || null,
+            type: activeType, title: proj.title || proj.name,
+            author: (api === "modrinth" ? proj.author : proj.authors && proj.authors[0] && proj.authors[0].name) || null,
+            icon: (api === "modrinth" ? proj.icon_url : proj.logo && proj.logo.thumbnailUrl) || null,
           };
           const fits = api !== "modrinth" || isHitCompatible(proj);
           const paint = () => {

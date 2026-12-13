@@ -24,7 +24,13 @@ started.
       another card) is carried across whole.
 - [ ] Dev/project mods in the mods list: a detail modal (tabs) instead of the
       inline git/folder/version buttons; dev mods can be built.
-- [ ] Adding to a not-yet-created instance: "Added" matched by name only.
+- [x] **Adding to a not-yet-created instance: "Added" by name.** Staged
+      items were matched by id or by name, so another project that shares a
+      name showed "Added" though it was not, and would not be, installed. On
+      one site they match by id alone now; by name only across Modrinth and
+      CurseForge (the same mod on both -- and the same author, where both
+      say) or where there is no id. What a mod brings with it is tied to that
+      mod's id rather than its title, too.
 - [ ] Shaders tab only with a shader mod or shader packs; warning + install
       Iris/OptiFine when packs but no mod.
 - [ ] Schematics tab (Litematica/Schematica or a schematics folder).

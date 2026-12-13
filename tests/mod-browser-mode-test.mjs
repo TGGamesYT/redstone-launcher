@@ -80,9 +80,11 @@ check("without leaving the browser on CurseForge afterwards", await p.evaluate((
     src="${PAGE}?install=1&collect=1&type=mod&loader=fabric&version=1.21.4&name=New"></iframe></body>`);
   await p.addInitScript(() => {
     const hit = { project_id: "sod", title: "Sodium", author: "jelly", downloads: 5, versions: ["1.21.4"], categories: ["fabric"], icon_url: "" };
+    // Another project with the same name, by someone else: not the same mod.
+    const twin = { project_id: "sod2", title: "Sodium", author: "someone", downloads: 2, versions: ["1.21.4"], categories: ["fabric"], icon_url: "" };
     const api = { project_id: "fapi", title: "Fabric API", author: "fabric", downloads: 9, versions: ["1.21.4"], categories: ["fabric"], icon_url: "" };
     const off = { project_id: "old", title: "Old Mod", author: "x", downloads: 1, versions: ["1.12.2"], categories: ["forge"], icon_url: "" };
-    window.fetch = async () => ({ ok: true, json: async () => ({ hits: [hit, api, off], total_hits: 3, data: [] }) });
+    window.fetch = async () => ({ ok: true, json: async () => ({ hits: [hit, twin, api, off], total_hits: 4, data: [] }) });
   });
   await p.goto(host.href, { waitUntil: "load" });
   await p.waitForTimeout(1200);
@@ -90,19 +92,19 @@ check("without leaving the browser on CurseForge afterwards", await p.evaluate((
   const btns = () => f.$$eval(".project-card .install-here-btn", bs => bs.map(b => b.textContent + (b.disabled ? "(off)" : "")));
   check("collect mode: the heading says it adds to the new instance", await f.$eval("h1", h => h.textContent), "Add to New (fabric 1.21.4)");
   check("its buttons add; what is coming anyway is included; what does not fit says so",
-    await btns(), ["Add", "Included(off)", "Incompatible(off)"]);
+    await btns(), ["Add", "Add", "Included(off)", "Incompatible(off)"]);
   check("and there is no instance to pick", await f.$eval("#pickTarget", e => getComputedStyle(e).display), "none");
   check("data packs are among what it can add",
     await f.$$eval("#typeTabs .tab", ts => ts.filter(t => getComputedStyle(t).display !== "none").map(t => t.dataset.type)),
     ["mod", "resourcepack", "datapack", "shader"]);
   await f.click(".project-card .install-here-btn");
   await p.waitForTimeout(150);
-  check("Add asks the creator, and reads Added once it says so",
+  check("Add asks the creator, and reads Added once it says so -- that project only, not another of the same name",
     [await p.evaluate(() => window.__list.map(x => [x.source, x.id, x.type, x.title])), await btns()],
-    [[["modrinth", "sod", "mod", "Sodium"]], ["Added", "Included(off)", "Incompatible(off)"]]);
+    [[["modrinth", "sod", "mod", "Sodium"]], ["Added", "Add", "Included(off)", "Incompatible(off)"]]);
   await f.click(".project-card .install-here-btn");
   await p.waitForTimeout(150);
-  check("a second press takes it off", [await p.evaluate(() => window.__list.length), await btns()], [0, ["Add", "Included(off)", "Incompatible(off)"]]);
+  check("a second press takes it off", [await p.evaluate(() => window.__list.length), await btns()], [0, ["Add", "Add", "Included(off)", "Incompatible(off)"]]);
 }
 
 check("no page errors", errs, []);
