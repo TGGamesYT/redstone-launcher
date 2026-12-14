@@ -124,12 +124,11 @@ The first one is done in Partner Center:
    - **Store listings**: description, screenshots (at least one, 1366×768
      or larger), the logo.
    - **Submission options → Restricted capabilities**: the package asks for
-     two, and certification wants a reason for each. Something like:
-     - `runFullTrust`: *"A desktop (Win32) application packaged with MSIX;
-       it starts the Java runtime and the game as separate processes."*
-     - `unvirtualizedResources`: see "Justifying unvirtualizedResources"
-       below -- it was refused once with a one-line reason, and the full
-       text there answers each of the questions certification asked.
+     one, `runFullTrust`, and certification wants a reason for it. Something
+     like: *"A desktop (Win32) application packaged with MSIX; it starts the
+     Java runtime and the game as separate processes."*
+     (It used to ask for `unvirtualizedResources` too. Certification refused
+     it, and it is no longer needed: see "Where its files are" below.)
 3. Submit. Certification usually takes from a few hours to three working
    days.
 
@@ -152,13 +151,15 @@ have broken something:
   run time. The protocol is declared in the package manifest instead.
 - **Where its files are.** By default a packaged app's writes to `%APPDATA%`
   are quietly redirected to a private copy. The launcher, the game it starts
-  and its Java would see them; the user would not -- not in File Explorer
-  ("Open folder"), not by hand, not with any other tool. The manifest takes
-  just `%APPDATA%\Redstone Launcher` out of that redirection ("flexible
-  virtualization", Windows 10 2004 and later), which needs
-  `unvirtualizedResources`. The first submission turned redirection off for
-  all of AppData and the registry (`desktop6:` switches, which Microsoft
-  documents as meant for its own and partners' games); that was refused.
+  and its Java would see them; File Explorer ("Open folder") and the icon
+  files of desktop shortcuts would not. Turning that redirection off takes
+  the restricted capability `unvirtualizedResources`, which certification
+  refused. So a Store copy does not keep its files in `%APPDATA%` at all: it
+  keeps them in its package's own folder,
+  `%LOCALAPPDATA%\Packages\<package family name>\LocalState`, which is a
+  real folder that nothing redirects, so Explorer, Java, Gradle and shortcut
+  icons all see the same files (`backend/store-paths.js`). Windows removes
+  it when the app is uninstalled.
 - **Nothing writes into the install folder**, which is read-only under MSIX.
   This was checked: the launcher only reads from it.
 
@@ -168,8 +169,12 @@ Things that work differently but do not break:
   the launcher is open. The Start menu tile, and the icon of a pinned
   taskbar entry, are the package's own and stay the launcher's logo.
 - The Store version and an NSIS-installed one can both be on a computer at
-  the same time. They share the same `%APPDATA%\Redstone Launcher` folder,
-  so they see the same instances and accounts.
+  the same time, each with its own files: the installed one in
+  `%APPDATA%\Redstone Launcher`, the Store one in its package folder. They
+  do not see each other's instances or accounts.
+- A Store copy leaves the desktop's and Start menu's `.lnk` shortcuts alone
+  when the app icon is changed: those belong to an NSIS-installed copy, and
+  the Store copy's own tile is the package's.
 
 One thing worth knowing before submitting: Store policy 10.2.2 forbids an app
 from downloading code that changes what the app itself does. A launcher
@@ -178,68 +183,3 @@ rather than a change to it, and launchers such as CurseForge's are on the
 Store. Certification still decides case by case, so the description should
 say plainly that the launcher downloads and runs Minecraft, mod loaders and
 mods.
-
-
----
-
-## Justifying unvirtualizedResources
-
-Paste this into **Submission options → Restricted capabilities** for
-`unvirtualizedResources` (Partner Center asked for these five things when it
-refused the first, one-line reason):
-
-**Why the product requires it.** Redstone Launcher is a Minecraft launcher.
-Everything it manages for the user -- game instances, their mods, resource
-packs, shader packs, worlds, screenshots, crash reports and logs -- lives in
-one folder, `%APPDATA%\Redstone Launcher`. Players work with these files
-directly and routinely: they drop mods and resource packs in by hand, back up
-and restore worlds, edit mod configuration files, attach crash logs to bug
-reports, and open worlds in other tools (world editors, map renderers, backup
-tools). The launcher has "Open folder" buttons on every instance for exactly
-this, which open the folder in File Explorer. With MSIX file-system write
-virtualization, every file the launcher creates under AppData is redirected
-to a private per-package location that File Explorer and other applications
-do not see, so the user would find their instance folders empty, or missing,
-at the location the launcher shows them -- their own worlds and mods would be
-unreachable from outside the app.
-
-**Alternatives considered, and why they are not sufficient.**
-1. *Keep virtualization and open the redirected location instead.* Windows
-   only redirects newly created files; changes to files that already exist
-   in the real folder (for example from the same launcher installed with its
-   regular installer, or files the user copied in) go to the real folder. An
-   instance's files would be split between two locations, and the user would
-   never see a complete instance in either.
-2. *Store the data in the package's LocalState folder.* It is not virtualized,
-   but it sits under a long, package-specific path in a hidden folder
-   (`%LOCALAPPDATA%\Packages\<package family name>\LocalState`), which users
-   cannot be expected to find or that other tools know nothing about, and
-   Windows deletes it when the app is uninstalled or reset -- taking the
-   user's worlds with it. Losing a player's worlds on uninstall is not
-   acceptable for a game launcher.
-3. *Turn virtualization off entirely* (`desktop6:FileSystemWriteVirtualization`
-   / `RegistryWriteVirtualization`). That was the first submission and is
-   broader than needed; it has been removed.
-
-**Least privilege: what is excluded, and nothing else.** The package uses
-flexible virtualization to exclude exactly one directory:
-`$(KnownFolder:RoamingAppData)\Redstone Launcher`. All other AppData
-locations stay virtualized, and registry write virtualization is left on --
-the package declares its `redstonelauncher:` protocol in the manifest and
-writes nothing to the registry itself. The launcher was changed so that a
-Store copy writes to no other AppData location: it does not modify Start menu
-or taskbar shortcuts (the package owns its tile) and does not register the
-protocol at run time.
-
-**Safeguards.** The launcher only writes inside its own folder, into
-subfolders it creates (one per instance, per Java runtime, per server); it
-never writes to another application's folders. The paths inside a
-downloaded modpack are resolved and checked to stay inside the instance (or
-server) folder before anything is written, so a crafted pack cannot write
-outside it. It does not update itself from a Store install (the Store updates
-it), and it does not write into its install folder.
-
-**Assurance.** The `unvirtualizedResources` capability is used only to keep
-`%APPDATA%\Redstone Launcher` at its real location so the user can access
-their own game files. The app writes to that path only; it will not use the
-capability for any other purpose or write to any other unvirtualized path.

@@ -1,4 +1,7 @@
 process.noDeprecation = true;
+// First: a Store copy's data folder has to be set before any module asks
+// for it (backend/store-paths.js).
+import './store-paths.js';
 let ALLOW_CRACKED_TESTING = false;
 
 import path from 'path';

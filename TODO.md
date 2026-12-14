@@ -9,6 +9,17 @@ started.
 
 ---
 
+## 0. Round 98
+
+- [x] **Back to the MSIX without unvirtualizedResources.** The test build of it
+      worked: the files are in a well reachable folder
+      (%LOCALAPPDATA%\Packages\<package>\LocalState) that Explorer opens.
+      The manifest asks for runFullTrust only, and a Store copy keeps its
+      data there (backend/store-paths.js). The zip-slip fix stays.
+- [x] Version 1.21.1, at the owner's request.
+
+---
+
 ## 0. Round 97
 
 - [x] **theme:apply: "TypeError: Use `delete()` to clear values".** A theme
