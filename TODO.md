@@ -16,6 +16,22 @@ started.
       made the background `undefined`, and the store refuses to write that,
       which failed the whole apply. A field with no value is cleared now;
       set-setting does the same.
+- [x] **Dev mod / project details: height changing between tabs.** Each tab
+      was built when first opened and the others hidden, so the window took
+      each one's height. All tabs are built at once and stacked in one grid
+      cell, the hidden ones invisible rather than gone, and the build log is
+      always there at full height: the window is the tallest tab's height.
+- [x] **"Built jars from" only changeable with a button.** It is a text field
+      now: type or paste a folder, Enter, and it is checked (nothing there, or
+      jars of another mod, are said so) and used; the picker is beside it.
+- [x] **Closing the folder picker closed the details too.** The old Change
+      folder button closed the window whatever the picker answered. Cancelling
+      changes nothing now, and a change reopens the details on the new folder.
+- [x] **Picked build/libs, and Build said it had no sources.** A dev mod added
+      from its build/libs (or before the project was kept with it) had no
+      project recorded, and the Build tab took that as nothing to build. The
+      project is the Gradle build above that folder, and is worked out from
+      it when the details open.
 
 ---
 

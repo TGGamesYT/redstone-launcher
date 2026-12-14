@@ -4065,6 +4065,13 @@
         // Git is only there when the sources are in a repository.
         async function openModDetail({ kind, mod, project, refresh }) {
           const type = 'instance', id = profile.id;
+          // A dev mod added from its build/libs (or before the launcher kept
+          // the project with it) has no project recorded; the project is the
+          // Gradle build above that folder, so it is worked out from it
+          // rather than the Build tab saying there is nothing to build.
+          if (kind === 'dev' && !mod.root) {
+            try { const info = await ipcRenderer.invoke('devmod:inspect', { folder: mod.folder }); if (info && info.root) mod = { ...mod, root: info.root }; } catch { }
+          }
           const src = kind === 'dev' ? (mod.root || null) : project.root;
           const title = kind === 'dev' ? mod.modId : (project.modId || project.root.split(/[\\/]/).filter(Boolean).pop());
           const ov = document.createElement('div');
@@ -4102,12 +4109,23 @@
             tabs.appendChild(b);
             panes[key] = { build, el: null };
           };
-          const show = (key) => {
-            for (const b of tabs.children) b.classList.toggle('active', b.dataset.tab === key);
-            for (const [k, p] of Object.entries(panes)) {
-              if (k === key && !p.el) { p.el = document.createElement('div'); p.el.className = 'mod-detail-pane'; body.appendChild(p.el); p.build(p.el); }
-              if (p.el) p.el.style.display = k === key ? '' : 'none';
+          // Every tab is built straight away and they all sit in the same
+          // place, the ones not showing invisible rather than gone, so the
+          // window is as tall as the tallest of them and does not change size
+          // from one tab to the next.
+          const buildAll = () => {
+            for (const p of Object.values(panes)) {
+              if (p.el) continue;
+              p.el = document.createElement('div');
+              p.el.className = 'mod-detail-pane';
+              body.appendChild(p.el);
+              p.build(p.el);
             }
+          };
+          const show = (key) => {
+            buildAll();
+            for (const b of tabs.children) b.classList.toggle('active', b.dataset.tab === key);
+            for (const [k, p] of Object.entries(panes)) p.el.classList.toggle('shown', k === key);
           };
           const row = (label, value, opts = {}) => {
             const r = document.createElement('div');
@@ -4136,15 +4154,64 @@
 
           addTab('overview', 'Overview', (el) => {
             if (kind === 'dev') {
+              // Where its jars are: typed or pasted, or picked. Checked before
+              // it is used, and saying what it found.
+              const where = document.createElement('div');
+              where.className = 'mod-detail-row mod-detail-path';
+              where.innerHTML = '<div class="k">Built jars from</div><input type="text" class="v" spellcheck="false"><div class="p-acts"></div><div class="p-note"></div>';
+              const input = where.querySelector('input');
+              const note = where.querySelector('.p-note');
+              input.value = mod.folder;
+              // Enter and the field's own change both ask; once is enough.
+              let using = null;
+              const useFolder = (folder) => {
+                const f = String(folder || '').trim();
+                if (using && using.folder === f) return using.done;
+                using = { folder: f, done: useFolderNow(f) };
+                return using.done;
+              };
+              const useFolderNow = async (folder) => {
+                if (!folder || folder === mod.folder) { input.value = mod.folder; note.textContent = ''; return; }
+                const info = await ipcRenderer.invoke('devmod:inspect', { folder }).catch(() => null);
+                if (!info || !info.folder) { note.textContent = 'There is nothing there.'; return; }
+                if (info.modId && info.modId !== mod.modId) {
+                  note.textContent = `The jars there are ${info.modId}, not ${mod.modId}.`;
+                  return;
+                }
+                await ipcRenderer.invoke('devmod:remove', { type, id, folder: mod.folder });
+                const r = await ipcRenderer.invoke('devmod:add', { type, id, folder: info.folder, modId: mod.modId, root: info.root || undefined });
+                if (!r || !r.success) { note.textContent = (r && r.error) || 'That folder could not be used.'; return; }
+                changed = true;
+                // The same window, about the folder now in use.
+                ov.remove();
+                openModDetail({ kind, mod: { ...mod, folder: r.folder, root: r.root || info.root || null, pinnedJar: undefined }, refresh: () => { if (refresh) refresh(); } });
+              };
+              input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); useFolder(input.value); } else if (e.key === 'Escape') { input.value = mod.folder; note.textContent = ''; } });
+              input.addEventListener('change', () => useFolder(input.value));
+              const pathActs = where.querySelector('.p-acts');
+              const browse = document.createElement('button');
+              browse.type = 'button'; browse.className = 'card-action-btn'; browse.title = 'Pick the folder';
+              browse.innerHTML = '<i class="material-icons">drive_file_move</i>';
+              // Closing the picker changes nothing and leaves this window open.
+              browse.onclick = async () => {
+                const pick = await ipcRenderer.invoke('devmod:pickFolder').catch(() => null);
+                if (!pick || pick.canceled) return;
+                input.value = pick.folder || pick.picked || '';
+                useFolder(input.value);
+              };
+              const openF = document.createElement('button');
+              openF.type = 'button'; openF.className = 'card-action-btn'; openF.title = 'Open the folder';
+              openF.innerHTML = '<i class="material-icons">folder_open</i>';
+              openF.onclick = () => ipcRenderer.send('open-folder-path', { pather: mod.folder });
+              pathActs.append(browse, openF);
               el.append(
                 row('Mod id', mod.modId),
-                row('Built jars from', mod.folder, { open: true }),
+                where,
                 row('Sources', mod.root || 'not known -- only its built jars', { open: !!mod.root }),
                 row('Loaded build', mod.pinnedJar ? `${mod.pinnedJar} (picked -- stays when you rebuild)` : 'always the newest in the folder'),
               );
               const acts = document.createElement('div'); acts.className = 'mod-detail-acts';
               acts.append(
-                btn('drive_file_move', 'Change folder', '', async () => { await changeDevModFolder(type, id, mod, null); changed = true; close(); }),
                 btn('delete', 'Remove dev mod', 'danger', async () => {
                   if (!await uiConfirm(`Stop loading ${mod.modId} from ${mod.folder}?`, { title: 'Remove dev mod', ok: 'Remove', danger: true })) return;
                   await ipcRenderer.invoke('devmod:remove', { type, id, folder: mod.folder });
@@ -4170,9 +4237,12 @@
               : 'Runs gradle build in the project (without the tests) and leaves the jar in build/libs, to hand to anyone else. Playing it here does not need this: the instance runs it straight from the sources.';
             el.appendChild(what);
             const acts = document.createElement('div'); acts.className = 'mod-detail-acts';
-            const log = document.createElement('pre'); log.className = 'dm-log mod-detail-log'; log.style.display = 'none';
+            // Always there, at its full height, so a build starting does not
+            // make the window grow.
+            const log = document.createElement('pre'); log.className = 'dm-log mod-detail-log';
+            log.dataset.empty = 'Gradle\u2019s output shows here while it builds.';
             const go = btn('construction', kind === 'dev' ? 'Build and load' : 'Build jar', 'primary', async () => {
-              go.disabled = true; log.style.display = ''; log.textContent = '';
+              go.disabled = true; log.textContent = '';
               if (kind === 'dev') {
                 const r = await runDevBuild(type, id, mod.folder, log);
                 if (r && r.success) changed = true;
