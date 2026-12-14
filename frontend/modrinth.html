@@ -22,6 +22,7 @@
   <script src="modelpicker.js"></script>
   <script src="versionicon.js"></script>
   <script src="uimodal.js"></script>
+  <script src="instance-chooser.js"></script>
 </head>
 
 <body>
@@ -578,27 +579,16 @@
 
     // A CurseForge world into an instance's saves: the newest file, which for
     // a world is a .zip of the save, downloaded and unpacked by the launcher.
-    async function chooseInstance({ go = 'Install', extra = null } = {}) {
-      const list = (profiles || []).filter(p => p && !p.isServer);
-      if (!list.length) { alert('Make an instance first.'); return null; }
-      return new Promise((resolve) => {
-        const ov = document.createElement('div');
-        ov.className = 'modal-overlay active';
-        ov.style.zIndex = 5000;
-        ov.innerHTML = `<div class="modal-content" style="max-width:420px;">
-          <div class="modal-header"><h2>Install into which instance?</h2></div>
-          <select class="ci-pick" style="width:100%;margin:8px 0;"></select>
-          <div class="modal-actions"><button class="ci-go"></button>${extra ? '<button class="ci-extra"></button>' : ''}<button class="ci-no">Cancel</button></div></div>`;
-        ov.querySelector('.ci-go').textContent = go;
-        if (extra) {
-          ov.querySelector('.ci-extra').textContent = extra.label;
-          ov.querySelector('.ci-extra').onclick = () => { ov.remove(); resolve({ extra: true }); };
-        }
-        const pick = ov.querySelector('.ci-pick');
-        for (const p of list) { const o = document.createElement('option'); o.value = p.id; o.textContent = `${p.name} (${p.version})`; pick.appendChild(o); }
-        document.body.appendChild(ov);
-        ov.querySelector('.ci-no').onclick = () => { ov.remove(); resolve(null); };
-        ov.querySelector('.ci-go').onclick = () => { ov.remove(); resolve(list.find(p => String(p.id) === pick.value) || null); };
+    // The instances, shown properly (frontend/instance-chooser.js): icons,
+    // loader and version, a search, and the ones that cannot take the kind
+    // being looked at set apart. It was a <select> of names.
+    async function chooseInstance({ go = 'Install', extra = null, title } = {}) {
+      const kind = document.querySelector('#typeTabs .tab.active')?.dataset.type || null;
+      if (!window.InstanceChooser) return null;
+      return window.InstanceChooser.open({
+        profiles, go, extra, kind,
+        title: title || (kind === 'world' ? 'Which instance should get this world?' : 'Install into which instance?'),
+        current: installMode && installInstance && !installInstance.isServer ? installInstance.id : null,
       });
     }
     async function installCfWorld(proj, btn) {

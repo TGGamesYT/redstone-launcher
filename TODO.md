@@ -51,6 +51,12 @@ started.
       shulkr's back / home / reload, what the instance's mod reads, the
       instance downloads go into, and open-in-browser. Downloads still land
       in the instance's schematics folder.
+- [x] **"Install into which instance" was a bare dropdown.** Now
+      frontend/instance-chooser.js: the instances as cards (icon, name,
+      loader and version, when last played), newest first, with a search,
+      arrow keys and Enter, the one being installed into marked, and the
+      ones that cannot take what is being looked at (a mod into vanilla) set
+      apart with the reason.
 
 ---
 
