@@ -9,6 +9,14 @@ name: Build the MSIX (by hand)
 # releases nothing. Ticking "submit" also sends it to the Store, which works
 # only once the first submission has been made. See docs/microsoft-store.md.
 
+#
+# "Sign it for testing" makes one you can install by hand instead: under a
+# test identity of its own (so it never clashes with the Store's copy),
+# signed with a throwaway certificate that is uploaded with it. Trust that
+# certificate once (Local Machine -> Trusted People) and double-click the
+# .msix. "Commit" builds from any commit rather than main -- to try out an
+# older or a different packaging.
+
 on:
   workflow_dispatch:
     inputs:
@@ -16,6 +24,14 @@ on:
         description: "Also submit it to the Microsoft Store (only after the first submission was made by hand)"
         type: boolean
         default: false
+      test_sign:
+        description: "Sign it for testing by hand (test identity, throwaway certificate; never submitted)"
+        type: boolean
+        default: false
+      ref:
+        description: "Commit, branch or tag to build (empty: the one this runs on)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -35,6 +51,8 @@ jobs:
       MS_STORE_CLIENT_SECRET: ${{ secrets.MS_STORE_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -61,27 +79,57 @@ jobs:
         run: npm run buildWin
 
       - name: Check the Store identity is set
+        if: ${{ !inputs.test_sign }}
         shell: pwsh
         run: |
           foreach ($n in 'MS_STORE_IDENTITY_NAME','MS_STORE_PUBLISHER','MS_STORE_PUBLISHER_DISPLAY_NAME') {
             if (-not [Environment]::GetEnvironmentVariable($n)) { Write-Error "$n is not set. See docs/microsoft-store.md, step 4."; exit 1 }
           }
 
+      # A test build has an identity of its own, and needs none of the Store's.
       - name: Pack the MSIX
         run: node scripts/build-msix.mjs --out dist/Redstone-Launcher.msix
+        env:
+          MS_STORE_IDENTITY_NAME: ${{ inputs.test_sign && 'RedstoneLauncher.Test' || env.MS_STORE_IDENTITY_NAME }}
+          MS_STORE_PUBLISHER: ${{ inputs.test_sign && 'CN=Redstone Launcher Test' || env.MS_STORE_PUBLISHER }}
+          MS_STORE_PUBLISHER_DISPLAY_NAME: ${{ inputs.test_sign && 'Redstone Launcher (test)' || env.MS_STORE_PUBLISHER_DISPLAY_NAME }}
+
+      # A throwaway certificate whose subject is the package's publisher (it
+      # has to match), used once to sign and uploaded so the package can be
+      # trusted on a test computer. Its private key never leaves the runner.
+      - name: Sign it for testing
+        if: inputs.test_sign
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=Redstone Launcher Test" `
+            -KeyUsage DigitalSignature -FriendlyName "Redstone Launcher test signing" `
+            -CertStoreLocation "Cert:\CurrentUser\My" `
+            -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}") `
+            -NotAfter (Get-Date).AddDays(30)
+          $pwd = ConvertTo-SecureString -String ([guid]::NewGuid().ToString()) -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath dist\test-signing.pfx -Password $pwd | Out-Null
+          Export-Certificate -Cert $cert -FilePath dist\Redstone-Launcher-test.cer | Out-Null
+          $kits = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+          $signtool = Get-ChildItem $kits -Recurse -Filter signtool.exe | Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { Write-Error "signtool.exe was not found"; exit 1 }
+          & $signtool.FullName sign /fd SHA256 /f dist\test-signing.pfx /p ([System.Net.NetworkCredential]::new('', $pwd).Password) dist\Redstone-Launcher.msix
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item dist\test-signing.pfx
 
       - name: Upload the MSIX
         uses: actions/upload-artifact@v4
         with:
-          name: redstone-launcher-msix
-          path: dist/Redstone-Launcher.msix
+          name: ${{ inputs.test_sign && 'redstone-launcher-msix-test' || 'redstone-launcher-msix' }}
+          path: |
+            dist/Redstone-Launcher.msix
+            dist/Redstone-Launcher-test.cer
 
       - name: Set up the Microsoft Store CLI
-        if: inputs.submit && env.MS_STORE_PRODUCT_ID != '' && env.MS_STORE_CLIENT_SECRET != ''
+        if: inputs.submit && !inputs.test_sign && env.MS_STORE_PRODUCT_ID != '' && env.MS_STORE_CLIENT_SECRET != ''
         uses: microsoft/setup-msstore-cli@v1
 
       - name: Submit to the Microsoft Store
-        if: inputs.submit && env.MS_STORE_PRODUCT_ID != '' && env.MS_STORE_CLIENT_SECRET != ''
+        if: inputs.submit && !inputs.test_sign && env.MS_STORE_PRODUCT_ID != '' && env.MS_STORE_CLIENT_SECRET != ''
         shell: pwsh
         run: |
           msstore reconfigure --tenantId $env:MS_STORE_TENANT_ID --sellerId $env:MS_STORE_SELLER_ID --clientId $env:MS_STORE_CLIENT_ID --clientSecret $env:MS_STORE_CLIENT_SECRET
