@@ -2053,16 +2053,21 @@
               server: false, id: newProfile.id, fileUrl: got.url, projectType: 'mod',
             });
             if (window.notify) window.notify('Added the mod to the new instance', 'success');
-            // And what it needs: the same popup as installing into an
-            // instance. This used to rely on the download quietly fetching
-            // the required ones, which it no longer does -- so an instance
-            // made for a mod came out without its dependencies.
+            // And what it needs, installed with it. The instance exists to run
+            // this mod, so there is nothing to choose: asking (the popup an
+            // install into an existing instance shows) only stood between the
+            // new instance and working. Optional ones are left out, as the
+            // popup would have them unticked.
             if (window.DepPrompt) {
               const target = { id: newProfile.id, isServer: false };
               const deps = from.source === 'curseforge'
                 ? await window.DepPrompt.fromCurseForge({ file: got.file, gameVersion: newProfile.version, loader: newProfile.loader, target, downloadUrl: cfUrl })
                 : await window.DepPrompt.fromModrinth({ version: got.version, gameVersion: newProfile.version, loader: newProfile.loader, target });
-              await window.DepPrompt.offer(deps, target);
+              const needed = (deps || []).filter(d => d.type === 'required' && !d.installed && d.fileUrl);
+              if (needed.length) {
+                await window.DepPrompt.install(needed, target);
+                if (window.notify) window.notify(`Also installed what it needs: ${needed.map(d => d.name).join(', ')}`, 'success');
+              }
             }
           } else if (window.notify) {
             window.notify("The instance was created, but that mod has no build for this version", 'error');
