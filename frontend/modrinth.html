@@ -1155,6 +1155,7 @@
       const type = document.querySelector('#typeTabs .tab.active') ? document.querySelector('#typeTabs .tab.active').dataset.type : 'mod';
       document.body.classList.toggle('mode-schematic', type === 'schematic');
       if (type === 'schematic') { renderSchematicPanel(); return; }
+      if (shulkrHost) hideShulkr();
       const search = searchInput.value.trim();
       const [projects] = await Promise.all([fetchProjects(type, currentPage, search), installedReady]);
       if (mine !== loadSeq) return;
@@ -1165,100 +1166,144 @@
     // ── Schematics, from shulkr ───────────────────────────────────────────
     // Not from Modrinth or CurseForge: neither has schematics. shulkr does,
     // but has no API to search it with, checks its downloads against bots and
-    // does not allow scraping -- so this opens shulkr itself (main.js,
-    // shulkr:open) and whatever is downloaded there lands in the instance's
-    // schematics folder. The format is picked on shulkr's Download button
-    // ("Choose format"); this says which one the instance's mod reads.
+    // does not allow scraping -- so the site itself is shown here, where the
+    // results would be (main.js lays a view of it over #shulkrHost and keeps
+    // it there: shulkr:show / shulkr:bounds / shulkr:hide), and whatever is
+    // downloaded in it lands in the instance's schematics folder. The format
+    // is picked on shulkr's Download button ("Choose format"); the bar above
+    // it says which one the instance's mod reads.
     const SCHEMATIC_READS = {
-      litematica: { name: 'Litematica', reads: '.litematic (its own) or .schem', best: '.litematic' },
-      forgematica: { name: 'Forgematica', reads: '.litematic (its own) or .schem', best: '.litematic' },
+      litematica: { name: 'Litematica', reads: '.litematic or .schem', best: '.litematic' },
+      forgematica: { name: 'Forgematica', reads: '.litematic or .schem', best: '.litematic' },
       schematica: { name: 'Schematica', reads: '.schematic only, which shulkr does not offer', best: null },
     };
-    const schematicLog = [];
-    let schematicPainted = null;
+    var shulkrHost = null, shulkrTrack = null;
+    const hostBounds = () => {
+      const r = shulkrHost.getBoundingClientRect();
+      // The page fills the window (the shell's frame covers all of it), so
+      // the page's coordinates are the window's.
+      return { x: r.left, y: r.top, width: r.width, height: r.height };
+    };
+    function hideShulkr() {
+      if (shulkrTrack) { shulkrTrack.disconnect(); window.removeEventListener('resize', shulkrTrack.onResize); shulkrTrack = null; }
+      shulkrHost = null;
+      try { ipcRenderer.send('shulkr:hide'); } catch { }
+    }
+    // Leaving the page takes it away with the page.
+    window.addEventListener('pagehide', hideShulkr);
+    window.addEventListener('beforeunload', hideShulkr);
+    // The view is drawn over the page, so anything the page opens on top --
+    // a picker, a confirmation -- has to have it out of the way first.
+    const withShulkrAway = async (fn) => {
+      const had = !!shulkrHost;
+      if (had) ipcRenderer.send('shulkr:hide');
+      try { return await fn(); }
+      finally { if (had && shulkrHost) ipcRenderer.invoke('shulkr:show', { profileId: installInstance.id, bounds: hostBounds() }); }
+    };
+    ipcRenderer.on('shulkr:state', (_e, st) => {
+      const back = document.getElementById('shulkrBack');
+      if (back && st) back.disabled = !st.canGoBack;
+    });
     ipcRenderer.on('schematics:downloaded', (_e, m) => {
       if (!m || !installInstance || String(m.profileId) !== String(installInstance.id)) return;
-      schematicLog.unshift(m);
-      if (window.notify) {
-        if (!m.ok) notify(m.error || 'The download failed', 'error');
-        else notify(`${m.file} added to ${installInstance.name || 'the instance'}`
-          + (m.compatible === false ? ` -- ${m.mod} cannot read .${m.format}` : ''), m.compatible === false ? 'error' : 'success');
-      }
-      if (schematicPainted) schematicPainted();
+      if (!window.notify) return;
+      if (!m.ok) notify(m.error || 'The download failed', 'error');
+      else notify(`${m.file} added to ${installInstance.name || 'the instance'}`
+        + (m.compatible === false ? ` -- ${m.mod} cannot read .${m.format}` : ''), m.compatible === false ? 'error' : 'success');
     });
+    var schematicSeq = 0;
     async function renderSchematicPanel() {
+      // Already up (the page start asks more than once): it stays as it is.
+      if (shulkrHost && shulkrHost.isConnected) { ipcRenderer.send('shulkr:bounds', { bounds: hostBounds() }); return; }
+      const seq = ++schematicSeq;
+      hideShulkr();
       resultsList.classList.remove('is-loading');
       showCount(null);
       resultsList.innerHTML = '';
-      const box = document.createElement('div');
-      box.className = 'schematic-panel';
-      const head = document.createElement('div');
-      head.className = 'schematic-head';
-      head.innerHTML = '<i class="material-icons">architecture</i><div><div class="schematic-title">Schematics from shulkr</div>'
-        + '<div class="schematic-sub">Builds to place with Litematica, Forgematica or Schematica. Neither Modrinth nor CurseForge has them, so they come from shulkr.com.</div></div>';
-      box.appendChild(head);
-      const how = document.createElement('p');
-      how.className = 'schematic-how';
-      box.appendChild(how);
-      const actions = document.createElement('div');
-      actions.className = 'schematic-actions';
-      box.appendChild(actions);
-      const log = document.createElement('ul');
-      log.className = 'schematic-log';
-      box.appendChild(log);
-      resultsList.appendChild(box);
-
-      const button = (icon, text, primary, onclick) => {
+      const bar = document.createElement('div');
+      bar.className = 'schematic-bar';
+      resultsList.appendChild(bar);
+      const button = (icon, text, cls, onclick, title) => {
         const b = document.createElement('button');
         b.type = 'button';
-        b.className = 'schematic-btn' + (primary ? ' primary' : '');
-        b.innerHTML = `<i class="material-icons">${icon}</i> `;
-        b.append(text);
+        b.className = 'schematic-btn' + (cls ? ' ' + cls : '');
+        b.innerHTML = `<i class="material-icons">${icon}</i>`;
+        if (text) b.append(' ' + text);
+        if (title) b.title = title;
         b.onclick = onclick;
-        actions.appendChild(b);
         return b;
       };
 
       if (!installMode || !installInstance || installInstance.isServer) {
-        how.textContent = 'Choose the instance they are for. shulkr opens in a window of its own, and every schematic you download there goes straight into that instance’s schematics folder.';
-        button('input', 'Choose an instance', true, () => pickTarget.click());
-        schematicPainted = null;
+        // Nowhere to put one yet: the instance first.
+        const box = document.createElement('div');
+        box.className = 'schematic-panel';
+        box.innerHTML = '<div class="schematic-head"><i class="material-icons">architecture</i><div><div class="schematic-title">Schematics from shulkr</div>'
+          + '<div class="schematic-sub">Builds to place with Litematica, Forgematica or Schematica. Neither Modrinth nor CurseForge has them, so they come from shulkr.com, shown right here.</div></div></div>'
+          + '<p class="schematic-how">Choose the instance they are for: what you download goes straight into its schematics folder.</p>';
+        const acts = document.createElement('div');
+        acts.className = 'schematic-actions';
+        acts.appendChild(button('input', 'Choose an instance', 'primary', () => pickTarget.click()));
+        box.appendChild(acts);
+        bar.remove();
+        resultsList.appendChild(box);
         return;
       }
+
+      // The bar: shulkr's own navigation, what the instance reads, and the
+      // instance it goes into.
+      const back = button('arrow_back', '', '', () => ipcRenderer.send('shulkr:nav', { action: 'back' }), 'Back');
+      back.id = 'shulkrBack';
+      back.disabled = true;
+      bar.append(back,
+        button('home', '', '', () => ipcRenderer.send('shulkr:nav', { action: 'home' }), 'All schematics'),
+        button('refresh', '', '', () => ipcRenderer.send('shulkr:nav', { action: 'reload' }), 'Reload'));
+      const how = document.createElement('div');
+      how.className = 'schematic-reads';
+      bar.appendChild(how);
+      bar.append(
+        button('swap_horiz', installInstance.name || 'Instance', '', () => withShulkrAway(() => pickTarget.click()), 'Downloads go into this instance -- click to change'),
+        button('open_in_new', '', '', () => ipcRenderer.send('shulkr:nav', { action: 'external' }), 'Open this page in your browser'));
+
       let feats = null;
       try { feats = await ipcRenderer.invoke('instance:features', { profileId: installInstance.id }); } catch { }
+      if (seq !== schematicSeq) return;               // drawn again meanwhile
       const mod = feats && feats.schematicMod;
       const reads = mod && SCHEMATIC_READS[mod.id];
-      const into = installInstance.name || 'this instance';
-      how.textContent = `shulkr opens in a window of its own. Download any build there and it goes straight into ${into}’s schematics folder. `
-        + (reads ? `${reads.name} reads ${reads.reads}${reads.best ? ` -- pick ${reads.best} under “Choose format” on the Download button` : ''}.`
-          : 'No schematic mod is installed in it yet; .litematic is what Litematica reads.');
-      button('open_in_new', 'Browse shulkr', true, async () => {
-        const r = await ipcRenderer.invoke('shulkr:open', { profileId: installInstance.id });
-        if (r && !r.success && window.notify) notify(r.error || 'shulkr could not be opened', 'error');
-      });
-      button('swap_horiz', `Into ${into} -- change`, false, () => pickTarget.click());
+      how.textContent = reads
+        ? `${reads.name} reads ${reads.reads}${reads.best ? ` -- pick ${reads.best} under “Choose format”` : ''}`
+        : 'No schematic mod installed yet';
       if (!mod) {
-        const ib = button('download', 'Install a schematic mod', false, async () => {
+        const ib = button('download', 'Install one', 'primary', async () => {
           ib.disabled = true;
           const r = await ipcRenderer.invoke('instance:installHelperMod', { profileId: installInstance.id, kind: 'schematic' });
           ib.disabled = false;
           if (r && r.success) { if (window.notify) notify(`Installed ${r.installed.join(', ')}`, 'success'); renderSchematicPanel(); }
           else if (window.notify) notify(r && r.none ? `No schematic mod has a build for ${installInstance.loader} ${installInstance.version}` : ((r && r.error) || 'It could not be installed'), 'error');
         });
+        how.after(ib);
       }
-      schematicPainted = () => {
-        log.innerHTML = '';
-        for (const m of schematicLog) {
-          const li = document.createElement('li');
-          li.className = m.ok ? (m.compatible === false ? 'warn' : 'ok') : 'bad';
-          li.textContent = m.ok ? `${m.file}${m.compatible === false ? ` -- ${m.mod} cannot read .${m.format}` : ''}` : (m.error || 'Failed');
-          log.appendChild(li);
-        }
-      };
-      schematicPainted();
-    }
 
+      // Where the site goes: the rest of the results area.
+      shulkrHost = document.createElement('div');
+      shulkrHost.className = 'shulkr-host';
+      shulkrHost.innerHTML = '<div class="shulkr-loading">Loading shulkr…</div>';
+      resultsList.appendChild(shulkrHost);
+      const host = shulkrHost;
+      const r = await ipcRenderer.invoke('shulkr:show', { profileId: installInstance.id, bounds: hostBounds() });
+      if (seq !== schematicSeq || host !== shulkrHost) return;
+      if (!r || !r.success) {
+        shulkrHost.innerHTML = `<div class="shulkr-loading">${(r && r.error) || 'shulkr could not be shown'}</div>`;
+        return;
+      }
+      back.disabled = !r.canGoBack;
+      // Kept on the host as the window and the page change size.
+      const send = () => { if (shulkrHost) ipcRenderer.send('shulkr:bounds', { bounds: hostBounds() }); };
+      shulkrTrack = new ResizeObserver(send);
+      shulkrTrack.observe(shulkrHost);
+      shulkrTrack.onResize = send;
+      window.addEventListener('resize', send);
+    }
     // Modrinth pings the servers itself and exposes the result on the v3
     // project's `minecraft_java_server.ping` — use that for a live online count.
     async function enhanceServerCard(proj, metaEl, downloads, follows) {

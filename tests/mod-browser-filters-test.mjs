@@ -24,7 +24,7 @@ const open = async (query = "") => {
   await p.addInitScript(STUB);
   await p.addInitScript(() => {
     localStorage.setItem("modProvider", "modrinth");
-    window.__urls = []; window.__calls = [];
+    window.__urls = []; window.__calls = []; window.__sent = [];
     const hits = Array.from({ length: 20 }, (_, i) => ({ project_id: "p" + i, slug: "p" + i, title: "Mod " + i, author: "a", downloads: 10, versions: ["1.21.4"], categories: ["fabric"], icon_url: "" }));
     window.fetch = async (u, o) => {
       window.__urls.push(String(u));
@@ -35,10 +35,12 @@ const open = async (query = "") => {
     const real = ipc.invoke, handlers = {};
     ipc.on = (ch, fn) => { (handlers[ch] = handlers[ch] || []).push(fn); };
     window.__emit = (ch, m) => (handlers[ch] || []).forEach(f => f({}, m));
+    const realSend = ipc.send;
+    ipc.send = (ch, a) => { window.__sent.push([ch, a]); return realSend && realSend.call(ipc, ch, a); };
     ipc.invoke = async (ch, a) => {
       window.__calls.push([ch, a]);
       if (ch === "instance:features") return { schematicMod: { id: "litematica", name: "Litematica" }, schematicMod2: null };
-      if (ch === "shulkr:open") return { success: true };
+      if (ch === "shulkr:show") return { success: true, canGoBack: false };
       return real(ch, a);
     };
   });
@@ -89,20 +91,29 @@ check("CurseForge has neither side nor licence filters", [await shown(p, ".env-f
 await p.close();
 
 // ── Schematic ──
+// shulkr itself, shown where the results go: main.js lays a view of the site
+// over #modrinthResults' host and keeps it there.
 p = await open("?install=1&type=schematic&instanceId=s1&name=Survival&loader=fabric&version=1.21.4");
 check("Schematic is not a search: no filters, no pages, no search box", [await shown(p, "#filterRow"), await shown(p, ".mb-status"), await shown(p, ".top-row")], [false, false, false]);
-check("its panel says what the instance's mod reads",
-  await p.$eval(".schematic-how", e => /Litematica reads \.litematic/.test(e.textContent)), true);
-check("its buttons", await p.$$eval(".schematic-btn", bs => bs.map(x => x.textContent.replace(/^\S+ /, "").trim())), ["Browse shulkr", "Into Survival -- change"]);
-await p.click(".schematic-btn.primary");
-await p.waitForTimeout(200);
-check("Browse shulkr opens it for this instance", await p.evaluate(() => window.__calls.filter(c => c[0] === "shulkr:open").map(c => c[1])), [{ profileId: "s1" }]);
-await p.evaluate(() => {
-  __emit("schematics:downloaded", { profileId: "s1", ok: true, file: "castle.litematic", format: "litematic", compatible: true, mod: "Litematica" });
-  __emit("schematics:downloaded", { profileId: "other", ok: true, file: "not-mine.schem", format: "schem", compatible: true });
-});
-await p.waitForTimeout(100);
-check("what is downloaded there is listed, for this instance only", await p.$$eval(".schematic-log li", ls => ls.map(l => [l.className, l.textContent])), [["ok", "castle.litematic"]]);
+await p.waitForTimeout(400);
+const show = await p.evaluate(() => window.__calls.filter(c => c[0] === "shulkr:show").map(c => c[1]));
+const host = await p.$eval(".shulkr-host", e => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
+// Where it was last put: shown, then moved as the page settles.
+const last = await p.evaluate(() => (window.__sent.filter(s => s[0] === "shulkr:bounds").map(s => s[1].bounds).pop()) || null);
+check("shulkr is shown in the page once, laid exactly over the results area, for this instance",
+  [show.length, show[0] && show[0].profileId, JSON.stringify(last || show[0].bounds) === JSON.stringify(host), host.width > 600 && host.height > 300], [1, "s1", true, true]);
+check("its bar says what the instance's mod reads", await p.$eval(".schematic-reads", e => /Litematica reads \.litematic/.test(e.textContent)), true);
+check("and has shulkr's back, home and reload, the instance, and open in the browser",
+  await p.$$eval(".schematic-bar .schematic-btn", bs => bs.map(x => x.title || x.textContent.trim())),
+  ["Back", "All schematics", "Reload", "Downloads go into this instance -- click to change", "Open this page in your browser"]);
+await p.setViewportSize({ width: 1100, height: 700 });
+await p.waitForTimeout(300);
+const moved = await p.evaluate(() => window.__sent.filter(s => s[0] === "shulkr:bounds").map(s => s[1].bounds).pop());
+const host2 = await p.$eval(".shulkr-host", e => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
+check("it follows the area when the window changes size", JSON.stringify(moved) === JSON.stringify(host2), true);
+await p.click('#typeTabs .tab[data-type="mod"]');
+await p.waitForTimeout(300);
+check("and goes away on any other kind", await p.evaluate(() => window.__sent.some(s => s[0] === "shulkr:hide")), true);
 await p.close();
 
 p = await open();

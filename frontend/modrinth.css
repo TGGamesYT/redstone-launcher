@@ -612,3 +612,17 @@ body.mode-schematic #searchPagination .top-row { display: none !important; }
   background: var(--base-color);
   border-color: var(--secondary-color);
 }
+
+/* Schematics: shulkr itself, shown where the results go (main.js lays the
+   site over .shulkr-host), with a bar of its own above it. */
+body.mode-schematic #modrinthResults { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.schematic-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 0 0 auto; }
+.schematic-bar .schematic-btn.schematic-btn { height: 32px; padding: 0 10px; }
+.schematic-bar .schematic-btn:disabled { opacity: 0.4; cursor: default; }
+.schematic-reads { flex: 1; min-width: 160px; font-size: 12px; opacity: 0.8; padding: 0 6px; }
+.shulkr-host {
+  flex: 1 1 auto; min-height: 240px; position: relative;
+  border-radius: calc(var(--border-radius) * 0.5); overflow: hidden;
+  border: 1px solid var(--border-dark); background: var(--very-dark);
+}
+.shulkr-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: 0.7; font-size: 14px; }

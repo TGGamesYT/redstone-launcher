@@ -42,6 +42,15 @@ started.
       pages fit the same; Chromium takes it, and "Wild illness" measures the
       game's own 53 pixels. Waits on the Minecraft EULA. The name tag uses
       the game's glyphs with it.
+- [x] **shulkr in the mod browser itself, not a window.** The site is shown
+      where the results go: a WebContentsView main.js lays exactly over the
+      results area and keeps there as it resizes (shulkr:show / bounds /
+      hide), gone on any other kind or page. Not an <iframe>: the launcher's
+      frames run with Node, and a remote site must never be one of them --
+      the view has its own sandboxed renderer and session. A bar above it has
+      shulkr's back / home / reload, what the instance's mod reads, the
+      instance downloads go into, and open-in-browser. Downloads still land
+      in the instance's schematics folder.
 
 ---
 
