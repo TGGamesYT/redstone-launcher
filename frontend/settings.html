@@ -990,6 +990,7 @@
         <option value="Times New Roman">Times New Roman</option>
         <option value="System">System</option>
         <option value="Custom">Custom</option>
+        <option value="Game">From the game</option>
       </select>
       <!-- System: any installed font, by name. Custom: a font file, copied
            into the launcher's data folder (font:pick in main.js). -->
@@ -1003,6 +1004,12 @@
         .font-sys-list div { padding: 4px 10px; cursor: pointer; white-space: nowrap; }
         .font-sys-list div:hover, .font-sys-list div.on { background: var(--menu-hover-bg); }
       </style>
+      <!-- From the game: Minecraft's own font, read out of the game's files
+           and made into a font file (backend/game-font.js, font:fromGame). -->
+      <div id="font-game-row" style="display:none;margin-top:8px;">
+        <button type="button" id="font-game-build">Read it again</button>
+        <span id="font-game-name" class="slider-value" style="margin-left:8px;opacity:0.8;"></span>
+      </div>
       <div id="font-custom-row" style="display:none;margin-top:8px;">
         <button type="button" id="font-custom-pick">Choose a font file…</button>
         <span id="font-custom-name" class="slider-value" style="margin-left:8px;opacity:0.8;"></span>
@@ -1359,7 +1366,7 @@
     // save they have to follow.
     const THEME_KEYS = [
       'baseColor', 'secondaryColor', 'thirdColor', 'autoThird', 'textColor',
-      'font', 'systemFont', 'customFontFile', 'customFontName', 'borderRadius', 'themeBrightness', 'background',
+      'font', 'systemFont', 'customFontFile', 'customFontName', 'gameFontFile', 'gameFontVersion', 'borderRadius', 'themeBrightness', 'background',
       'customCss', 'devMode',
     ];
     let _barsSoon = null;
@@ -1477,7 +1484,7 @@
       // A theme that is somehow empty still changes the colours, so the
       // fields a theme always has are covered whatever it says.
       for (const k of ['baseColor', 'secondaryColor', 'thirdColor', 'autoThird',
-        'textColor', 'font', 'systemFont', 'customFontFile', 'customFontName', 'borderRadius']) keys.add(k);
+        'textColor', 'font', 'systemFont', 'customFontFile', 'customFontName', 'gameFontFile', 'gameFontVersion', 'borderRadius']) keys.add(k);
       if (t && t.include && t.include.background) keys.add('background');
       if (t && t.include && t.include.layout) keys.add('homeLayout');
       if (t && t.include && t.include.blur !== false && t.theme && 'interfaceBlur' in t.theme) keys.add('interfaceBlur');
@@ -2038,9 +2045,37 @@
       const showFontRows = () => {
         sysRow.style.display = fontSelect.value === 'System' ? '' : 'none';
         fileRow.style.display = fontSelect.value === 'Custom' ? '' : 'none';
+        document.getElementById('font-game-row').style.display = fontSelect.value === 'Game' ? '' : 'none';
         const f = getSetting('customFontName');
         fileName.textContent = f ? f : 'none chosen';
+        const gv = getSetting('gameFontVersion');
+        document.getElementById('font-game-name').textContent = gv ? `Minecraft ${gv}'s font` : '';
       };
+      // Minecraft's own font, out of the game's files. Reading those waits on
+      // the Minecraft EULA, accepted on the welcome screen -- asked here if it
+      // somehow was not.
+      const buildGameFont = async () => {
+        const name = document.getElementById('font-game-name');
+        const btn = document.getElementById('font-game-build');
+        btn.disabled = true;
+        name.textContent = 'Reading the game\u2019s font…';
+        let r = await ipcRenderer.invoke('font:fromGame').catch(e => ({ success: false, error: e.message }));
+        if (r && r.needsEula) {
+          const ok = await uiConfirm('Reading the font out of the game\u2019s files needs the Minecraft End User License Agreement accepted (minecraft.net/eula). Accept it?', { title: 'Minecraft EULA', ok: 'I accept' });
+          if (ok) { await ipcRenderer.invoke('eula:accept'); r = await ipcRenderer.invoke('font:fromGame').catch(e => ({ success: false, error: e.message })); }
+        }
+        btn.disabled = false;
+        if (!r || !r.success) {
+          name.textContent = '';
+          if (r && !r.needsEula) alert((r && r.error) || 'The font could not be read');
+          if (!getSetting('gameFontFile')) { fontSelect.value = getSetting('font') === 'Game' ? 'Pixel' : (getSetting('font') || 'Pixel'); showFontRows(); }
+          return;
+        }
+        settings.gameFontFile = r.file; settings.gameFontVersion = r.version;
+        saveFont({ font: 'Game', gameFontFile: r.file, gameFontVersion: r.version });
+        showFontRows();
+      };
+      document.getElementById('font-game-build').addEventListener('click', buildGameFont);
       // "Custom" used to mean a system font and named none; with no file
       // chosen it is shown as what it was.
       fontSelect.value = getSetting('font') === 'Custom' && !getSetting('customFontFile') ? 'System' : getSetting('font');
@@ -2049,6 +2084,7 @@
       fontSelect.addEventListener('change', () => {
         showFontRows();
         if (fontSelect.value === 'Custom' && !getSetting('customFontFile')) return document.getElementById('font-custom-pick').click();
+        if (fontSelect.value === 'Game' && !getSetting('gameFontFile')) return buildGameFont();
         saveFont({ font: fontSelect.value });
       });
       let sysTimer = null;

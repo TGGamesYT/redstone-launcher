@@ -41,6 +41,15 @@ let p = await open({ font: "System", systemFont: "DejaVu Sans" });
 check("System uses the installed font named", await p.evaluate(() => getComputedStyle(document.getElementById("t")).fontFamily), '"DejaVu Sans", sans-serif');
 await p.close();
 
+p = await open({ font: "Game", gameFontFile: FILE, gameFontVersion: "1.21.4" });
+check("From the game uses the font read out of the game, with the bundled pixel face behind it",
+  await p.evaluate(async () => { await document.fonts.load("16px LauncherCustomFont"); return [getComputedStyle(document.getElementById("t")).fontFamily, document.fonts.check("16px LauncherCustomFont")]; }),
+  ["LauncherCustomFont, Pixel, sans-serif", true]);
+await p.close();
+p = await open({ font: "Game" });
+check("and the bundled pixel face until it has been read", await p.evaluate(() => getComputedStyle(document.getElementById("t")).fontFamily), "Pixel");
+await p.close();
+
 p = await open({ font: "Custom", customFontFile: FILE, customFontName: "my font" });
 check("Custom loads the chosen file, from another folder, with a space in its path",
   await p.evaluate(async () => { await document.fonts.load("16px LauncherCustomFont"); return [getComputedStyle(document.getElementById("t")).fontFamily, document.fonts.check("16px LauncherCustomFont")]; }),

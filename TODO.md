@@ -33,6 +33,15 @@ started.
       -- or "Later". Then the shell, and the tour as before (which no longer
       offers a sign-in when there is an account). Someone updating who is
       already signed in only sees the EULA.
+- [x] **Font option "From the game".** Minecraft's own font, read out of the
+      game's files like the version icons are (the newest version on the
+      computer, or the latest release read in place), and written as a
+      TrueType font (backend/game-font.js): the game's font description and
+      its glyph bitmaps, every lit run of pixels a square outline, advances
+      by the game's rule (width + 1). Sized like the bundled pixel font so the
+      pages fit the same; Chromium takes it, and "Wild illness" measures the
+      game's own 53 pixels. Waits on the Minecraft EULA. The name tag uses
+      the game's glyphs with it.
 
 ---
 

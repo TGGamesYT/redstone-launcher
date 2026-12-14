@@ -52,6 +52,10 @@
     const familyFor = (s) => {
       s = s || {};
       if (s.font === 'Custom' && s.customFontFile) { ensureFace(s.customFontFile); return `'${FACE}', sans-serif`; }
+      // Minecraft's own font, read out of the game (backend/game-font.js);
+      // the bundled pixel face behind it for anything it does not have.
+      if (s.font === 'Game' && s.gameFontFile) { ensureFace(s.gameFontFile); return `'${FACE}', Pixel, sans-serif`; }
+      if (s.font === 'Game') return 'Pixel';
       if (s.font === 'System' || s.font === 'Custom') {
         const n = String(s.systemFont || '').replace(/["'\\;{}]/g, '').trim();
         return n ? `"${n}", sans-serif` : 'sans-serif';

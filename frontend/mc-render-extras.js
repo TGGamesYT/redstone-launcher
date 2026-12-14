@@ -220,6 +220,9 @@
   // otherwise the chosen face, drawn as text. "Sharp font" (Settings) decides
   // whether its edges are hard or smoothed.
   function uiFont() {
+    // The game's own font (Settings, "From the game") is the same glyphs the
+    // pixel tag is drawn from, so it gets the pixel tag.
+    try { if (JSON.parse(localStorage.getItem('launcherTheme') || '{}').font === 'Game') return 'Pixel'; } catch { /* no theme yet */ }
     let f = '';
     try { f = getComputedStyle(document.documentElement).getPropertyValue('--text-font'); } catch { /* none */ }
     // The first family of the list ("'LauncherCustomFont', sans-serif").

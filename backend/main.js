@@ -51,6 +51,7 @@ import { createRequire } from 'module';
 import { screenSkinPixels } from './skinFilter.js';
 import * as iconModels from './icon-models.js';
 import * as helperMods from './helper-mods.js';
+import * as gameFont from './game-font.js';
 // cachedJarPath says where the client jar for a version is kept. The default
 // skins are cut out of that jar, and buildDefaultSkins() called it without it
 // ever having been imported -- so every run threw ReferenceError, landed in
@@ -1145,6 +1146,25 @@ ipcMain.handle('app:relaunch', (event, { page } = {}) => {
 // A font file for the launcher's text: picked, checked to be a font, and
 // copied into the launcher's own data folder so it does not depend on the
 // original staying where it was.
+// "From the game": Minecraft's own font, made into a font file out of a
+// version's files (backend/game-font.js) -- the newest version this computer
+// has, or the latest release read in place. Waits on the Minecraft EULA.
+ipcMain.handle('font:fromGame', async (event, { version } = {}) => {
+  if (!eulaAccepted()) return { success: false, needsEula: true };
+  try {
+    const v = version || await iconModels.defaultVersion();
+    if (!v) return { success: false, error: "No Minecraft version is known yet -- connect to the internet once" };
+    const jar = await iconModels.jarSource(v);
+    if (!jar) return { success: false, error: `Minecraft ${v}'s files could not be read` };
+    const { ttf, glyphs } = await gameFont.buildGameFont((p) => jar.get(p), { family: `Minecraft ${v}` });
+    const dir = path.join(dataDir, 'fonts');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `minecraft-${String(v).replace(/[^\w.-]/g, '_')}.ttf`);
+    fs.writeFileSync(file, ttf);
+    return { success: true, file, version: v, glyphs };
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
+
 ipcMain.handle('font:pick', async (event) => {
   const win = BrowserWindow.fromWebContents(event.sender) || undefined;
   const r = await dialog.showOpenDialog(win, {
@@ -7421,7 +7441,7 @@ ipcMain.handle("suggest:mine", async () => suggestCall({ op: "mine" }));
 // What a theme is, always: how the launcher is coloured and lettered.
 const THEME_FIELDS = [
   "baseColor", "secondaryColor", "thirdColor", "autoThird",
-  "textColor", "font", "systemFont", "customFontFile", "customFontName", "borderRadius",
+  "textColor", "font", "systemFont", "customFontFile", "customFontName", "gameFontFile", "gameFontVersion", "borderRadius",
   // How bright the theme is, which is as much a part of how it looks as
   // the colours it is made of.
   "themeBrightness",
