@@ -1592,7 +1592,11 @@
         const put = (n) => { if (sec) sec.scrollTop = y; if (n > 0 && sec && Math.abs(sec.scrollTop - y) > 2) setTimeout(() => put(n - 1), 100); };
         requestAnimationFrame(() => put(20));
       }
-      else {
+      // No panel to come back to: the one the markup starts with. (This was
+      // the `else` of the scroll check above, so coming back to a panel with
+      // no scroll to restore showed that panel and then marked the first tab
+      // as the selected one.)
+      if (!openOn) {
         markSwitcher(switcherBtns.find(b => {
           const sec = document.getElementById(b.dataset.section);
           return sec && sec.classList.contains('active');

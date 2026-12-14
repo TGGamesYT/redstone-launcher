@@ -32,6 +32,10 @@ started.
       project recorded, and the Build tab took that as nothing to build. The
       project is the Gradle build above that folder, and is worked out from
       it when the details open.
+- [x] **Settings comes back on the last panel with the first tab marked.**
+      Marking the first tab was the `else` of "is there a scroll position to
+      restore", so a panel remembered with no scroll was shown and then the
+      wrong tab marked. It runs only when there is no panel to come back to.
 
 ---
 
