@@ -36,6 +36,11 @@ started.
       Marking the first tab was the `else` of "is there a scroll position to
       restore", so a panel remembered with no scroll was shown and then the
       wrong tab marked. It runs only when there is no panel to come back to.
+- [x] **The theme in use was not marked; saving needed a name.** Which theme
+      is in use is kept (activeTheme: a built-in key or a saved id) and marked
+      in both lists. Saving with the name left empty updates the theme in
+      use, keeping its name -- or, for a built-in one, which is never
+      changed, saves a new theme named after it ("Lapis (mine)").
 
 ---
 

@@ -7687,10 +7687,21 @@ function verifyThemeAuthor(file, publicKey) {
 
 ipcMain.handle("theme:list", () => ({ success: true, themes: loadThemes() }));
 
-ipcMain.handle("theme:save", async (event, { name, icon, include } = {}) => {
-  const clean = String(name || "").trim().slice(0, 60);
-  if (!clean) return { success: false, error: "Give the theme a name" };
+// Which theme is the one in use, so the lists can mark it and a save with no
+// name can mean "this one": "saved:<id>" or "builtin:<key>" (settings.html).
+ipcMain.handle("theme:active", () => ({ active: settings.get("activeTheme", null) }));
+ipcMain.handle("theme:setActive", (event, { active } = {}) => {
+  if (active) settings.set("activeTheme", String(active)); else settings.delete("activeTheme");
+  return { success: true };
+});
+
+ipcMain.handle("theme:save", async (event, { name, id, icon, include } = {}) => {
   const list = loadThemes();
+  // Saved over an existing one (no name given, and it is the one in use): the
+  // same theme, same name, with what the launcher looks like now.
+  const over = id ? list.find(t => t.id === id) : null;
+  const clean = String(name || (over && over.name) || "").trim().slice(0, 60);
+  if (!clean) return { success: false, error: "Give the theme a name" };
   const inc = { ...DEFAULT_INCLUDE, ...(include || {}) };
   const theme = currentThemeData(inc);
   // What a theme takes with it is decided HERE, when it is saved -- not when
@@ -7714,9 +7725,11 @@ ipcMain.handle("theme:save", async (event, { name, icon, include } = {}) => {
     // something to a launcher old enough to only know about one picture.
     wallpaper: (wallpapers && wallpapers[0]) || null,
   };
-  const at = list.findIndex(t => t.name.toLowerCase() === clean.toLowerCase());
+  const at = over ? list.indexOf(over) : list.findIndex(t => t.name.toLowerCase() === clean.toLowerCase());
   if (at >= 0) { entry.id = list[at].id; list[at] = entry; } else list.push(entry);
   if (!saveThemes(list)) return { success: false, error: "The theme could not be saved" };
+  // What was just saved is what the launcher looks like: it is the one in use.
+  settings.set("activeTheme", `saved:${entry.id}`);
   return { success: true, themes: list, theme: entry, note: wallpaperNote };
 });
 
@@ -7729,6 +7742,7 @@ ipcMain.handle("theme:delete", (event, { id } = {}) => {
 ipcMain.handle("theme:apply", async (event, { id } = {}) => {
   const t = loadThemes().find(x => x.id === id);
   if (!t) return { success: false, error: "That theme is gone" };
+  settings.set("activeTheme", `saved:${t.id}`);
   const applied = {};
   for (const k of THEME_ALL_FIELDS) if (k in t.theme) applied[k] = t.theme[k];
 

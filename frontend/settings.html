@@ -169,6 +169,17 @@
       box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
     }
 
+    /* The theme in use. */
+    .theme-btn.selected {
+      border-color: var(--text-color);
+      box-shadow: 0 0 0 2px var(--secondary-color), 0 2px 10px rgba(0, 0, 0, 0.5);
+      position: relative;
+    }
+    .theme-btn.selected::after {
+      content: 'check_circle'; font-family: 'Material Icons'; font-size: 18px; line-height: 1;
+      position: absolute; top: 6px; left: 6px; color: var(--text-color);
+    }
+
     .theme-btn:hover {
       transform: translateY(-2px);
       border-color: var(--third-color);
@@ -869,7 +880,7 @@
       </div>
 
       <div class="theme-actions">
-        <input type="text" id="theme-save-name" placeholder="Name this theme" maxlength="60">
+        <input type="text" id="theme-save-name" placeholder="Name it, or leave empty to update the one in use" maxlength="60">
         <button type="button" id="theme-save">Save</button>
         <button type="button" id="theme-export">Export…</button>
         <button type="button" id="theme-import">Import…</button>
@@ -1968,11 +1979,25 @@
         textColor: ['text-color', 'text-color-code']
       };
 
+      // The theme in use, marked in whichever list it is in: "builtin:<key>"
+      // or "saved:<id>". A save with no name is a save of this one.
+      let activeTheme = null;
+      const markActiveTheme = () => {
+        document.querySelectorAll('.theme-btn[data-theme-key]').forEach(b => b.classList.toggle('selected', b.dataset.themeKey === activeTheme));
+      };
+      const setActiveTheme = (key) => {
+        activeTheme = key || null;
+        ipcRenderer.invoke('theme:setActive', { active: activeTheme }).catch(() => { });
+        markActiveTheme();
+      };
+      ipcRenderer.invoke('theme:active').then(r => { activeTheme = (r && r.active) || null; markActiveTheme(); }).catch(() => { });
+
       const themeList = document.getElementById('theme-list');
       if (themeList) {
         Object.entries(themes).forEach(([key, theme]) => {
           const btn = document.createElement('div');
           btn.className = 'theme-btn';
+          btn.dataset.themeKey = `builtin:${key}`;
           btn.innerHTML = `
       <span>${theme.name}</span>
       <div class="theme-colors">
@@ -2027,6 +2052,7 @@
             localStorage.setItem('launcherTheme', JSON.stringify({ ...cached, ...themeUpdate }));
             updateThirdColor(true);
             themeColorsChanged();
+            setActiveTheme(`builtin:${key}`);
           });
 
           themeList.appendChild(btn);
@@ -2498,6 +2524,7 @@
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'theme-btn';
+          btn.dataset.themeKey = `saved:${t.id}`;
           const sw = (c) => `<div class="theme-swatch" style="background:${c || '#000'}"></div>`;
           const who = t.author
             ? `<span class="theme-author">by ${t.author.name}</span>`
@@ -2559,10 +2586,13 @@
             // to change eight values. The theme itself is already applied
             // everywhere by now; only these controls were behind.
             if (window.__adoptSettings) window.__adoptSettings(r.theme || null);
+            activeTheme = `saved:${t.id}`;
+            markActiveTheme();
             if (window.notify) notify(`Applied "${t.name || 'theme'}"`, 'success');
           });
           savedList.appendChild(btn);
         }
+        markActiveTheme();
       }
 
       ipcRenderer.invoke('theme:list').then(r => drawSavedThemes(r && r.themes)).catch(() => { });
@@ -2605,14 +2635,29 @@
 
       document.getElementById('theme-save').addEventListener('click', async () => {
         const nameEl = document.getElementById('theme-save-name');
-        const name = nameEl.value.trim();
-        if (!name) { if (window.notify) notify('Give the theme a name first', 'error'); return; }
-        const r = await ipcRenderer.invoke('theme:save', { name, include: themeIncludes() });
+        let name = nameEl.value.trim();
+        // No name: the theme in use, saved as it looks now -- unless that is
+        // one of the built-in ones, which are not changed; that becomes a
+        // theme of its own, named after it.
+        let id = null;
+        if (!name) {
+          const list = ((await ipcRenderer.invoke('theme:list').catch(() => null)) || {}).themes || [];
+          const saved = activeTheme && activeTheme.startsWith('saved:') ? list.find(t => `saved:${t.id}` === activeTheme) : null;
+          if (saved) id = saved.id;
+          else {
+            const base = activeTheme && activeTheme.startsWith('builtin:') && themes[activeTheme.slice(8)] ? `${themes[activeTheme.slice(8)].name} (mine)` : 'My theme';
+            const taken = new Set(list.map(t => t.name.toLowerCase()));
+            name = base;
+            for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} ${n}`;
+          }
+        }
+        const r = await ipcRenderer.invoke('theme:save', { name, id, include: themeIncludes() });
         if (!r || !r.success) { if (window.notify) notify((r && r.error) || 'It could not be saved', 'error'); return; }
         nameEl.value = '';
+        activeTheme = r.theme ? `saved:${r.theme.id}` : activeTheme;
         drawSavedThemes(r.themes);
         if (r.note && window.notify) notify(r.note, 'error');
-        if (window.notify) notify(`Saved "${name}"`, 'success');
+        if (window.notify) notify(id ? `Updated "${r.theme.name}"` : `Saved "${r.theme ? r.theme.name : name}"`, 'success');
       });
 
       document.getElementById('theme-export').addEventListener('click', async () => {
