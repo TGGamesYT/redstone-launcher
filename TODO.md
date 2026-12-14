@@ -32,6 +32,23 @@ started.
 - [x] The CurseForge-code import wrote temp files to %APPDATA%\.yourApp (a
       template leftover); it uses the launcher's own folder.
 
+- [x] **Setup lets you finish with no account, and Play just says "add a
+      player".** Setup only asked at one point, which skipping the welcome or
+      "Later" passed by, and Play only wrote "Select a player first!" on its
+      own button. need-account.js backs every Play now: no account offers to
+      sign in, accounts but none picked picks the first and plays. Setup ends
+      by asking if no account was added, however it ended.
+- [x] **An instance made from a mod asks about its dependencies.** It showed
+      the popup an install into an existing instance shows; an instance made
+      to run that mod now gets its required dependencies without asking.
+- [x] **Version icons only drawn when a picker first asks.** Each version was
+      drawn separately from its own game files -- reading each one, and
+      starting a 25-40 MB download of each -- though most versions share an
+      icon with the listed one before them. Now an icon is drawn once, from
+      the version it comes from, and shared; and the shell draws them all in
+      the background soon after start, reading the few files needed instead of
+      downloading whole jars (frontend/icon-warmup.js).
+
 ---
 
 ## 0. Round 94

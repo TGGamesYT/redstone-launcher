@@ -31,6 +31,7 @@
   };
 
   const pending = new Map();
+  const drawing = new Map();
   // What each version resolved to, kept for the session so going back to a
   // page does not ask the main process all over again. sessionStorage rather
   // than memory: every page change is a new window, and the answer -- a file:
@@ -55,7 +56,7 @@
   // answer is already to hand.
   const filePaths = new Map();
 
-  async function get(version, instanceId = null) {
+  async function get(version, instanceId = null, { warm = false } = {}) {
     const v = String(version || '').trim();
     if (!v || !ipcRenderer) return null;
     const key = `${v}|${instanceId ?? ''}`;
@@ -63,7 +64,7 @@
     if (remembered[key]) return remembered[key];
     const p = (async () => {
       let r;
-      try { r = await ipcRenderer.invoke('icon:versionIcon', { version: v, profileId: instanceId }); }
+      try { r = await ipcRenderer.invoke('icon:versionIcon', { version: v, profileId: instanceId, warm }); }
       catch { return null; }
       if (!r) return null;
       // Drawn before: a file: URL to the picture on disk, which the window
@@ -74,13 +75,23 @@
       if (r.dataUrl) return r.dataUrl;
       if (r.kind !== 'model' || !r.draw) return FALLBACK[r.kind] || FALLBACK.release;
       if (!window.BlockRender) return FALLBACK.release;
-      const d = r.draw;
-      const url = await window.BlockRender.render(d, {
-        size: 256, rotX: d.rotX || 0, rotY: d.rotY || 0, uvlock: !!d.uvlock,
-      });
-      if (!url) return FALLBACK.release;
-      ipcRenderer.invoke('icon:storeVersionIcon', { version: v, dataUrl: url }).catch(() => { });
-      return url;
+      // One drawing per icon: versions that show the same block (r.cacheAs)
+      // wait for the one already being drawn instead of each drawing it.
+      const src = r.cacheAs || v;
+      if (drawing.has(src)) return drawing.get(src);
+      const job = (async () => {
+        const d = r.draw;
+        const url = await window.BlockRender.render(d, {
+          size: 256, rotX: d.rotX || 0, rotY: d.rotY || 0, uvlock: !!d.uvlock,
+        });
+        if (!url) return FALLBACK.release;
+        // Kept under the version it was drawn from, which every version
+        // showing the same block shares.
+        try { await ipcRenderer.invoke('icon:storeVersionIcon', { version: src, dataUrl: url }); } catch { }
+        return url;
+      })();
+      drawing.set(src, job);
+      try { return await job; } finally { drawing.delete(src); }
     })();
     pending.set(key, p);
     p.then(url => remember(key, url)).catch(() => { });

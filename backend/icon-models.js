@@ -101,8 +101,11 @@ export async function jarSource(version) {
 // recently used go first.
 const JARS_KEPT = 6;
 const _keeping = new Set();
+// Above zero while icons are being warmed up: see versionIcon.
+let _noKeep = 0;
 
 function keepJarForNextTime(version, url, sha1, size) {
+  if (_noKeep > 0) return;
   if (_keeping.has(version)) return;
   _keeping.add(version);
   const dest = MA.cachedJarPath(version);
@@ -2093,13 +2096,29 @@ function sweepOldRenders(dir) {
  * the result back through storeVersionIcon so the next instance created on
  * that version costs nothing.
  */
-export async function versionIcon({ version, profileId = null }) {
+export async function versionIcon({ version, profileId = null, warm = false }) {
+  // Warming them all up at start (frontend/icon-warmup.js) reads each jar's
+  // few files in place and does not download whole jars to keep: that would
+  // be one 25-40 MB download per version.
+  if (warm) _noKeep++;
+  try { return await versionIconInner({ version, profileId }); }
+  finally { if (warm) _noKeep--; }
+}
+async function versionIconInner({ version, profileId = null }) {
   const r = await VI.resolveVersionIcon(version);
   if (r.kind !== 'model') return r;
 
+  // Drawn once per icon, not once per version. Every version from a listed
+  // one up to the next shows the same block, so it is drawn from the listed
+  // version's own files and kept under its name -- which used to be done
+  // separately for each of them, reading each one's game files, and is what
+  // made the version picker crawl the first time it was opened.
+  const src = r.from || version;
+  r.cacheAs = src;
+
   sweepOldRenders('version-icons');
   try {
-    const f = iconCacheFile(version);
+    const f = iconCacheFile(src);
     await fsp.access(f);
     // A file: URL rather than the bytes. The picture is already on disk and
     // the window can read it straight off, so the second time a page wants it
@@ -2112,14 +2131,14 @@ export async function versionIcon({ version, profileId = null }) {
   const id = r.modelKind === 'item'
     ? `minecraft:item/${r.name}`
     : `minecraft:${r.name}`;
-  const desc = await describeModel({ profileId, version, id });
+  const desc = await describeModel({ profileId, version: src, id });
   if (desc.error && r.modelKind === 'item') {
     // 1.21.4 moved item models behind a definition file; follow it.
-    const st = await stackFor({ profileId, version });
+    const st = await stackFor({ profileId, version: src });
     const def = st && await st.models.json(MA.itemDefPath(`minecraft:${r.name}`));
     const via = def && MA.modelFromItemDef(def);
     if (via && (via.model || via.base)) {
-      const second = await describeModel({ profileId, version, id: via.model || via.base });
+      const second = await describeModel({ profileId, version: src, id: via.model || via.base });
       if (!second.error) return { ...r, draw: second };
     }
   }
