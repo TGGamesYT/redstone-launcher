@@ -1988,7 +1988,7 @@ ipcMain.handle('get-setting', (event, key) => {
 });
 
 ipcMain.handle('set-setting', (event, key, value) => {
-  settings.set(key, value);
+  if (value === undefined) settings.delete(key); else settings.set(key, value);
   tellEveryoneSettingsChanged();
   return settings.get(key);
 });
@@ -7747,7 +7747,10 @@ ipcMain.handle("theme:apply", async (event, { id } = {}) => {
   // it is made of is in place.
   applyingTheme++;
   try {
-    for (const [k, v] of Object.entries(applied)) settings.set(k, v);
+    // A field the theme has with no value (undefined) is cleared: the store
+    // refuses to write one ("Use delete() to clear values"), which failed the
+    // whole apply.
+    for (const [k, v] of Object.entries(applied)) { if (v === undefined) settings.delete(k); else settings.set(k, v); }
     // Copies the old background pointed at and this one does not. Done after
     // the settings are written, so what is in use is what is actually in use.
     if (applied.background) pruneBackgroundCopies();

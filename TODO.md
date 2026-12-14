@@ -9,6 +9,16 @@ started.
 
 ---
 
+## 0. Round 97
+
+- [x] **theme:apply: "TypeError: Use `delete()` to clear values".** A theme
+      with no background of its own (as one exported without wallpapers is)
+      made the background `undefined`, and the store refuses to write that,
+      which failed the whole apply. A field with no value is cleared now;
+      set-setting does the same.
+
+---
+
 ## 0. Round 96
 
 - [x] **A Lunar Client account comes across with only its name, then asks to
