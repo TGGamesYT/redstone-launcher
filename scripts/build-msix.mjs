@@ -54,19 +54,29 @@ export function manifest({ identity, publisher, publisherDisplayName, version, e
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap rescap">
+  xmlns:virtualization="http://schemas.microsoft.com/appx/manifest/virtualization/windows10"
+  IgnorableNamespaces="uap rescap virtualization">
   <Identity Name="${xml(identity)}" Publisher="${xml(publisher)}" Version="${xml(version)}" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>Redstone Launcher</DisplayName>
     <PublisherDisplayName>${xml(publisherDisplayName)}</PublisherDisplayName>
     <Logo>assets\\StoreLogo.png</Logo>
-    <!-- No write virtualization settings: the defaults stay. A Store copy
-         keeps its files in the package's own LocalState folder, which is
-         never redirected (backend/store-paths.js), so it needs no
-         unvirtualizedResources capability, which certification refused. -->
+    <!-- The launcher keeps everything (instances, mods, worlds, Java,
+         screenshots, logs) in %APPDATA%\\Redstone Launcher, and the user has
+         to be able to reach it there: File Explorer from the launcher's
+         "Open folder" buttons, by hand, and with other Minecraft tools.
+         Packaged apps have AppData writes redirected into a private copy by
+         default, which none of those can see. Only that one folder is
+         excluded from the redirection ("flexible virtualization"); the rest
+         of AppData and the whole registry stay virtualized as usual. -->
+    <virtualization:FileSystemWriteVirtualization>
+      <virtualization:ExcludedDirectories>
+        <virtualization:ExcludedDirectory>$(KnownFolder:RoamingAppData)\\Redstone Launcher</virtualization:ExcludedDirectory>
+      </virtualization:ExcludedDirectories>
+    </virtualization:FileSystemWriteVirtualization>
   </Properties>
   <Dependencies>
-    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.18362.0" MaxVersionTested="10.0.26100.0" />
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
   </Dependencies>
   <Resources>
     <Resource Language="en-us" />
@@ -96,6 +106,7 @@ export function manifest({ identity, publisher, publisherDisplayName, version, e
   <Capabilities>
     <Capability Name="internetClient" />
     <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
   </Capabilities>
 </Package>
 `;

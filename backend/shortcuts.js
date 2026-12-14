@@ -241,8 +241,8 @@ export function writeFreshAppIco(pngBuffer) {
 export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launcher", exec, scope = "all", onlyBroken = false } = {}) {
   if (!pngBuffer) return { updated: [], skipped: ["no icon given"] };
   // A Store copy's Start menu tile and pinned taskbar entry are its
-  // package's, and the shortcuts this would rewrite belong to an
-  // NSIS-installed copy, if there is one.
+  // package's; the .lnk files this rewrites belong to an NSIS-installed copy,
+  // and are outside the one AppData folder a Store copy writes to.
   if (process.platform === "win32" && process.windowsStore) return { updated: [], skipped: ["the Store package owns its icons"] };
   const updated = [], skipped = [];
   const refs = new Set();          // every icon a shortcut points at, lower-cased

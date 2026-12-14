@@ -1,7 +1,4 @@
 process.noDeprecation = true;
-// First: a Store copy's data folder has to be set before any module asks
-// for it (backend/store-paths.js).
-import './store-paths.js';
 let ALLOW_CRACKED_TESTING = false;
 
 import path from 'path';
@@ -1610,8 +1607,8 @@ if (args.includes('admin')) {
 // ── Deep-link protocol (desktop shortcuts) ──
 const DEEPLINK_SCHEME = 'redstonelauncher';
 try {
-  // A Store copy declares the protocol in its package manifest; it cannot
-  // register one at run time.
+  // A Store copy declares the protocol in its package manifest, and writes
+  // nothing to the registry itself.
   if (process.windowsStore) { /* declared in the manifest */ }
   else if (process.defaultApp && process.argv.length >= 2) {
     app.setAsDefaultProtocolClient(DEEPLINK_SCHEME, process.execPath, [path.resolve(process.argv[1])]);
@@ -3362,7 +3359,10 @@ async function mrpack(mrpackPath, onProgress, hooks) {
       const relativePath = mrpackRelPath(entry.entryName);
       if (relativePath) {
         const data = entry.getData();
-        const entryPath = path.join(profileFolder, relativePath);
+        // Never outside the instance: a pack is downloaded, and an entry
+        // named ../../something would otherwise be written there.
+        const entryPath = safeInstancePath(profileFolder, relativePath);
+        if (!entryPath) { if (typeof hooks.onExtract === "function") hooks.onExtract(exDone, entries.length); return; }
         const entryDir = path.dirname(entryPath);
         if (!fs.existsSync(entryDir)) fs.mkdirSync(entryDir, { recursive: true });
         fs.writeFileSync(entryPath, data);
@@ -3379,7 +3379,8 @@ async function mrpack(mrpackPath, onProgress, hooks) {
     if (typeof onProgress === "function") onProgress(0, dlList.length, "");
     for (const fileObj of dlList) {
       const rel = fileObj.path.replace(/\\/g, "/");
-      const filePath = path.join(profileFolder, fileObj.path.replace(/\//g, path.sep));
+      const filePath = safeInstancePath(profileFolder, rel);
+      if (!filePath) { dlDone++; continue; }       // a path out of the instance
       const fileDir = path.dirname(filePath);
       if (!fs.existsSync(fileDir)) fs.mkdirSync(fileDir, { recursive: true });
 
@@ -3890,7 +3891,8 @@ async function curseforgeImport(zipPath, onProgress, hooks) {
       const relativePath = entry.entryName.replace(/^overrides\//, "");
       exDone++;
       if (!relativePath) return;
-      const outPath = path.join(profileFolder, relativePath);
+      const outPath = safeInstancePath(profileFolder, relativePath);
+      if (!outPath) return;                      // a path out of the instance
       const outDir = path.dirname(outPath);
       if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
       fs.writeFileSync(outPath, entry.getData());
@@ -9367,8 +9369,8 @@ async function runModpackServerInstall({ ticket, url, name, iconUrl }) {
     for (const e of entries) {
       exDone++;
       const rel = relFor(e.entryName);
-      if (rel) {
-        const out = path.join(dir, rel);
+      const out = rel ? safeInstancePath(dir, rel) : null;   // never outside the server
+      if (out) {
         fs.mkdirSync(path.dirname(out), { recursive: true });
         fs.writeFileSync(out, e.getData());
       }
@@ -9383,7 +9385,8 @@ async function runModpackServerInstall({ ticket, url, name, iconUrl }) {
     emit({ phase: "mods", done: 0, total: files.length, detail: "" });
     let dlDone = 0;
     for (const f of files) {
-      const out = path.join(dir, String(f.path).replace(/\//g, path.sep));
+      const out = safeInstancePath(dir, String(f.path).replace(/\\/g, "/"));
+      if (!out) { dlDone++; continue; }           // a path out of the server
       fs.mkdirSync(path.dirname(out), { recursive: true });
       try { await downloadFile(f.downloads[0], out); } catch { /* one bad mod shouldn't kill the install */ }
       dlDone++;

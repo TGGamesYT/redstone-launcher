@@ -11,18 +11,26 @@ started.
 
 ## 0. Round 95
 
-- [x] **Microsoft Store refused the unvirtualizedResources capability.** It
-      was there to turn off MSIX write redirection, so that files under
-      %APPDATA%\Redstone Launcher were visible outside the package (Explorer
-      for "Open folder", desktop shortcuts' icon files). Not needed: a Store
-      copy now keeps its files in its package's own LocalState folder
-      (backend/store-paths.js, imported before anything asks for userData),
-      a real folder nothing redirects. The manifest asks only for
-      runFullTrust and leaves virtualization at its default. A Store copy
-      also no longer registers the protocol at run time (the manifest
-      declares it) or rewrites Start-menu .lnk icons. On the way: the
-      CurseForge-code import wrote its temp files to %APPDATA%\.yourApp,
-      a template leftover; it uses the launcher's own folder now.
+- [x] **Microsoft Store refused unvirtualizedResources; users need the
+      instance files.** Moving a Store copy's data into its package's
+      LocalState (the first answer) was reverted: users have to reach their
+      instances at %APPDATA%\Redstone Launcher. What was refused was the
+      blanket desktop6 switches, which turn redirection off for all of
+      AppData and the registry and are documented as meant for Microsoft's
+      and partners' games. The manifest now excludes only that one folder
+      (flexible virtualization, Windows 10 2004+, so MinVersion is 19041);
+      the rest of AppData and the registry stay virtualized. A Store copy
+      writes nowhere else in AppData (no Start-menu .lnk rewriting, no
+      run-time protocol registration). docs/microsoft-store.md has the full
+      reconsideration text answering each of the five points.
+- [x] **Downloaded modpacks could write outside the instance (zip slip).**
+      Found while checking a claim for that text: .mrpack overrides and
+      downloads, CurseForge overrides, and a server's .mrpack overrides and
+      downloads joined the pack's own paths onto the folder unchecked, so an
+      entry like ../../x was written outside it. All five go through
+      safeInstancePath now, which refuses anything leaving the folder.
+- [x] The CurseForge-code import wrote temp files to %APPDATA%\.yourApp (a
+      template leftover); it uses the launcher's own folder.
 
 ---
 
