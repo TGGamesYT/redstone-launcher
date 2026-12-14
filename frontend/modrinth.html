@@ -1281,8 +1281,8 @@
       btn.disabled = true;
       btn.innerHTML = '<i class="material-icons" style="font-size:18px;">hourglass_top</i>';
       try {
-        const playerId = await ipcRenderer.invoke('get-selected-player');
-        if (!playerId) { alert("Select a player first (Login) before joining a server."); return; }
+        const playerId = (await ipcRenderer.invoke('get-selected-player')) || (window.NeedAccount ? await window.NeedAccount.ensure() : null);
+        if (!playerId) return;
 
         // v3 project carries the join address + server "content" (modpack/vanilla).
         const v3 = await fetch(`https://api.modrinth.com/v3/project/${proj.slug || proj.project_id}`, { headers: { 'User-Agent': 'RedstoneLauncher' } })
@@ -1954,6 +1954,7 @@
   <script src="iconpicker.js"></script>
   <script src="newinstance.js"></script>
   <script src="modpack-install.js"></script>
+  <script src="need-account.js"></script>
   <script src="sidebar.js"></script>
   <script src="notifications.js"></script>
 </body>

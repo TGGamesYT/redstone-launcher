@@ -145,7 +145,8 @@
 
         btn.onclick = async () => {
           if (container !== ongoingDiv) return;
-          if (!selectedPlayerId) { alert("Select a player first!"); return; }
+          if (!selectedPlayerId) selectedPlayerId = (window.NeedAccount ? await window.NeedAccount.ensure() : null);
+          if (!selectedPlayerId) return;
 
           try {
             const result = await ipcRenderer.invoke("handle-mrpack-quickplay", {
@@ -185,6 +186,7 @@
     }
     updatePresence("Looking at events")
   </script>
+  <script src="need-account.js"></script>
   <script src="sidebar.js"></script>
   <script src="notifications.js"></script>
   </div>

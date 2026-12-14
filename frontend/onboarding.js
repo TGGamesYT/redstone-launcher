@@ -737,12 +737,25 @@
     const go = () => {
       ov.remove();
       if (onClose) onClose();
-      // Back to the start, not wherever the last step happened to be.
+      // Back to the start, not wherever the last step happened to be -- and
+      // asked for an account there if setup ended without one.
       const here = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
-      if (here !== 'index.html') location.href = 'index.html';
+      if (here !== 'index.html') { askAccountLater(); location.href = 'index.html'; }
+      else accountCheck();
     };
     ov.querySelector('.ob-done').onclick = go;
     ov.addEventListener('mousedown', e => { if (e.target === ov) go(); });
+  }
+
+  // Setup can end without an account however it ends -- skipping the
+  // welcome, "Later" on the sign-in, the tour, the importer -- and then the
+  // first anybody heard of it was Play refusing. So it ends with the question
+  // (need-account.js), on the home page, where the tour's last step goes.
+  const ASK_KEY = 'rl_askAccountAfterSetup';
+  function askAccountLater() { try { localStorage.setItem(ASK_KEY, '1'); } catch { } }
+  function accountCheck() {
+    try { localStorage.removeItem(ASK_KEY); } catch { }
+    if (window.NeedAccount) window.NeedAccount.afterSetup();
   }
 
   // Picks the tour back up after a sidebar click navigated the page.
@@ -752,7 +765,7 @@
     writeState(null);
     const next = Number(st.i) || 0;
     const done = (skipped) => {
-      if (st.andImport) openImport(() => { if (!skipped) showFinished(); });
+      if (st.andImport) openImport(() => { if (!skipped) showFinished(); else accountCheck(); });
       else if (!skipped) showFinished();
     };
     if (next >= STEPS.length) {
@@ -785,10 +798,10 @@
     // importer, then a send-off home.
     start() {
       showWelcome((go) => {
-        if (!go) { try { localStorage.setItem(SEEN_KEY, '1'); } catch { } return; }
+        if (!go) { try { localStorage.setItem(SEEN_KEY, '1'); } catch { } accountCheck(); return; }
         offerAccounts(() => {
           openOnboarding._andImport = true;
-          openOnboarding((skipped) => openImport(() => { if (!skipped) showFinished(); }));
+          openOnboarding((skipped) => openImport(() => { if (!skipped) showFinished(); else accountCheck(); }));
         });
       });
     },
@@ -797,6 +810,9 @@
     resume: resumeTour,
     // Called on the home page; runs once ever.
     maybeRunFirstTime() {
+      let ask = false;
+      try { ask = localStorage.getItem(ASK_KEY) === '1'; } catch { }
+      if (ask) { setTimeout(accountCheck, 500); return; }
       if (window.Onboarding.hasRun()) return;
       // Let the page settle so the sidebar is actually laid out.
       setTimeout(() => window.Onboarding.start(), 700);

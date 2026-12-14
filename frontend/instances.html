@@ -1118,7 +1118,8 @@
       if (p.get("account") && Array.isArray(knownPlayers) && !knownPlayers.find(pl => String(pl.id) === String(p.get("account")))) {
         selectedPlayerId = await ipcRenderer.invoke("get-selected-player");
       }
-      if (!selectedPlayerId) { alert("Select a player first, then click the shortcut again."); return; }
+      if (!selectedPlayerId) selectedPlayerId = (window.NeedAccount ? await window.NeedAccount.ensure() : null);
+      if (!selectedPlayerId) return;
       const mode = p.get("mode") || "start";
       const msg = { profileId: profile.id, playerId: selectedPlayerId };
       if (mode === "world" && p.get("world")) {
@@ -2412,7 +2413,7 @@
         });
       }
 
-      const selectedPlayerId = await ipcRenderer.invoke("get-selected-player");
+      let selectedPlayerId = await ipcRenderer.invoke("get-selected-player");
 
       // NEWINSTANCE is the "create" shortcut — it must still render the LIST
       // (with the modal on top), not an empty detail view.
@@ -2638,7 +2639,10 @@
           }
           // Belt and braces: half a modpack only launches into a crash report.
           if (stillInstalling()) return;
-          if (!selectedPlayerId) { playBtn.innerHTML = "Select a player first!"; return; }
+          // No account picked: one is picked, or signing in is offered
+          // (need-account.js) -- this only used to say so on the button.
+          if (!selectedPlayerId) selectedPlayerId = (window.NeedAccount ? await window.NeedAccount.ensure() : null);
+          if (!selectedPlayerId) return;
           pressedAt = Date.now();
           setPlay("launching");
           ipcRenderer.send("launch-profile", { profileId: profile.id, playerId: selectedPlayerId });
@@ -2948,7 +2952,8 @@
               menu.style.display = "none";
               menuVisible = false;
               try {
-                if (!selectedPlayerId) throw new Error("Select a player first.");
+                if (!selectedPlayerId) selectedPlayerId = (window.NeedAccount ? await window.NeedAccount.ensure() : null);
+                if (!selectedPlayerId) { item.textContent = originalText; return; }
                 const [running, launching] = await Promise.all([
                   ipcRenderer.invoke("get-running-instances"),
                   ipcRenderer.invoke("get-launching-instances"),
@@ -5823,7 +5828,8 @@
                     play.title = "Play this world";
                     play.onclick = async (e) => {
                       e.stopPropagation();
-                      if (!selectedPlayerId) { play.title = "Select a player first!"; return; }
+                      if (!selectedPlayerId) selectedPlayerId = (window.NeedAccount ? await window.NeedAccount.ensure() : null);
+                      if (!selectedPlayerId) return;
                       // A world open on another computer is the one way
                       // syncing can lose an afternoon's work: both sides
                       // build, and whichever uploads second wins. Said
@@ -6041,10 +6047,11 @@
                   // running. Please close it first."
                   play.disabled = running;
                   play.title = running ? "Already running — close the game first" : "Join server";
-                  play.onclick = (e) => {
+                  play.onclick = async (e) => {
                     e.stopPropagation();
                     if (running) return;
-                    if (!selectedPlayerId) { play.title = "Select a player first!"; return; }
+                    if (!selectedPlayerId) selectedPlayerId = (window.NeedAccount ? await window.NeedAccount.ensure() : null);
+                    if (!selectedPlayerId) return;
                     ipcRenderer.send("launch-profile", {
                       profileId: profile.id, playerId: selectedPlayerId,
                       quickPlay: { type: qpType, identifier: s.ip }
@@ -6340,18 +6347,11 @@
           launchBtn.style.cursor = "not-allowed";
           launchBtn.title = "Still installing";
         }
-        launchBtn.onclick = (e) => {
+        launchBtn.onclick = async (e) => {
           e.stopPropagation();
           if (p.installing) return;
-          if (!selectedPlayerId) {
-            launchBtn.innerHTML = `<i class="material-icons">login</i>`;
-            launchBtn.title = "Select a player first!";
-            setTimeout(() => {
-              launchBtn.innerHTML = `<i class="material-icons">play_arrow</i>`;
-              launchBtn.title = "Play";
-            }, 2000);
-            return;
-          }
+          if (!selectedPlayerId) selectedPlayerId = (window.NeedAccount ? await window.NeedAccount.ensure() : null);
+          if (!selectedPlayerId) return;
           if (isLaunching) return;
           isLaunching = true;
           launchBtn.disabled = true;
@@ -6674,6 +6674,7 @@
   <script src="plugins.js"></script>
   <script src="newinstance.js"></script>
   <script src="instance-settings.js"></script>
+  <script src="need-account.js"></script>
   <script src="sidebar.js"></script>
   <script src="onboarding.js"></script>
   <script src="notifications.js"></script>
