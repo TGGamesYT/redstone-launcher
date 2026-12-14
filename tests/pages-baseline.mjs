@@ -65,7 +65,7 @@ const STUB = `
 
   const SETTINGS = {
     baseColor: "#b30c0c", secondaryColor: "#ff4d4d", thirdColor: "#d92d2d",
-    textColor: "#ffffff", font: "Pixel", fontSmoothing: "sharp", borderRadius: 0,
+    textColor: "#ffffff", font: "Pixel", borderRadius: 0,
     autoThird: true, ramInstancesMin: 2048, ramInstancesMax: 4096,
     ramServersMin: 2048, ramServersMax: 4096,
     background: { mode: "theme", color: "#121212",

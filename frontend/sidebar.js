@@ -66,7 +66,7 @@ function error(text, duration = 3000) {
 const THEME_FALLBACK = {
   baseColor: '#b30c0c', secondaryColor: '#ff4d4d', thirdColor: '#d92d2d',
   textColor: '#ffffff', font: 'Pixel', borderRadius: 25, gradientAngle: 180,
-  fontSmoothing: 'sharp', themeBrightness: 50,
+  themeBrightness: 50,
 };
 
 function hexToRgb(hex, fallback = '#000000') {
@@ -373,8 +373,6 @@ function applyTheme(settings) {
   document.documentElement.style.setProperty('--text-font',
     window.LauncherFont ? window.LauncherFont.familyFor(settings) : textFont);
   // How glyphs are rasterised: an attribute rather than a variable, since
-  // -webkit-font-smoothing takes a keyword and not a custom property.
-  document.documentElement.dataset.smoothing = settings.fontSmoothing || 'sharp';
   document.documentElement.style.setProperty('--border-radius', `${settings.borderRadius}px`);
   
   applyBackground(settings);

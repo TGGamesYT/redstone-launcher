@@ -226,12 +226,6 @@
     f = String(f || '').split(',')[0].trim().replace(/^['"]|['"]$/g, '');
     return f || 'Pixel';
   }
-  function sharpFont() {
-    try {
-      const t = JSON.parse(localStorage.getItem('launcherTheme') || '{}');
-      return t.sharpFont !== false;
-    } catch { return true; }
-  }
   const K = 8;   // texels per font pixel for a face drawn as text
   function faceTagCanvas(text, face, sharp) {
     const probe = document.createElement('canvas').getContext('2d');
@@ -263,16 +257,6 @@
     }
     g.putImageData(img, 0, 0);
     return { canvas: c, width };
-  }
-  // The pixel tag at K texels a pixel, for smoothed edges: a texture of one
-  // texel a pixel blurred whole pixels into each other when filtered.
-  function upscale(canvas) {
-    const c = document.createElement('canvas');
-    c.width = canvas.width * K; c.height = canvas.height * K;
-    const g = c.getContext('2d');
-    g.imageSmoothingEnabled = false;
-    g.drawImage(canvas, 0, 0, c.width, c.height);
-    return c;
   }
 
   function attach(viewer, opts = {}) {
@@ -330,10 +314,11 @@
       if (!text) return;
       const face = uiFont();
       const pixel = /^pixel$/i.test(face);
-      const sharp = sharpFont();
+      // The game's font is drawn from its own glyph bitmaps, hard-edged as
+      // the game draws it; any other face is text, smoothed.
+      const sharp = pixel;
       const draw = () => {
-        let { canvas, width } = pixel ? tagCanvas(text) : faceTagCanvas(text, face, sharp);
-        if (pixel && !sharp) canvas = upscale(canvas);
+        const { canvas, width } = pixel ? tagCanvas(text) : faceTagCanvas(text, face, sharp);
         const t = new C.Texture(canvas);
         // Nearest for hard pixels, like the game's font atlas; linear for a
         // smoothed face.

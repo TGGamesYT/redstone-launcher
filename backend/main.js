@@ -948,13 +948,6 @@ const DEFAULT_SETTINGS = {
   // 0..100, the middle meaning the theme as it was picked.
   themeBrightness: 50,
   font: "Pixel",
-  // The launcher's own font is a pixel face, and the browser's default
-  // antialiasing smears every edge of it into a grey halo -- which is why
-  // it looked soft. Off by default; a normal typeface wants it back on.
-  fontSmoothing: "sharp",
-  // Settings' "Sharp font": hard pixels on what the launcher draws itself
-  // (name tags), and fontSmoothing "sharp" for the pages.
-  sharpFont: true,
   // Settings' font: "System" names an installed font (systemFont); "Custom"
   // is a font file copied into <userData>/fonts (customFontFile).
   systemFont: "",
@@ -1044,38 +1037,9 @@ for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
   }
   settings.set("background", next);
 })();
-// ── How text is rasterised ──────────────────────────────────────────────────
-//
-// The "Edges" setting did nothing, because -webkit-font-smoothing is a macOS
-// property: Chromium ignores it on Windows and Linux entirely, which is where
-// the launcher's pixel font actually looked soft. The lever that works there
-// is Chromium's own, and it has to be set before the app is ready rather than
-// from a stylesheet -- so changing this takes a restart, which the window says.
-//
-//   disable-lcd-text                 -- grey antialiasing instead of subpixel
-//                                       (no colour fringing on glyph edges)
-//   disable-font-subpixel-positioning -- glyphs land on whole pixels, so a
-//                                       pixel font's columns stay columns
-(function applyFontSmoothing() {
-  try {
-    const how = settings.get("fontSmoothing", "sharp");
-    // "Sharp font": no anti-aliasing on text at all. Chromium's
-    // NoFontAntialiasing feature; measured with scripts/font-raster, the
-    // pixel font then has no partly lit pixels at any size. The two switches
-    // above it only made the smoothing grey and the glyphs land on whole
-    // pixels -- still smoothed, which is what was reported.
-    if (settings.get("sharpFont", true) !== false && how === "sharp") {
-      app.commandLine.appendSwitch("enable-features", "NoFontAntialiasing");
-    }
-    if (how === "sharp") {
-      app.commandLine.appendSwitch("disable-lcd-text");
-      app.commandLine.appendSwitch("disable-font-subpixel-positioning");
-    } else if (how === "smooth") {
-      app.commandLine.appendSwitch("disable-font-subpixel-positioning");
-    }
-    // "auto" adds nothing and leaves Chromium to its own defaults.
-  } catch { /* an older Electron: the stylesheet still covers macOS */ }
-})();
+// Text is drawn the way Chromium draws it. There used to be switches here
+// for turning its anti-aliasing off ("Sharp font"); it looked bad even on
+// the pixel font, and they are gone.
 
 const sortStore = new Store({ name: "instance-sorting" });
 if (!sortStore.has("sortMode")) sortStore.set("sortMode", "created-desc");
@@ -7442,7 +7406,7 @@ ipcMain.handle("suggest:mine", async () => suggestCall({ op: "mine" }));
 // What a theme is, always: how the launcher is coloured and lettered.
 const THEME_FIELDS = [
   "baseColor", "secondaryColor", "thirdColor", "autoThird",
-  "textColor", "font", "systemFont", "customFontFile", "customFontName", "fontSmoothing", "sharpFont", "borderRadius",
+  "textColor", "font", "systemFont", "customFontFile", "customFontName", "borderRadius",
   // How bright the theme is, which is as much a part of how it looks as
   // the colours it is made of.
   "themeBrightness",

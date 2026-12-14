@@ -19,6 +19,12 @@ started.
       it expires -- it says when, as a JWT -- and a refresh token is taken if
       the file has one under any name. Once Lunar's token runs out, signing
       in is unavoidable: Lunar never wrote down a way to renew it.
+- [x] **Remove Sharp font entirely.** Turning Chromium's anti-aliasing off
+      looked bad even on the pixel font. Gone: the toggle and its restart
+      note, the start-up switches (NoFontAntialiasing, disable-lcd-text,
+      subpixel positioning), the data-smoothing styles and the setting. Text
+      is drawn as Chromium draws it. The name tag keeps the game's hard
+      glyph bitmaps for the game's own font, and is smoothed in any other.
 
 ---
 

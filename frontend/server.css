@@ -12,24 +12,6 @@
   font-style: normal;
 }
 
-/* How glyphs are rasterised.
-   A pixel font is drawn from square pixels, and the browser's default
-   antialiasing smears every edge into a grey halo -- which is what made the
-   launcher's own font look soft and slightly out of focus. `none` turns that
-   off and the glyphs come out as drawn. It is only right for a bitmap-style
-   face, though, so it is a setting rather than a decision: a normal typeface
-   with no antialiasing looks jagged. Inherited, so the root is enough. */
-html[data-smoothing="sharp"] {
-  -webkit-font-smoothing: none;
-  font-smooth: never;
-  text-rendering: optimizeSpeed;
-}
-
-html[data-smoothing="smooth"] {
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}
-
 :root {
   --base-color: #b30c0c;
   --secondary-color: #ff4d4d;
