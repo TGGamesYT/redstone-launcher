@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Redstone Launcher</title>
+  <!-- Before the launcher itself: the Minecraft EULA, then an account.
+       Loaded as the whole window instead of the shell until it has been
+       finished once (backend/main.js, welcome:done); the tour on the home page
+       comes after it. -->
+  <script src="theme-boot.js"></script>
+  <link rel="stylesheet" href="common.css" />
+  <link rel="stylesheet" href="server.css" />
+  <link rel="stylesheet" href="material-icons.css">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    body {
+      background: radial-gradient(ellipse at 30% 0%, color-mix(in srgb, var(--secondary-color) 45%, var(--very-dark)) 0%, var(--very-dark) 70%);
+      color: var(--text-color); font-family: var(--text-font);
+      display: flex; flex-direction: column;
+    }
+    .wl-bar { height: 38px; flex: 0 0 38px; display: flex; align-items: center; justify-content: flex-end; -webkit-app-region: drag; }
+    .wl-bar button { -webkit-app-region: no-drag; width: 46px; height: 38px; border: 0; background: transparent; color: var(--text-color); cursor: pointer; font-size: 15px; box-shadow: none; border-radius: 0; margin: 0; }
+    .wl-bar button:hover { background: rgba(255,255,255,0.12); }
+    .wl-bar button.close:hover { background: #c42b1c; }
+    .wl-main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0 24px 38px; }
+    .wl-card { width: min(560px, 100%); display: flex; flex-direction: column; gap: 18px; animation: wlIn 0.25s ease; }
+    @keyframes wlIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+    .wl-logo { width: 72px; height: 72px; image-rendering: pixelated; align-self: center; }
+    .wl-steps { display: flex; gap: 6px; align-self: center; }
+    .wl-steps span { width: 28px; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.2); }
+    .wl-steps span.on { background: var(--secondary-color); }
+    h1 { margin: 0; font-size: 26px; text-align: center; }
+    .wl-sub { margin: 0; text-align: center; font-size: 14px; line-height: 1.6; opacity: 0.85; }
+    .wl-box { padding: 16px 18px; border-radius: var(--border-radius); background: color-mix(in srgb, var(--menu-bg) 80%, transparent); border: 1px solid var(--border-dark); font-size: 13px; line-height: 1.6; }
+    .wl-box a { color: inherit; }
+    .wl-check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font-size: 14px; }
+    .wl-check input { margin-top: 3px; width: 18px; height: 18px; flex: 0 0 18px; }
+    .wl-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+    .wl-btn { font-family: inherit; font-size: 15px; display: inline-flex; align-items: center; gap: 8px; padding: 11px 22px; border-radius: var(--border-radius); border: 1px solid color-mix(in srgb, var(--text-color) 16%, transparent); background: color-mix(in srgb, var(--text-color) 10%, var(--menu-bg)); color: var(--text-color); cursor: pointer; margin: 0; }
+    .wl-btn.primary { background: var(--base-color); border-color: transparent; }
+    .wl-btn:hover:not(:disabled) { background: var(--third-color); }
+    .wl-btn:disabled { opacity: 0.45; cursor: default; }
+    .wl-link { background: none; border: 0; color: inherit; opacity: 0.7; text-decoration: underline; cursor: pointer; font-family: inherit; font-size: 13px; box-shadow: none; margin: 0; padding: 4px; }
+    .wl-link:hover { opacity: 1; background: none; }
+    .wl-found { display: flex; flex-direction: column; gap: 6px; }
+    .wl-acc { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,0.2); }
+    .wl-acc img { width: 28px; height: 28px; image-rendering: pixelated; border-radius: 4px; background: rgba(255,255,255,0.1); }
+    .wl-acc .n { flex: 1; }
+    .wl-acc .s { font-size: 11px; opacity: 0.65; }
+    .wl-qr { display: none; flex-direction: column; align-items: center; gap: 8px; }
+    .wl-qr img { width: 180px; height: 180px; background: #fff; border-radius: 8px; image-rendering: pixelated; }
+    .wl-qr code { font-size: 20px; letter-spacing: 3px; }
+    .wl-status { text-align: center; font-size: 13px; min-height: 18px; opacity: 0.85; }
+    .wl-status.err { color: #ff8a80; opacity: 1; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wl-bar">
+    <button type="button" title="Minimize" onclick="require('electron').ipcRenderer.send('min-app')">&#8212;</button>
+    <button type="button" class="close" title="Close" onclick="require('electron').ipcRenderer.send('close-app')">&#10005;</button>
+  </div>
+  <div class="wl-main">
+    <!-- 1. The EULA -->
+    <section class="wl-card" id="step-eula">
+      <img class="wl-logo" src="assets/icon/redstone_logo.png" alt="">
+      <div class="wl-steps"><span class="on"></span><span></span></div>
+      <h1>Welcome to Redstone Launcher</h1>
+      <p class="wl-sub">Before anything else: Minecraft is Mojang's, and so are its files.</p>
+      <div class="wl-box">
+        To download and play Minecraft — and for the launcher to read things out
+        of the game's own files, like its font, its blocks and items for icons,
+        and its panoramas — you need to accept the
+        <a href="#" id="eula-link">Minecraft End User License Agreement</a>.
+        The launcher is not made by, or affiliated with, Mojang or Microsoft.
+      </div>
+      <label class="wl-check"><input type="checkbox" id="eula-ok"> I have read and accept the Minecraft End User License Agreement.</label>
+      <div class="wl-actions"><button type="button" class="wl-btn primary" id="eula-go" disabled>Continue</button></div>
+    </section>
+
+    <!-- 2. An account -->
+    <section class="wl-card" id="step-account" hidden>
+      <img class="wl-logo" src="assets/icon/redstone_logo.png" alt="">
+      <div class="wl-steps"><span class="on"></span><span class="on"></span></div>
+      <h1>Sign in to Minecraft</h1>
+      <p class="wl-sub">Playing needs a Microsoft account that owns Minecraft. You sign in once; every instance uses it.</p>
+      <div class="wl-box" id="found-box" hidden>
+        <div style="margin-bottom:8px;">Already signed in elsewhere on this computer:</div>
+        <div class="wl-found" id="found"></div>
+        <div class="wl-actions" style="margin-top:10px;"><button type="button" class="wl-btn" id="use-found">Use these</button></div>
+      </div>
+      <div class="wl-actions">
+        <button type="button" class="wl-btn primary" id="ms-go"><i class="material-icons">login</i> Sign in with Microsoft</button>
+        <button type="button" class="wl-btn" id="code-go"><i class="material-icons">qr_code_2</i> With a code</button>
+      </div>
+      <div class="wl-qr" id="qr">
+        <img id="qr-img" alt="">
+        <div>Go to <a href="#" id="qr-link"></a> and enter</div>
+        <code id="qr-code"></code>
+      </div>
+      <div class="wl-status" id="status"></div>
+      <div class="wl-actions"><button type="button" class="wl-link" id="later">Later — I'll sign in before I play</button></div>
+    </section>
+  </div>
+
+  <script>
+    const { ipcRenderer, shell } = require('electron');
+    const $ = (id) => document.getElementById(id);
+    const status = (text, err) => { $('status').textContent = text || ''; $('status').classList.toggle('err', !!err); };
+    const finish = () => ipcRenderer.send('welcome:done');
+
+    $('eula-link').onclick = (e) => { e.preventDefault(); shell.openExternal('https://www.minecraft.net/eula'); };
+    $('eula-ok').onchange = () => { $('eula-go').disabled = !$('eula-ok').checked; };
+    $('eula-go').onclick = async () => {
+      await ipcRenderer.invoke('eula:accept');
+      // Signed in already (someone updating, not installing): nothing to ask.
+      const have = await ipcRenderer.invoke('list-players').catch(() => []);
+      if (have && have.length) return finish();
+      showAccount();
+    };
+
+    let found = [];
+    async function showAccount() {
+      $('step-eula').hidden = true;
+      $('step-account').hidden = false;
+      try { found = ((await ipcRenderer.invoke('import:accounts')) || []).filter(a => !a.already && !a.offline); } catch { found = []; }
+      if (found.length) {
+        $('found-box').hidden = false;
+        const list = $('found');
+        list.innerHTML = '';
+        for (const a of found) {
+          const row = document.createElement('div');
+          row.className = 'wl-acc';
+          const img = document.createElement('img');
+          img.src = `https://mc-heads.net/avatar/${encodeURIComponent(a.username)}/28`;
+          img.onerror = () => img.remove();
+          const n = document.createElement('div');
+          n.className = 'n';
+          n.textContent = a.username;
+          const s = document.createElement('div');
+          s.className = 's';
+          s.textContent = { prism: 'Prism Launcher', multimc: 'MultiMC', vanilla: 'Minecraft Launcher', lunar: 'Lunar Client', modrinth: 'Modrinth App' }[a.source] || a.source;
+          n.appendChild(s);
+          row.append(img, n);
+          list.appendChild(row);
+        }
+      }
+    }
+    $('use-found').onclick = async () => {
+      $('use-found').disabled = true;
+      status('Adding them…');
+      const r = await ipcRenderer.invoke('import:accountsAdd', { accounts: found }).catch(e => ({ success: false, error: e.message }));
+      if (r && r.success && r.added) return finish();
+      $('use-found').disabled = false;
+      status((r && r.error) || 'They could not be added', true);
+    };
+    $('ms-go').onclick = () => {
+      status('Finish signing in in the window that opened…');
+      ipcRenderer.send('login-microsoft');
+    };
+    $('code-go').onclick = () => {
+      $('qr').style.display = 'flex';
+      status('Getting a code…');
+      ipcRenderer.send('login-microsoft-qr');
+    };
+    $('qr-link').onclick = (e) => { e.preventDefault(); if ($('qr-link').dataset.href) shell.openExternal($('qr-link').dataset.href); };
+    ipcRenderer.on('qr-login-update', (_e, d) => {
+      if (!d) return;
+      if (d.status === 'pending') {
+        $('qr-img').src = d.qr || '';
+        $('qr-link').textContent = d.verificationUri || '';
+        $('qr-link').dataset.href = d.link || d.verificationUri || '';
+        $('qr-code').textContent = d.userCode || '';
+        status('Waiting for you to finish signing in…');
+      } else if (d.status === 'error') status(d.error || 'Signing in failed', true);
+    });
+    ipcRenderer.on('login-error', (_e, msg) => status(msg || 'Signing in failed', true));
+    // Signed in, any way at all: on into the launcher.
+    ipcRenderer.on('players-updated', (_e, list) => { if (list && list.length) { status('Signed in.'); setTimeout(finish, 500); } });
+    $('later').onclick = () => { try { ipcRenderer.send('cancel-qr-login'); } catch { } finish(); };
+  </script>
+</body>
+</html>

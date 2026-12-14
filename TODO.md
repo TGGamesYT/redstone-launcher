@@ -25,6 +25,14 @@ started.
       subpixel positioning), the data-smoothing styles and the setting. Text
       is drawn as Chromium draws it. The name tag keeps the game's hard
       glyph bitmaps for the game's own font, and is smoothed in any other.
+- [x] **A screen before the launcher: sign in, and the Minecraft EULA.**
+      frontend/welcome.html is the whole window, with none of the launcher
+      showing, until it has been finished once: accept the Minecraft EULA
+      (kept with its date; reading the game's own files waits on it), then
+      sign in -- Microsoft, a code, or the accounts found in other launchers
+      -- or "Later". Then the shell, and the tour as before (which no longer
+      offers a sign-in when there is an account). Someone updating who is
+      already signed in only sees the EULA.
 
 ---
 

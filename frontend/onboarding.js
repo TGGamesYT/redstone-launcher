@@ -682,6 +682,9 @@
 
   // Accounts from other launchers, or the sign-in page when there are none.
   async function offerAccounts(onDone) {
+    // Signed in already -- the welcome screen before the launcher asks
+    // first now -- so there is nothing to offer.
+    try { if (((await ipcRenderer.invoke('list-players')) || []).length) { if (onDone) onDone(); return; } } catch { }
     let accounts = [];
     try { accounts = await ipcRenderer.invoke('import:accounts') || []; } catch { }
     const fresh = accounts.filter(a => !a.already);

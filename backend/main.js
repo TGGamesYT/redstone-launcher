@@ -1513,7 +1513,11 @@ function createWindow() {
   });
   // The shell, not a page. It holds the bars and frames whichever page is
   // open, so navigating stops throwing the bars away and building them again.
-  win.loadFile('frontend/shell.html');
+  //
+  // Until the welcome has been finished once, the window is the welcome
+  // instead -- the Minecraft EULA and an account, before any of the launcher
+  // is shown (frontend/welcome.html; welcome:done swaps the shell in).
+  win.loadFile(settings.get('welcomeDone', false) ? 'frontend/shell.html' : 'frontend/welcome.html');
   // Restarted from a page that asked to come back to it (app:relaunch):
   // that page, once, instead of the home page.
   try {
@@ -1552,6 +1556,17 @@ function createWindow() {
   });
   mainWindow = win
 }
+
+// The welcome (frontend/welcome.html). Accepting the Minecraft EULA is kept
+// with when it happened: reading the game's own files for the launcher's use
+// -- its font, its models -- waits on it (eulaAccepted()).
+function eulaAccepted() { return !!settings.get('eulaAcceptedAt', 0); }
+ipcMain.handle('eula:accept', () => { settings.set('eulaAcceptedAt', Date.now()); return { success: true }; });
+ipcMain.handle('eula:status', () => ({ accepted: eulaAccepted(), at: settings.get('eulaAcceptedAt', 0) || null }));
+ipcMain.on('welcome:done', () => {
+  settings.set('welcomeDone', true);
+  try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.loadFile('frontend/shell.html'); } catch { /* next start, then */ }
+});
 
 const ADMIN_PASSWORD = 'redstone2026@admin';
 let adminMode = false;
