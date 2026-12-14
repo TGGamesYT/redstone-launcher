@@ -5311,23 +5311,16 @@ function contentPath(type, id, tab, filename) {
 // launcher has always shown. An install that never touches the editor keeps
 // the page it had.
 const HOME_DEFAULT = [
-  // The greeting is a segment like everything else now, so it can be moved,
-  // reworded or taken off the page. It used to be an <h1> in the markup,
-  // which meant it was the one thing on the home page nobody could change.
-  { id: "greeting", type: "greeting", x: 0, y: 0, w: 100, h: 3 },
-  { id: "recent", type: "recent", title: "Continue playing", count: 6,
-    x: 0, y: 3, w: 58, h: 15, action: "both" },
-  { id: "player", type: "player", title: "", height: 260, x: 58, y: 3, w: 42, h: 15 },
-  {
-    id: "modpacks", type: "projects", title: "Featured modpacks",
-    provider: "modrinth", kind: "modpack", sort: "featured", count: 6,
-    x: 0, y: 18, w: 100, h: 14,
-  },
-  {
-    id: "mods", type: "projects", title: "Featured mods",
-    provider: "modrinth", kind: "mod", sort: "featured", count: 6,
-    x: 0, y: 32, w: 100, h: 14,
-  },
+  // The page as the launcher's own "mainlayout" theme lays it out: the
+  // greeting and a clock across the top, then what you played last, your
+  // player standing in the middle, and what Mojang put out last.
+  // The greeting is a segment like everything else, so it can be moved,
+  // reworded or taken off the page.
+  {"w": 65, "h": 5, "scale": 100, "text": "", "align": "left", "id": "greeting", "type": "greeting", "x": 0, "valign": "top", "y": 0},
+  {"w": 35, "h": 5, "scale": 100, "title": "", "zone": "", "seconds": true, "hour12": false, "showDate": true, "id": "clock-mw10028f", "type": "clock", "x": 65, "valign": "stretch", "y": 0},
+  {"w": 38, "h": 29, "scale": 120, "title": "Continue playing", "count": 4, "view": "grid", "action": "both", "id": "recent", "type": "recent", "x": 0, "valign": "top", "y": 5},
+  {"w": 27, "h": 29, "scale": 220, "title": "", "animation": "idle", "movable": true, "physics": true, "settle": true, "settleAfter": 3500, "spin": false, "align": "center", "shadow": true, "nameTag": true, "id": "player", "type": "player", "x": 38, "valign": "middle", "y": 5},
+  {"w": 35, "h": 29, "scale": 100, "title": "Latest from Mojang", "count": 2, "releasesToo": true, "images": true, "view": "list", "id": "snapshots-mw0zy08x", "type": "snapshots", "x": 65, "valign": "stretch", "y": 5},
 ];
 
 // Every type the page can draw, and what each one takes. The editor is built

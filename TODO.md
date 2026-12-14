@@ -41,6 +41,16 @@ started.
       in both lists. Saving with the name left empty updates the theme in
       use, keeping its name -- or, for a built-in one, which is never
       changed, saves a new theme named after it ("Lapis (mine)").
+- [x] **The uploaded "mainlayout" theme's main page is the default.** Greeting
+      and clock across the top; Continue playing, the player and Latest from
+      Mojang under them -- HOME_DEFAULT is that layout, as given.
+- [ ] **"Continue playing" sometimes comes up smaller after reloads.** Not
+      reproduced yet: 28 reloads of the home page with that layout, on its
+      own and inside the shell, with the profiles and the Mojang segment
+      arriving at random delays -- the segment's height, its shrink factor
+      (--fit) and its cards' width came out identical every time. Needs a
+      screenshot of it happening (and, with developer mode on, the segment's
+      --fit and height in devtools) to find which of them it is.
 
 ---
 
