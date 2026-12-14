@@ -1,4 +1,7 @@
 process.noDeprecation = true;
+// First: a Store copy's data folder has to be set before any module asks
+// for it (backend/store-paths.js).
+import './store-paths.js';
 let ALLOW_CRACKED_TESTING = false;
 
 import path from 'path';
@@ -1607,7 +1610,10 @@ if (args.includes('admin')) {
 // ── Deep-link protocol (desktop shortcuts) ──
 const DEEPLINK_SCHEME = 'redstonelauncher';
 try {
-  if (process.defaultApp && process.argv.length >= 2) {
+  // A Store copy declares the protocol in its package manifest; it cannot
+  // register one at run time.
+  if (process.windowsStore) { /* declared in the manifest */ }
+  else if (process.defaultApp && process.argv.length >= 2) {
     app.setAsDefaultProtocolClient(DEEPLINK_SCHEME, process.execPath, [path.resolve(process.argv[1])]);
   } else {
     app.setAsDefaultProtocolClient(DEEPLINK_SCHEME);
@@ -3767,7 +3773,8 @@ ipcMain.handle("import-curseforge-code", async (e, code) => {
       return { success: false, error: "No CurseForge code provided" };
     }
 
-    const dataDir = path.join(process.env.APPDATA || process.env.HOME, ".yourApp");
+    // The launcher's own temp folder (this used to make a ".yourApp" folder
+    // in %APPDATA%, a leftover from a template).
     const tempDir = path.join(dataDir, "temp");
 
     if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });

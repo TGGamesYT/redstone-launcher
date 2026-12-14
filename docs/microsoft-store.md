@@ -124,14 +124,11 @@ The first one is done in Partner Center:
    - **Store listings**: description, screenshots (at least one, 1366×768
      or larger), the logo.
    - **Submission options → Restricted capabilities**: the package asks for
-     two, and certification wants a reason for each. Something like:
-     - `runFullTrust`: *"A desktop (Win32) application packaged with MSIX;
-       it starts the Java runtime and the game as separate processes."*
-     - `unvirtualizedResources`: *"The launcher keeps game installations,
-       Java runtimes and worlds in %APPDATA%\Redstone Launcher. The game
-       process, Java, Gradle and File Explorer must all see those same
-       files at their real location, which file-system write
-       virtualization would hide from them."*
+     one, `runFullTrust`, and certification wants a reason for it. Something
+     like: *"A desktop (Win32) application packaged with MSIX; it starts the
+     Java runtime and the game as separate processes."*
+     (It used to ask for `unvirtualizedResources` too. Certification refused
+     it, and it is no longer needed: see "Where its files are" below.)
 3. Submit. Certification usually takes from a few hours to three working
    days.
 
@@ -154,11 +151,15 @@ have broken something:
   run time. The protocol is declared in the package manifest instead.
 - **Where its files are.** By default a packaged app's writes to `%APPDATA%`
   are quietly redirected to a private copy. The launcher, the game it starts
-  and its Java would see them; File Explorer ("Open folder"), shortcut icon
-  files and anything outside the package would not. The manifest turns that
-  redirection off, which is what `unvirtualizedResources` is for. If
-  certification refuses it, the launcher still runs, but "Open folder"
-  would show an empty folder and shortcut icons would be missing.
+  and its Java would see them; File Explorer ("Open folder") and the icon
+  files of desktop shortcuts would not. Turning that redirection off takes
+  the restricted capability `unvirtualizedResources`, which certification
+  refused. So a Store copy does not keep its files in `%APPDATA%` at all: it
+  keeps them in its package's own folder,
+  `%LOCALAPPDATA%\Packages\<package family name>\LocalState`, which is a
+  real folder that nothing redirects, so Explorer, Java, Gradle and shortcut
+  icons all see the same files (`backend/store-paths.js`). Windows removes
+  it when the app is uninstalled.
 - **Nothing writes into the install folder**, which is read-only under MSIX.
   This was checked: the launcher only reads from it.
 
@@ -168,8 +169,12 @@ Things that work differently but do not break:
   the launcher is open. The Start menu tile, and the icon of a pinned
   taskbar entry, are the package's own and stay the launcher's logo.
 - The Store version and an NSIS-installed one can both be on a computer at
-  the same time. They share the same `%APPDATA%\Redstone Launcher` folder,
-  so they see the same instances and accounts.
+  the same time, each with its own files: the installed one in
+  `%APPDATA%\Redstone Launcher`, the Store one in its package folder. They
+  do not see each other's instances or accounts.
+- A Store copy leaves the desktop's and Start menu's `.lnk` shortcuts alone
+  when the app icon is changed: those belong to an NSIS-installed copy, and
+  the Store copy's own tile is the package's.
 
 One thing worth knowing before submitting: Store policy 10.2.2 forbids an app
 from downloading code that changes what the app itself does. A launcher

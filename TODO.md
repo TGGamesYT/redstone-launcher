@@ -9,6 +9,23 @@ started.
 
 ---
 
+## 0. Round 95
+
+- [x] **Microsoft Store refused the unvirtualizedResources capability.** It
+      was there to turn off MSIX write redirection, so that files under
+      %APPDATA%\Redstone Launcher were visible outside the package (Explorer
+      for "Open folder", desktop shortcuts' icon files). Not needed: a Store
+      copy now keeps its files in its package's own LocalState folder
+      (backend/store-paths.js, imported before anything asks for userData),
+      a real folder nothing redirects. The manifest asks only for
+      runFullTrust and leaves virtualization at its default. A Store copy
+      also no longer registers the protocol at run time (the manifest
+      declares it) or rewrites Start-menu .lnk icons. On the way: the
+      CurseForge-code import wrote its temp files to %APPDATA%\.yourApp,
+      a template leftover; it uses the launcher's own folder now.
+
+---
+
 ## 0. Round 94
 
 - [x] **Cape: spun really fast it hugs the body, then flies out as it slows.**

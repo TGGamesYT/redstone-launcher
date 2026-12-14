@@ -53,22 +53,17 @@ export function manifest({ identity, publisher, publisherDisplayName, version, e
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
-  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap desktop6 rescap">
+  IgnorableNamespaces="uap rescap">
   <Identity Name="${xml(identity)}" Publisher="${xml(publisher)}" Version="${xml(version)}" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>Redstone Launcher</DisplayName>
     <PublisherDisplayName>${xml(publisherDisplayName)}</PublisherDisplayName>
     <Logo>assets\\StoreLogo.png</Logo>
-    <!-- The launcher keeps everything (instances, Java, assets, worlds) in
-         %APPDATA%\\Redstone Launcher, and other programs have to be able to
-         see it there: Explorer when "Open folder" is pressed, the game's own
-         Java, Gradle for a dev instance, desktop shortcuts' icon files.
-         Packaged apps have those writes redirected into a private copy by
-         default, which every one of those would miss. -->
-    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
-    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
+    <!-- No write virtualization settings: the defaults stay. A Store copy
+         keeps its files in the package's own LocalState folder, which is
+         never redirected (backend/store-paths.js), so it needs no
+         unvirtualizedResources capability, which certification refused. -->
   </Properties>
   <Dependencies>
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.18362.0" MaxVersionTested="10.0.26100.0" />
@@ -101,7 +96,6 @@ export function manifest({ identity, publisher, publisherDisplayName, version, e
   <Capabilities>
     <Capability Name="internetClient" />
     <rescap:Capability Name="runFullTrust" />
-    <rescap:Capability Name="unvirtualizedResources" />
   </Capabilities>
 </Package>
 `;
