@@ -70,6 +70,18 @@ started.
       after the one above it, the logo popping in and floating, the step bars
       filling, steps sliding out left and in right, Continue pulsing when it
       becomes possible, a fade into the launcher. Reduced motion is honoured.
+- [x] **Import window and tour: modern, animated; skins as real renders.** The
+      skins were 3D stills, but straight on and drawn at their own size, so
+      they read as the flat texture, scaled and soft. Now turned to a 3/4
+      view and drawn at three times the size, the texture only a dimmed
+      placeholder until then, and the live figure turning round under the
+      pointer (one shared viewer). The window: glass card with a glow of the
+      theme, a badge, rows and cards rising in one after another, round
+      checks, picked ones marked and a "N selected" count, a bar filling as
+      things come across, and leaving the way it came in. The tour: a card
+      with an arrow to what it is about, gliding from step to step with the
+      words coming in afresh, step dots, and a softer ring. The welcome and
+      send-off cards pop their icon in. Reduced motion is honoured.
 
 ---
 

@@ -20,92 +20,161 @@
     const s = document.createElement('style');
     s.id = 'ob-style';
     s.textContent = `
+      /* ── the tour ── */
       .ob-overlay { position:fixed; inset:0; z-index:9000; }
       /* A hole punched over the thing being explained: four panels around it,
          so the target stays fully visible AND clickable. */
-      .ob-shade { position:fixed; background:rgba(0,0,0,0.66); z-index:9000; }
-      .ob-ring { position:fixed; z-index:9001; border:2px solid var(--base-color); border-radius:10px;
-        box-shadow:0 0 0 3px color-mix(in srgb, var(--base-color) 40%, transparent); pointer-events:none;
-        transition:all 0.25s ease; }
-      .ob-pop { position:fixed; z-index:9002; width:300px; max-width:80vw;
-        background:linear-gradient(135deg, var(--third-color), color-mix(in srgb, var(--third-color) 80%, black));
-        border:2px solid var(--border-dark); border-radius:var(--border-radius); padding:14px;
-        box-shadow:0 18px 60px rgba(0,0,0,0.7); transition:all 0.25s ease; }
-      .ob-pop h3 { margin:0 0 6px; font-size:1em; }
-      .ob-pop p { margin:0 0 12px; font-size:12px; line-height:1.5; opacity:0.9; }
-      .ob-pop .row { display:flex; gap:8px; justify-content:space-between; align-items:center; }
-      /* A call to action, not a sentence in the body text. It used to be
-         var(--base-color) on the panel, which on a red theme is red on red. */
-      /* A soft pulse on whatever the step is pointing at, so the eye goes
-         there. The tour used to ask for a click as well, which with a Next
-         button beside it was two instructions for one step. */
-      .ob-ring { animation: ob-pulse 1.5s ease-in-out infinite; }
+      .ob-shade { position:fixed; background:rgba(0,0,0,0.62); z-index:9000; animation:obFade 0.3s ease both;
+        transition:left 0.35s cubic-bezier(0.2,0.8,0.2,1), top 0.35s cubic-bezier(0.2,0.8,0.2,1), width 0.35s cubic-bezier(0.2,0.8,0.2,1), height 0.35s cubic-bezier(0.2,0.8,0.2,1); }
+      @keyframes obFade { from { opacity:0; } }
+      .ob-ring { position:fixed; z-index:9001; border:2px solid var(--secondary-color); border-radius:14px; pointer-events:none;
+        transition:left 0.35s cubic-bezier(0.2,0.8,0.2,1), top 0.35s cubic-bezier(0.2,0.8,0.2,1), width 0.35s cubic-bezier(0.2,0.8,0.2,1), height 0.35s cubic-bezier(0.2,0.8,0.2,1);
+        animation: ob-pulse 1.8s ease-in-out infinite; }
+      /* A soft pulse on whatever the step is pointing at, so the eye goes there. */
       @keyframes ob-pulse {
-        0%, 100% { box-shadow:0 0 0 3px color-mix(in srgb, var(--base-color) 40%, transparent); }
-        50% { box-shadow:0 0 0 9px color-mix(in srgb, var(--base-color) 10%, transparent); }
+        0%, 100% { box-shadow:0 0 0 3px color-mix(in srgb, var(--secondary-color) 45%, transparent), 0 0 24px color-mix(in srgb, var(--secondary-color) 35%, transparent); }
+        50% { box-shadow:0 0 0 10px color-mix(in srgb, var(--secondary-color) 8%, transparent), 0 0 40px color-mix(in srgb, var(--secondary-color) 20%, transparent); }
       }
-      .ob-pop button { padding:6px 12px; border:1px solid var(--border-dark); background:var(--menu-bg);
-        color:var(--text-color); border-radius:var(--border-radius); cursor:pointer; font-family:var(--text-font); }
-      .ob-pop button.primary { background:var(--base-color); }
+      .ob-pop { position:fixed; z-index:9002; width:320px; max-width:80vw; padding:18px 18px 14px;
+        background:color-mix(in srgb, var(--menu-bg) 88%, transparent); backdrop-filter:blur(14px);
+        border:1px solid color-mix(in srgb, var(--text-color) 14%, transparent); border-radius:18px;
+        box-shadow:0 24px 60px rgba(0,0,0,0.55);
+        transition:left 0.35s cubic-bezier(0.2,0.8,0.2,1), top 0.35s cubic-bezier(0.2,0.8,0.2,1); }
+      /* The little arrow from the card to what it is about. */
+      .ob-pop::before { content:''; position:absolute; left:-7px; top:24px; width:12px; height:12px; transform:rotate(45deg);
+        background:inherit; border-left:1px solid color-mix(in srgb, var(--text-color) 14%, transparent);
+        border-bottom:1px solid color-mix(in srgb, var(--text-color) 14%, transparent); }
+      .ob-pop.centred::before { display:none; }
+      .ob-pop .ob-body { animation:obIn 0.35s cubic-bezier(0.2,0.8,0.2,1) both; }
+      @keyframes obIn { from { opacity:0; transform:translateY(8px); } }
+      .ob-pop .ob-kicker { font-size:11px; letter-spacing:0.08em; text-transform:uppercase; opacity:0.65; margin-bottom:4px; }
+      .ob-pop h3 { margin:0 0 6px; font-size:1.1em; }
+      .ob-pop p { margin:0 0 14px; font-size:13px; line-height:1.6; opacity:0.9; }
+      .ob-pop .row { display:flex; gap:8px; justify-content:space-between; align-items:center; }
+      .ob-dots { display:flex; gap:5px; }
+      .ob-dots span { width:7px; height:7px; border-radius:4px; background:color-mix(in srgb, var(--text-color) 25%, transparent); transition:width 0.3s ease, background 0.3s ease; }
+      .ob-dots span.on { width:20px; background:var(--secondary-color); }
+      .ob-dots span.done { background:color-mix(in srgb, var(--secondary-color) 55%, transparent); }
+      .ob-pop button { padding:7px 14px; border:1px solid color-mix(in srgb, var(--text-color) 14%, transparent); background:color-mix(in srgb, var(--text-color) 8%, transparent);
+        color:var(--text-color); border-radius:999px; cursor:pointer; font-family:var(--text-font); transition:transform 0.15s ease, background 0.2s ease; margin:0; box-shadow:none; }
+      .ob-pop button:hover { transform:translateY(-1px); background:var(--menu-hover-bg); }
+      .ob-pop button.primary { background:var(--base-color); border-color:transparent; }
+      .ob-pop button { white-space:nowrap; }
+      .ob-pop button.ob-skip { background:none; border-color:transparent; opacity:0.7; padding:7px 8px; }
       .ob-step { font-size:11px; opacity:0.6; }
 
-      /* Stops where the chrome starts (38px top bar, 70px sidebar). The square
-         corner cut straight across the joint between the two bars, so it is
-         rounded to follow it. */
+      /* ── the import window, and the welcome / finished cards ── */
+      /* Stops where the chrome starts (38px top bar, 70px sidebar), its corner
+         rounded to follow the joint between the two bars. */
       .imp-overlay { position:fixed; inset:38px 0 0 70px; display:flex; align-items:center; justify-content:center;
-        background:rgba(0,0,0,0.55); backdrop-filter:blur(4px); z-index:7900;
-        border-top-left-radius:var(--border-radius, 8px); }
-      .imp-card { background:linear-gradient(135deg, var(--third-color), color-mix(in srgb, var(--third-color) 80%, black));
-        border:2px solid var(--border-dark); border-radius:var(--border-radius); padding:18px; width:660px; max-width:94%;
-        max-height:86vh; display:flex; flex-direction:column; box-shadow:0 18px 60px rgba(0,0,0,0.7); }
-      .imp-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
-      .imp-head h2 { margin:0; font-size:1.1em; }
-      .imp-list { overflow-y:auto; flex:1; min-height:120px; margin-top:10px; }
-      .imp-group { font-size:11px; text-transform:uppercase; letter-spacing:0.04em; opacity:0.65; margin:14px 0 6px; }
+        background:rgba(0,0,0,0.5); backdrop-filter:blur(8px); z-index:7900;
+        border-top-left-radius:var(--border-radius, 8px); animation:impFade 0.25s ease both; }
+      .imp-overlay.closing { animation:impFadeOut 0.2s ease both; }
+      .imp-overlay.closing .imp-card { animation:impCardOut 0.2s ease both; }
+      @keyframes impFade { from { opacity:0; } }
+      @keyframes impFadeOut { to { opacity:0; } }
+      .imp-card { position:relative; overflow:hidden;
+        background:color-mix(in srgb, var(--menu-bg) 90%, transparent); backdrop-filter:blur(16px);
+        border:1px solid color-mix(in srgb, var(--text-color) 12%, transparent); border-radius:22px; padding:22px; width:700px; max-width:94%;
+        max-height:86vh; display:flex; flex-direction:column; box-shadow:0 30px 80px rgba(0,0,0,0.55);
+        animation:impPop 0.4s cubic-bezier(0.2,1.2,0.4,1) both; }
+      /* A glow of the theme's colour along the top. */
+      .imp-card::before { content:''; position:absolute; left:-20%; right:-20%; top:-120px; height:220px; pointer-events:none;
+        background:radial-gradient(ellipse at center, color-mix(in srgb, var(--secondary-color) 35%, transparent), transparent 70%); }
+      .imp-card > * { position:relative; }
+      @keyframes impPop { from { opacity:0; transform:translateY(16px) scale(0.96); } }
+      @keyframes impCardOut { to { opacity:0; transform:translateY(8px) scale(0.98); } }
+      .imp-head { display:flex; align-items:center; gap:12px; margin-bottom:8px; }
+      .imp-head .imp-badge { width:40px; height:40px; flex:0 0 40px; border-radius:12px; display:flex; align-items:center; justify-content:center;
+        background:linear-gradient(135deg, var(--secondary-color), var(--base-color)); box-shadow:0 6px 18px color-mix(in srgb, var(--base-color) 45%, transparent); }
+      .imp-head .imp-badge i { font-size:22px; }
+      .imp-head h2 { margin:0; font-size:1.2em; flex:1; }
+      .imp-x { width:32px; height:32px; border-radius:50%; border:0; background:color-mix(in srgb, var(--text-color) 8%, transparent) !important;
+        color:var(--text-color); cursor:pointer; display:inline-flex; align-items:center; justify-content:center; transition:background 0.2s ease, transform 0.2s ease; box-shadow:none; margin:0; padding:0; }
+      .imp-x:hover { background:var(--menu-hover-bg) !important; transform:rotate(90deg); }
+      .imp-sub { margin:0; font-size:12.5px; opacity:0.8; line-height:1.55; }
+      .imp-list { overflow-y:auto; flex:1; min-height:120px; margin-top:12px; padding:2px 4px 2px 2px; }
+      .imp-group { display:flex; align-items:center; gap:8px; font-size:11px; text-transform:uppercase; letter-spacing:0.06em; opacity:0.8; margin:16px 0 8px;
+        animation:impRise 0.4s ease both; animation-delay:calc(var(--i, 0) * 40ms); }
+      .imp-group::after { content:''; flex:1; height:1px; background:color-mix(in srgb, var(--text-color) 14%, transparent); }
       .imp-group:first-child { margin-top:4px; }
-      .imp-empty { opacity:0.72; padding:22px 4px; font-size:13px; line-height:1.6; }
+      .imp-empty { opacity:0.75; padding:26px 4px; font-size:13px; line-height:1.6; text-align:center; animation:impRise 0.4s ease both; }
+      .imp-empty.loading::before { content:''; display:block; width:28px; height:28px; margin:0 auto 12px; border-radius:50%;
+        border:3px solid color-mix(in srgb, var(--text-color) 18%, transparent); border-top-color:var(--secondary-color); animation:impSpin 0.8s linear infinite; }
+      @keyframes impSpin { to { transform:rotate(360deg); } }
+      @keyframes impRise { from { opacity:0; transform:translateY(10px); } }
       /* Same shape as the mod/modpack search rows: art, title, a line under it. */
-      .imp-row { display:flex; align-items:center; gap:12px; padding:10px 12px; border:2px solid var(--border-dark);
-        border-radius:var(--border-radius); margin-bottom:8px; transition:var(--smooth-transition);
-        background:linear-gradient(135deg, color-mix(in srgb, var(--secondary-color) 50%, black) 0%, var(--menu-bg) 100%); }
+      .imp-row { display:flex; align-items:center; gap:12px; padding:10px 12px; margin-bottom:8px; border-radius:14px;
+        border:1px solid color-mix(in srgb, var(--text-color) 10%, transparent);
+        background:color-mix(in srgb, var(--text-color) 5%, transparent);
+        transition:border-color 0.2s ease, background 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+        animation:impRise 0.4s cubic-bezier(0.2,0.8,0.2,1) both; animation-delay:calc(var(--i, 0) * 40ms); }
       .imp-row.imp-click { cursor:pointer; }
-      .imp-row.imp-click:hover, .imp-row:hover { border-color:var(--base-color); }
-      .imp-art { width:40px; height:40px; flex:0 0 40px; border-radius:8px; overflow:hidden; background:var(--very-dark);
+      .imp-row:hover { transform:translateX(3px); border-color:color-mix(in srgb, var(--secondary-color) 60%, transparent); }
+      .imp-row.on { border-color:var(--secondary-color); background:color-mix(in srgb, var(--secondary-color) 14%, transparent);
+        box-shadow:0 0 0 1px color-mix(in srgb, var(--secondary-color) 35%, transparent) inset; }
+      .imp-art { width:42px; height:42px; flex:0 0 42px; border-radius:10px; overflow:hidden; background:var(--very-dark);
         display:flex; align-items:center; justify-content:center; }
-      .imp-art img { width:100%; height:100%; object-fit:cover; display:block; }
+      .imp-art img { width:100%; height:100%; object-fit:cover; display:block; image-rendering:pixelated; }
       .imp-art i { font-size:22px; opacity:0.75; }
-      .imp-row .n { font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-      .imp-row .m { font-size:11px; opacity:0.72; margin-top:2px; line-height:1.4;
-        white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-      .imp-tag { font-size:10px; text-transform:uppercase; letter-spacing:0.04em; opacity:0.7; flex:0 0 auto;
-        border:1px solid var(--border-dark); border-radius:6px; padding:2px 6px; }
-      .imp-row input[type=checkbox] { width:18px; height:18px; margin:0; flex:0 0 18px; }
-      .imp-ver { width:92px; flex:0 0 92px; padding:5px 7px; font-size:11px;
-        border:1px solid var(--border-dark); border-radius:var(--border-radius);
+      .imp-row .n { font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      .imp-row .m { font-size:11.5px; opacity:0.72; margin-top:2px; line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      .imp-tag { font-size:10px; text-transform:uppercase; letter-spacing:0.05em; flex:0 0 auto; padding:3px 8px; border-radius:999px;
+        background:color-mix(in srgb, var(--text-color) 10%, transparent); opacity:0.85; }
+      /* A round check of its own instead of the system's square box. */
+      .imp-row input[type=checkbox], .imp-skin input[type=checkbox] { appearance:none; -webkit-appearance:none; width:22px; height:22px; margin:0; flex:0 0 22px;
+        border-radius:50%; border:2px solid color-mix(in srgb, var(--text-color) 35%, transparent); background:transparent; cursor:pointer; position:relative;
+        transition:background 0.2s ease, border-color 0.2s ease, transform 0.2s cubic-bezier(0.2,1.6,0.4,1); }
+      .imp-row input[type=checkbox]:checked, .imp-skin input[type=checkbox]:checked { background:var(--secondary-color); border-color:var(--secondary-color); transform:scale(1.08); }
+      .imp-row input[type=checkbox]:checked::after, .imp-skin input[type=checkbox]:checked::after { content:''; position:absolute; left:6px; top:2px; width:5px; height:10px;
+        border:solid #fff; border-width:0 2px 2px 0; transform:rotate(45deg); }
+      .imp-ver { width:92px; flex:0 0 92px; padding:6px 8px; font-size:11px; border:1px solid var(--border-dark); border-radius:10px;
         background:var(--very-dark); color:var(--text-color); font-family:var(--text-font); }
-      /* Skins get the skins page's cards rather than a list row: a 40px square
-         crop of a skin texture shows you a shoulder and nothing else, and
-         picking between four variations of the same character out of that is
-         guesswork. Same proportions and same 3D still as that page. */
-      .imp-cards { display:grid; grid-template-columns:repeat(auto-fill, 120px); gap:10px; margin-bottom:8px; }
-      .imp-skin { position:relative; border:2px solid var(--border-dark); border-radius:var(--border-radius);
-        background:linear-gradient(135deg, color-mix(in srgb, var(--secondary-color) 50%, black) 0%, var(--menu-bg) 100%);
-        padding:8px; cursor:pointer; text-align:center; transition:var(--smooth-transition); }
-      .imp-skin:hover { border-color:var(--base-color); }
-      .imp-skin .sh { width:100%; aspect-ratio:1/2; display:flex; align-items:center; justify-content:center;
-        background:var(--very-dark); border-radius:8px; overflow:hidden; }
-      .imp-skin .sh img { width:100%; height:100%; object-fit:contain; display:block; }
-      .imp-skin .n { font-size:12px; margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-      .imp-skin .m { font-size:10px; opacity:0.7; letter-spacing:0.02em;
-        white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-      .imp-skin input[type=checkbox] { position:absolute; top:6px; left:6px; width:17px; height:17px; margin:0; z-index:2;
-        accent-color:var(--base-color); }
-      .imp-skin.taken { opacity:0.55; cursor:default; }
+      /* Skins as the skins page has them: a full-body render, its name under
+         it, and the model it uses -- turned a little so it reads as a body,
+         and turning round under the pointer. */
+      .imp-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(124px, 1fr)); gap:10px; margin-bottom:8px; }
+      .imp-skin { position:relative; border-radius:16px; padding:8px; cursor:pointer; text-align:center;
+        border:1px solid color-mix(in srgb, var(--text-color) 10%, transparent); background:color-mix(in srgb, var(--text-color) 5%, transparent);
+        transition:border-color 0.2s ease, background 0.2s ease, transform 0.25s cubic-bezier(0.2,0.8,0.2,1), box-shadow 0.2s ease;
+        animation:impRise 0.45s cubic-bezier(0.2,0.8,0.2,1) both; animation-delay:calc(var(--i, 0) * 50ms); }
+      .imp-skin:hover { transform:translateY(-4px); box-shadow:0 12px 28px rgba(0,0,0,0.35); }
+      .imp-skin.on { border-color:var(--secondary-color); background:color-mix(in srgb, var(--secondary-color) 14%, transparent); }
+      .imp-skin .sh { position:relative; width:100%; aspect-ratio:1/2; display:flex; align-items:center; justify-content:center; border-radius:12px; overflow:hidden;
+        background:radial-gradient(ellipse at 50% 85%, color-mix(in srgb, var(--secondary-color) 30%, var(--very-dark)), var(--very-dark) 70%); }
+      .imp-skin .sh img { width:100%; height:100%; object-fit:contain; display:block; transition:opacity 0.3s ease; }
+      .imp-skin .sh img.flat { image-rendering:pixelated; object-fit:contain; padding:18% 22%; box-sizing:border-box; opacity:0.6; }
+      .imp-skin .sh canvas { position:absolute; inset:0; width:100%; height:100%; }
+      .imp-skin .n { font-size:12.5px; margin-top:8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      .imp-skin .m { font-size:10.5px; opacity:0.7; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      .imp-skin input[type=checkbox] { position:absolute; top:12px; left:12px; z-index:2; }
+      .imp-skin.taken { opacity:0.5; cursor:default; }
+      .imp-skin.taken:hover { transform:none; box-shadow:none; }
+      .imp-foot { display:flex; align-items:center; gap:10px; margin-top:16px; }
+      .imp-picked { font-size:12px; opacity:0.75; flex:1; }
+      .imp-progress { position:relative; flex:1; height:6px; border-radius:3px; overflow:hidden; background:color-mix(in srgb, var(--text-color) 12%, transparent); display:none; }
+      .imp-progress > div { position:absolute; inset:0 auto 0 0; width:0; background:linear-gradient(90deg, var(--base-color), var(--secondary-color)); transition:width 0.35s ease; }
+      .imp-busy .imp-progress { display:block; }
+      .imp-busy .imp-picked { display:none; }
       .imp-actions { display:flex; gap:8px; justify-content:flex-end; margin-top:14px; }
-      .imp-actions button { padding:8px 16px; border:1px solid var(--border-dark); background:var(--menu-bg);
-        color:var(--text-color); border-radius:var(--border-radius); cursor:pointer; font-family:var(--text-font); }
-      .imp-actions button.primary { background:var(--base-color); }
-      .imp-actions button:disabled { opacity:0.5; cursor:not-allowed; }`;
+      .imp-foot .imp-actions { margin-top:0; }
+      .imp-actions button { padding:9px 18px; border:1px solid color-mix(in srgb, var(--text-color) 14%, transparent); background:color-mix(in srgb, var(--text-color) 8%, transparent);
+        color:var(--text-color); border-radius:999px; cursor:pointer; font-family:var(--text-font); margin:0; box-shadow:none;
+        transition:transform 0.15s ease, background 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; }
+      .imp-actions button:hover:not(:disabled) { transform:translateY(-1px); background:var(--menu-hover-bg); }
+      .imp-actions button.primary { background:var(--base-color); border-color:transparent; box-shadow:0 6px 18px color-mix(in srgb, var(--base-color) 40%, transparent); }
+      .imp-actions button:disabled { opacity:0.45; cursor:not-allowed; box-shadow:none; }
+      /* The welcome and send-off cards: a big icon that pops in. */
+      .imp-hero { width:76px; height:76px; margin:4px auto 14px; display:block; image-rendering:pixelated;
+        filter:drop-shadow(0 8px 20px rgba(0,0,0,0.5)); animation:impHero 0.7s cubic-bezier(0.2,1.5,0.4,1) 0.1s both; }
+      .imp-hero.emoji { font-size:56px; line-height:76px; text-align:center; filter:none; }
+      @keyframes impHero { from { opacity:0; transform:scale(0.5) rotate(-12deg); } }
+      .imp-card.centre { text-align:center; }
+      .imp-card.centre > * { animation:impRise 0.45s ease both; }
+      .imp-card.centre > *:nth-child(2) { animation-delay:0.08s; } .imp-card.centre > *:nth-child(3) { animation-delay:0.14s; } .imp-card.centre > *:nth-child(4) { animation-delay:0.2s; }
+      @media (prefers-reduced-motion: reduce) {
+        .ob-shade, .ob-ring, .ob-pop, .ob-pop .ob-body, .imp-overlay, .imp-card, .imp-row, .imp-skin, .imp-group, .imp-hero, .imp-card.centre > * { animation:none !important; transition:none !important; }
+      }`;
     document.head.appendChild(s);
   }
 
@@ -143,10 +212,12 @@
       if (_impStill === undefined) {
         try {
           const canvas = document.createElement('canvas');
+          // Drawn at three times the card's size, so it is sharp at the size
+          // it is shown -- at its own size it was scaled and came out soft.
           _impStill = new skinview3d.SkinViewer({
-            canvas, width: 220, height: 440, preserveDrawingBuffer: true,
+            canvas, width: 360, height: 720, preserveDrawingBuffer: true,
           });
-          _impStill.zoom = 0.9;
+          _impStill.zoom = 0.85;
           _impStill.autoRotate = false;
           _impStill.renderPaused = true;
           _impStill._canvas = canvas;
@@ -156,6 +227,9 @@
       try {
         await _impStill.loadSkin('data:image/png;base64,' + base64,
           { model: variant === 'slim' ? 'slim' : 'default' });
+        // Turned a little, as a figure and not a flat front: straight on, the
+        // render looked like the texture laid out.
+        try { (_impStill.playerWrapper || _impStill.playerObject).rotation.y = -0.5; } catch { }
         _impStill.render();
         const url = _impStill._canvas.toDataURL();
         if (url) _impCache.set(key, url);
@@ -165,6 +239,43 @@
     // One viewer, so one render at a time.
     _impQueue = _impQueue.then(run, run);
     return _impQueue;
+  }
+
+  // ── One live viewer, lent to whichever skin card is under the pointer ──
+  // The stills are pictures; hovering one puts the body itself there, turning
+  // round slowly, the way the skins page does. One viewer for all of them:
+  // a browser only allows a handful of live WebGL contexts.
+  let _live = null, _liveFor = null;
+  async function liveSkin(host, sk) {
+    if (!(await ensureSkinview3d())) return;
+    try {
+      if (!_live) {
+        const canvas = document.createElement('canvas');
+        _live = new skinview3d.SkinViewer({ canvas, width: 240, height: 480 });
+        _live.zoom = 0.85;
+        _live.autoRotate = true;
+        _live.autoRotateSpeed = 1.2;
+        try { _live.animation = new skinview3d.IdleAnimation(); } catch { }
+        _live._canvas = canvas;
+      }
+      _liveFor = host;
+      const r = host.getBoundingClientRect();
+      _live.setSize(Math.max(60, Math.round(r.width)), Math.max(120, Math.round(r.height)));
+      await _live.loadSkin('data:image/png;base64,' + sk.base64, { model: sk.variant === 'slim' ? 'slim' : 'default' });
+      if (_liveFor !== host) return;           // moved on meanwhile
+      try { (_live.playerWrapper || _live.playerObject).rotation.y = -0.5; } catch { }
+      _live.renderPaused = false;
+      host.appendChild(_live._canvas);
+      const img = host.querySelector('img');
+      if (img) img.style.opacity = '0';
+    } catch { /* the still stays */ }
+  }
+  function liveSkinOff(host) {
+    if (_liveFor !== host) return;
+    _liveFor = null;
+    try { if (_live) { _live.renderPaused = true; _live._canvas.remove(); } } catch { }
+    const img = host.querySelector('img');
+    if (img) img.style.opacity = '';
   }
 
   // A 1x1 transparent PNG: the row builder only makes an <img> when it is
@@ -196,28 +307,35 @@
     ov.innerHTML = `
       <div class="imp-card">
         <div class="imp-head">
+          <div class="imp-badge"><i class="material-icons">move_down</i></div>
           <h2>${single ? 'Import an instance' : 'Import from another launcher'}</h2>
-          <button class="imp-x" style="background:none;border:none;color:var(--text-color);cursor:pointer;font-size:16px;">✕</button>
+          <button class="imp-x" title="Close"><i class="material-icons" style="font-size:18px;">close</i></button>
         </div>
-        <p style="margin:0;font-size:12px;opacity:0.8;line-height:1.5;">
+        <p class="imp-sub">
           ${single
       ? 'Everything is copied, never moved — the launcher it came from keeps working exactly as it does now.'
       : 'Instances are copied, never moved — whichever launcher they came from keeps working exactly as it does now. Signed-in accounts and saved skins come across too.'}
         </p>
-        <div class="imp-list"><div class="imp-empty">Looking for other launchers…</div></div>
-        <div class="imp-actions">
-          <button class="imp-cancel">${single ? 'Back' : 'Close'}</button>
-          ${single ? '' : '<button class="imp-go primary" disabled>Import</button>'}
+        <div class="imp-list"><div class="imp-empty loading">Looking for other launchers…</div></div>
+        <div class="imp-foot">
+          <span class="imp-picked"></span>
+          <div class="imp-progress"><div></div></div>
+          <div class="imp-actions">
+            <button class="imp-cancel">${single ? 'Back' : 'Close'}</button>
+            ${single ? '' : '<button class="imp-go primary" disabled>Import</button>'}
+          </div>
         </div>
       </div>`;
     document.body.appendChild(ov);
 
     const listEl = ov.querySelector('.imp-list');
     const goBtn = ov.querySelector('.imp-go');
-    const close = () => { ov.remove(); if (onClose) onClose(); };
+    // Out the way it came in: faded and dropped a little, then gone.
+    const leave = (then) => { ov.classList.add('closing'); setTimeout(() => { ov.remove(); then && then(); }, 190); };
+    const close = () => leave(() => { if (onClose) onClose(); });
     // In the single-instance flow the button already SAYS Back; make it go
     // back, to whatever opened this, rather than just closing.
-    const back = () => { ov.remove(); if (typeof opts.onBack === 'function') opts.onBack(); else if (onClose) onClose(); };
+    const back = () => leave(() => { if (typeof opts.onBack === 'function') opts.onBack(); else if (onClose) onClose(); });
     ov.querySelector('.imp-x').onclick = close;
     ov.querySelector('.imp-cancel').onclick = (single && opts.onBack) ? back : close;
 
@@ -230,10 +348,24 @@
     const kinds = Object.keys(found);
     listEl.innerHTML = '';
 
+    // Everything in the list comes in a moment after what is above it.
+    let nth = 0;
+    const stagger = (el) => el.style.setProperty('--i', String(Math.min(nth++, 24)));
+    // Picked things are marked, and the foot says how many.
+    const pickedEl = ov.querySelector('.imp-picked');
+    const paintPicked = () => {
+      ov.querySelectorAll('.imp-row, .imp-skin').forEach(el => { const c = el.querySelector('input[type=checkbox]'); el.classList.toggle('on', !!(c && c.checked)); });
+      if (!pickedEl) return;
+      const n = ov.querySelectorAll('.imp-row input[type=checkbox]:checked, .imp-skin input[type=checkbox]:checked').length;
+      pickedEl.textContent = single ? '' : n ? `${n} selected` : 'Nothing selected';
+      if (goBtn) goBtn.disabled = !n;
+    };
+    ov.addEventListener('change', paintPicked);
     const group = (text) => {
       const g = document.createElement('div');
       g.className = 'imp-group';
       g.textContent = text;
+      stagger(g);
       listEl.appendChild(g);
     };
     // A row in the same shape as the mod/modpack search: icon, title, a line of
@@ -248,6 +380,7 @@
         cb.onclick = (e) => e.stopPropagation();
         el.appendChild(cb);
       }
+      stagger(el);
       const art = document.createElement('div');
       art.className = 'imp-art';
       if (img) {
@@ -271,7 +404,7 @@
         el.appendChild(g);
       }
       if (onClick) el.onclick = onClick;
-      else if (cb) el.onclick = () => { cb.checked = !cb.checked; };
+      else if (cb) el.onclick = () => { cb.checked = !cb.checked; paintPicked(); };
       listEl.appendChild(el);
       return { el, cb };
     };
@@ -348,20 +481,24 @@
         cb.type = 'checkbox'; cb.checked = true;
         cb.onclick = (e) => e.stopPropagation();
         el.appendChild(cb);
-        el.onclick = () => { cb.checked = !cb.checked; };
+        el.onclick = () => { cb.checked = !cb.checked; paintPicked(); };
       }
+      stagger(el);
       const shot = document.createElement('div');
       shot.className = 'sh';
       const img = document.createElement('img');
-      // The flat texture first so the card is never blank, then the rendered
-      // body over it once that is ready.
+      // The texture, dimmed and small, while the body is drawn -- never a
+      // blank card, and never the texture passed off as the picture.
       img.src = 'data:image/png;base64,' + sk.base64;
-      img.style.imageRendering = 'pixelated';
+      img.className = 'flat';
       shot.appendChild(img);
       el.appendChild(shot);
       skinStill(sk.base64, sk.variant).then(url => {
-        if (url) { img.src = url; img.style.imageRendering = ''; }
-      }).catch(() => { /* the flat texture stays */ });
+        if (url) { img.src = url; img.className = ''; }
+      }).catch(() => { /* the texture stays */ });
+      // Under the pointer, the body itself, turning round.
+      el.addEventListener('mouseenter', () => liveSkin(shot, sk));
+      el.addEventListener('mouseleave', () => liveSkinOff(shot));
 
       const n = document.createElement('div');
       n.className = 'n'; n.textContent = sk.name;
@@ -439,23 +576,33 @@
       return typed ? { ...inst, version: typed, versionUnknown: false } : inst;
     }
 
+    paintPicked();
     if (single) return;   // one click picks; there is nothing to submit
 
-    goBtn.disabled = !rows.length && !accountRows.length && !skinRows.length;
+    paintPicked();
     goBtn.onclick = async () => {
       const chosenAccounts = accountRows.filter(r => r.cb.checked).map(r => r.acc);
       const chosenSkins = skinRows.filter(r => r.cb.checked).map(r => r.sk);
       const chosen = rows.filter(r => r.cb && r.cb.checked);
       if (!chosen.length && !chosenAccounts.length && !chosenSkins.length) return;
       goBtn.disabled = true;
+      // A bar across the foot, filling as each thing comes across.
+      const foot = ov.querySelector('.imp-foot');
+      const bar = ov.querySelector('.imp-progress > div');
+      const total = chosen.length + (chosenAccounts.length ? 1 : 0) + (chosenSkins.length ? 1 : 0);
+      let step = 0;
+      const advance = () => { step++; if (bar) bar.style.width = `${Math.round(step / total * 100)}%`; };
+      if (foot) foot.classList.add('imp-busy');
 
       if (chosenAccounts.length) {
         goBtn.textContent = 'Adding accounts…';
         try { await ipcRenderer.invoke('import:accountsAdd', { accounts: chosenAccounts }); } catch { }
+        advance();
       }
       if (chosenSkins.length) {
         goBtn.textContent = 'Adding skins…';
         try { await ipcRenderer.invoke('import:skinsAdd', { skins: chosenSkins }); } catch { }
+        advance();
       }
 
       let done = 0, failed = 0;
@@ -469,6 +616,8 @@
           if (!res || !res.success) failed++;
         } catch { failed++; }
         done++;
+        r.row.style.opacity = '';
+        advance();
       }
       goBtn.textContent = 'Import';
       if (window.notify) {
@@ -608,8 +757,9 @@
         set(shades[1], 0, B, innerWidth, innerHeight - B);
         set(shades[2], 0, T, L, B - T);
         set(shades[3], R, T, innerWidth - R, B - T);
-        pop.style.left = Math.min(innerWidth - 320, R + 14) + 'px';
-        pop.style.top = Math.min(innerHeight - 190, Math.max(50, T)) + 'px';
+        pop.classList.remove('centred');
+        pop.style.left = Math.min(innerWidth - 340, R + 16) + 'px';
+        pop.style.top = Math.min(innerHeight - 210, Math.max(50, T)) + 'px';
       } else {
         // The step's target isn't on this page — dim everything and centre it.
         ring.style.display = 'none';
@@ -617,19 +767,26 @@
           if (n) { s.style.width = '0'; s.style.height = '0'; return; }
           s.style.left = '0'; s.style.top = '0'; s.style.width = innerWidth + 'px'; s.style.height = innerHeight + 'px';
         });
-        pop.style.left = Math.max(20, innerWidth / 2 - 150) + 'px';
-        pop.style.top = Math.max(60, innerHeight / 2 - 90) + 'px';
+        pop.classList.add('centred');
+        pop.style.left = Math.max(20, innerWidth / 2 - 160) + 'px';
+        pop.style.top = Math.max(60, innerHeight / 2 - 100) + 'px';
       }
     }
 
     function render() {
       const s = STEPS[i];
+      // The words come in afresh on every step; the card itself glides to
+      // where the next thing is.
+      const dots = STEPS.map((_, n) => `<span class="${n === i ? 'on' : n < i ? 'done' : ''}"></span>`).join('');
       pop.innerHTML = `
-        <h3></h3><p></p>
+        <div class="ob-body">
+          <div class="ob-kicker">Step ${i + 1} of ${STEPS.length}</div>
+          <h3></h3><p></p>
+        </div>
         <div class="row">
-          <span class="ob-step">${i + 1} of ${STEPS.length}</span>
+          <span class="ob-dots" aria-hidden="true">${dots}</span>
           <span style="display:flex;gap:6px;">
-            <button class="ob-skip">Skip</button>
+            <button class="ob-skip">Skip tour</button>
             ${i > 0 ? '<button class="ob-back">Back</button>' : ''}
             <button class="ob-next primary">${i === STEPS.length - 1 ? 'Finish' : 'Next'}</button>
           </span>
@@ -661,9 +818,8 @@
     ov.className = 'imp-overlay';
     ov.style.zIndex = 9100;
     ov.innerHTML = `
-      <div class="imp-card" style="width:460px;text-align:center;">
-        <img src="assets/icon/redstone_logo.png" alt="" style="width:72px;height:72px;margin:4px auto 12px;display:block;
-          image-rendering:pixelated;filter:drop-shadow(0 6px 16px rgba(0,0,0,0.5));">
+      <div class="imp-card centre" style="width:460px;">
+        <img class="imp-hero" src="assets/icon/redstone_logo.png" alt="">
         <h2 style="margin:0 0 10px;font-size:1.3em;">Welcome to Redstone Launcher</h2>
         <p style="margin:0 0 20px;font-size:13px;opacity:0.86;line-height:1.65;">
           Instances, modpacks, servers, skins and accounts in one place — and
@@ -696,7 +852,8 @@
       ov.className = 'imp-overlay';
       ov.style.zIndex = 9100;
       ov.innerHTML = `
-        <div class="imp-card" style="width:440px;text-align:center;">
+        <div class="imp-card centre" style="width:440px;">
+          <div class="imp-hero emoji">🔑</div>
           <h2 style="margin:0 0 10px;font-size:1.15em;">Sign in to Minecraft</h2>
           <p style="margin:0 0 18px;font-size:13px;opacity:0.85;line-height:1.6;">
             No signed-in accounts were found in any other launcher on this
@@ -725,8 +882,8 @@
     ov.className = 'imp-overlay';
     ov.style.zIndex = 9100;
     ov.innerHTML = `
-      <div class="imp-card" style="width:420px;text-align:center;">
-        <div style="font-size:40px;line-height:1;margin:6px 0 10px;">🎉</div>
+      <div class="imp-card centre" style="width:420px;">
+        <div class="imp-hero emoji">🎉</div>
         <h2 style="margin:0 0 8px;font-size:1.15em;">That's the tour</h2>
         <p style="margin:0 0 18px;font-size:13px;opacity:0.85;line-height:1.6;">
           You know where everything lives now. Make an instance, or start one you
