@@ -2158,6 +2158,18 @@ const _refreshKey = (player) => String((player && (player.id ?? player.auth?.uui
 // would not help if they could.
 const isOfflineAccount = (p) => !!p && (p.type === "cracked" || p.offline === true);
 
+// When a Minecraft access token stops working. They are JWTs carrying their
+// own expiry (`exp`, seconds); anything else, or a token that cannot be read,
+// has none we can know.
+function accessTokenExpiry(token) {
+  try {
+    const part = String(token || "").split(".")[1];
+    if (!part) return null;
+    const json = JSON.parse(Buffer.from(part.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"));
+    return Number.isFinite(json.exp) ? json.exp * 1000 : null;
+  } catch { return null; }
+}
+
 async function refreshPlayer(player, opts = {}) {
   if (isOfflineAccount(player)) {
     // Clear the flag if an earlier version of this set it.
@@ -2190,7 +2202,16 @@ async function refreshPlayer(player, opts = {}) {
       // would read refresh_token off undefined and throw a TypeError that says
       // nothing useful. Fail with the real reason instead.
       if (!player.refresh) {
-        const e = new Error("This account has no refresh token — please sign in again");
+        // Imported with an access token but no refresh token (Lunar keeps
+        // only the access token in its file): good until that token expires,
+        // which is all a refresh could have bought anyway. Asking to sign in
+        // straight away -- what an import with lastRefresh 0 did -- threw away
+        // a working sign-in.
+        const until = Number(player.tokenExpiresAt) || accessTokenExpiry(player.auth && player.auth.access_token);
+        if (hasToken && until && until > Date.now() + 60 * 1000) return player;
+        const e = new Error(player.importedFrom
+          ? `This account came from ${player.importedFrom === "lunar" ? "Lunar Client" : "another launcher"} without a way to renew its sign-in, and the one it had has run out — please sign in again`
+          : "This account has no refresh token — please sign in again");
         e.needsReauth = true;
         throw e;
       }
@@ -12073,15 +12094,29 @@ function accountsFromLauncherJson(file, source) {
     // one. A token that is just a UUID is not a session.
     const token = a.accessToken || null;
     const tokenIsUuid = !!token && /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i.test(token);
+    // A refresh token, if this file has one under any name (its format is
+    // not documented anywhere, and the launchers that write it have changed
+    // it before).
+    let refresh = null;
+    const look = (o, depth) => {
+      if (!o || typeof o !== "object" || depth > 3 || refresh) return;
+      for (const [k, v] of Object.entries(o)) {
+        if (typeof v === "string" && /refresh/i.test(k) && v.length > 20) { refresh = v; return; }
+        if (v && typeof v === "object") look(v, depth + 1);
+      }
+    };
+    look(a, 0);
+    const exp = Date.parse(a.accessTokenExpiresAt || a.expiresAt || a.tokenExpiresAt || "") || null;
     out.push({
       source,
       username: name,
       uuid: profile.id || a.localId || null,
       accessToken: tokenIsUuid ? null : token,
-      // Neither launcher keeps a refresh token here — the Minecraft launcher
-      // puts its one in the OS credential store — so there is nothing to carry
-      // over and the account will need signing in again.
-      refreshToken: null,
+      // Usually there is no refresh token here -- the Minecraft launcher puts
+      // its one in the OS credential store -- and then the access token is
+      // used for as long as it lasts (refreshPlayer).
+      refreshToken: refresh,
+      tokenExpiresAt: exp,
       offline: tokenIsUuid || !token,
     });
   }
@@ -12417,9 +12452,13 @@ ipcMain.handle("import:accountsAdd", async (event, { accounts }) => {
             meta: { type: "msa", demo: false },
           },
           refresh: a.refreshToken || "",
-          // Force a refresh on first use rather than trusting an access token
-          // of unknown age.
-          lastRefresh: 0,
+          // With a refresh token: refreshed on first use rather than trusting
+          // an access token of unknown age. Without one, the access token is
+          // what there is, and it is used until it runs out (refreshPlayer);
+          // forcing a refresh here is what made a Lunar account ask to sign
+          // in again straight away.
+          lastRefresh: a.refreshToken ? 0 : Date.now(),
+          tokenExpiresAt: Number(a.tokenExpiresAt) || accessTokenExpiry(a.accessToken) || null,
           importedFrom: a.source,
         });
       }

@@ -9,6 +9,19 @@ started.
 
 ---
 
+## 0. Round 96
+
+- [x] **A Lunar Client account comes across with only its name, then asks to
+      sign in.** Lunar's accounts.json has the Minecraft access token but
+      (as far as anyone has seen) no refresh token. The import kept the
+      token and then marked the account for an immediate refresh, which with
+      nothing to refresh with is "sign in again". Now the token is used until
+      it expires -- it says when, as a JWT -- and a refresh token is taken if
+      the file has one under any name. Once Lunar's token runs out, signing
+      in is unavoidable: Lunar never wrote down a way to renew it.
+
+---
+
 ## 0. Round 95
 
 - [x] **Microsoft Store refused unvirtualizedResources; users need the
