@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html class="welcome">
 <head>
   <meta charset="UTF-8">
   <title>Redstone Launcher</title>
@@ -12,34 +12,75 @@
   <link rel="stylesheet" href="server.css" />
   <link rel="stylesheet" href="material-icons.css">
   <style>
-    html, body { margin: 0; height: 100%; overflow: hidden; }
+    /* The launcher's stylesheet shapes <html> and <body> for its two bars: a
+       band of the toolbar's colour across the top, the panel's rounded corner
+       cut out of <body>, and the wedge that joins them (server.css). None of
+       those bars are here, so none of that is either -- it showed as the
+       corner notch, twice. */
+    html.welcome, html.welcome.custom-bg { background: var(--very-dark); height: 100%; }
+    html.welcome::before { display: none !important; }
+    html.welcome body { margin: 0; padding: 0; border: 0; border-radius: 0; height: 100%; overflow: hidden; }
     body {
-      background: radial-gradient(ellipse at 30% 0%, color-mix(in srgb, var(--secondary-color) 45%, var(--very-dark)) 0%, var(--very-dark) 70%);
+      background: var(--very-dark);
       color: var(--text-color); font-family: var(--text-font);
-      display: flex; flex-direction: column;
+      display: flex; flex-direction: column; position: relative;
     }
+    /* Two soft glows of the theme's colours, drifting slowly behind it all. */
+    .wl-glow { position: fixed; inset: -20%; pointer-events: none; z-index: 0; filter: blur(60px); opacity: 0.55; }
+    .wl-glow::before, .wl-glow::after { content: ''; position: absolute; width: 55vmax; height: 55vmax; border-radius: 50%; }
+    .wl-glow::before { left: 5%; top: 0; background: radial-gradient(circle, color-mix(in srgb, var(--secondary-color) 70%, transparent), transparent 65%); animation: wlDriftA 18s ease-in-out infinite alternate; }
+    .wl-glow::after { right: 0; bottom: 0; background: radial-gradient(circle, color-mix(in srgb, var(--base-color) 75%, transparent), transparent 65%); animation: wlDriftB 22s ease-in-out infinite alternate; }
+    @keyframes wlDriftA { to { transform: translate(18vw, 12vh) scale(1.15); } }
+    @keyframes wlDriftB { to { transform: translate(-16vw, -10vh) scale(0.9); } }
+    .wl-bar, .wl-main { position: relative; z-index: 1; }
     .wl-bar { height: 38px; flex: 0 0 38px; display: flex; align-items: center; justify-content: flex-end; -webkit-app-region: drag; }
     .wl-bar button { -webkit-app-region: no-drag; width: 46px; height: 38px; border: 0; background: transparent; color: var(--text-color); cursor: pointer; font-size: 15px; box-shadow: none; border-radius: 0; margin: 0; }
     .wl-bar button:hover { background: rgba(255,255,255,0.12); }
     .wl-bar button.close:hover { background: #c42b1c; }
     .wl-main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0 24px 38px; }
-    .wl-card { width: min(560px, 100%); display: flex; flex-direction: column; gap: 18px; animation: wlIn 0.25s ease; }
-    @keyframes wlIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-    .wl-logo { width: 72px; height: 72px; image-rendering: pixelated; align-self: center; }
+    .wl-card { width: min(560px, 100%); display: flex; flex-direction: column; gap: 18px; }
+    /* Coming in: each part of a step a moment after the one above it. */
+    .wl-card > * { animation: wlUp 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 70ms + 80ms); }
+    @keyframes wlUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+    /* Going from one step to the next: out to the left, in from the right. */
+    .wl-card.leaving { animation: wlOut 0.28s ease-in both; }
+    .wl-card.leaving > * { animation: none; }
+    @keyframes wlOut { to { opacity: 0; transform: translateX(-40px); } }
+    .wl-card.arriving > * { animation-name: wlIn; }
+    @keyframes wlIn { from { opacity: 0; transform: translateX(40px); } to { opacity: 1; transform: none; } }
+    .wl-logo { width: 72px; height: 72px; image-rendering: pixelated; align-self: center; filter: drop-shadow(0 6px 18px rgba(0,0,0,0.45)); }
+    .wl-card > .wl-logo { animation: wlPop 0.7s cubic-bezier(0.2, 1.4, 0.4, 1) both, wlFloat 5s ease-in-out 0.8s infinite; }
+    @keyframes wlPop { from { opacity: 0; transform: scale(0.6) rotate(-8deg); } to { opacity: 1; transform: none; } }
+    @keyframes wlFloat { 50% { transform: translateY(-6px); } }
     .wl-steps { display: flex; gap: 6px; align-self: center; }
-    .wl-steps span { width: 28px; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.2); }
-    .wl-steps span.on { background: var(--secondary-color); }
+    .wl-steps span { width: 28px; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.2); position: relative; overflow: hidden; }
+    .wl-steps span.on::after { content: ''; position: absolute; inset: 0; background: var(--secondary-color); animation: wlFill 0.6s ease 0.3s both; transform-origin: left; }
+    @keyframes wlFill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
     h1 { margin: 0; font-size: 26px; text-align: center; }
     .wl-sub { margin: 0; text-align: center; font-size: 14px; line-height: 1.6; opacity: 0.85; }
-    .wl-box { padding: 16px 18px; border-radius: var(--border-radius); background: color-mix(in srgb, var(--menu-bg) 80%, transparent); border: 1px solid var(--border-dark); font-size: 13px; line-height: 1.6; }
+    .wl-box { padding: 16px 18px; border-radius: var(--border-radius); background: color-mix(in srgb, var(--menu-bg) 70%, transparent); border: 1px solid color-mix(in srgb, var(--text-color) 12%, transparent); font-size: 13px; line-height: 1.6; backdrop-filter: blur(10px); box-shadow: 0 10px 30px rgba(0,0,0,0.25); }
     .wl-box a { color: inherit; }
     .wl-check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font-size: 14px; }
     .wl-check input { margin-top: 3px; width: 18px; height: 18px; flex: 0 0 18px; }
     .wl-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
-    .wl-btn { font-family: inherit; font-size: 15px; display: inline-flex; align-items: center; gap: 8px; padding: 11px 22px; border-radius: var(--border-radius); border: 1px solid color-mix(in srgb, var(--text-color) 16%, transparent); background: color-mix(in srgb, var(--text-color) 10%, var(--menu-bg)); color: var(--text-color); cursor: pointer; margin: 0; }
-    .wl-btn.primary { background: var(--base-color); border-color: transparent; }
-    .wl-btn:hover:not(:disabled) { background: var(--third-color); }
-    .wl-btn:disabled { opacity: 0.45; cursor: default; }
+    .wl-btn { font-family: inherit; font-size: 15px; display: inline-flex; align-items: center; gap: 8px; padding: 11px 22px; border-radius: var(--border-radius); border: 1px solid color-mix(in srgb, var(--text-color) 16%, transparent); background: color-mix(in srgb, var(--text-color) 10%, var(--menu-bg)); color: var(--text-color); cursor: pointer; margin: 0;
+      transition: transform 0.15s ease, background 0.2s ease, opacity 0.25s ease, box-shadow 0.2s ease; }
+    .wl-btn.primary { background: var(--base-color); border-color: transparent; box-shadow: 0 6px 20px color-mix(in srgb, var(--base-color) 45%, transparent); }
+    .wl-btn:hover:not(:disabled) { background: var(--third-color); transform: translateY(-2px); }
+    .wl-btn:active:not(:disabled) { transform: translateY(0) scale(0.98); }
+    .wl-btn:disabled { opacity: 0.45; cursor: default; box-shadow: none; }
+    /* The moment Continue becomes possible. */
+    .wl-btn.ready { animation: wlReady 0.5s ease; }
+    @keyframes wlReady { 40% { transform: scale(1.06); } }
+    .wl-check input { accent-color: var(--base-color); transition: transform 0.15s ease; }
+    .wl-check input:checked { transform: scale(1.1); }
+    .wl-acc { transition: background 0.2s ease, transform 0.2s ease; animation: wlUp 0.45s ease both; animation-delay: calc(var(--i, 0) * 60ms); }
+    .wl-acc:hover { transform: translateX(3px); }
+    .wl-qr { animation: wlUp 0.45s ease both; }
+    .wl-status { transition: color 0.2s ease; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+    }
     .wl-link { background: none; border: 0; color: inherit; opacity: 0.7; text-decoration: underline; cursor: pointer; font-family: inherit; font-size: 13px; box-shadow: none; margin: 0; padding: 4px; }
     .wl-link:hover { opacity: 1; background: none; }
     .wl-found { display: flex; flex-direction: column; gap: 6px; }
@@ -56,6 +97,7 @@
   </style>
 </head>
 <body>
+  <div class="wl-glow"></div>
   <div class="wl-bar">
     <button type="button" title="Minimize" onclick="require('electron').ipcRenderer.send('min-app')">&#8212;</button>
     <button type="button" class="close" title="Close" onclick="require('electron').ipcRenderer.send('close-app')">&#10005;</button>
@@ -107,10 +149,34 @@
     const { ipcRenderer, shell } = require('electron');
     const $ = (id) => document.getElementById(id);
     const status = (text, err) => { $('status').textContent = text || ''; $('status').classList.toggle('err', !!err); };
-    const finish = () => ipcRenderer.send('welcome:done');
+    // Each part of a step comes in a moment after the one above it.
+    const stagger = (card) => [...card.children].forEach((el, i) => el.style.setProperty('--i', i));
+    document.querySelectorAll('.wl-card').forEach(stagger);
+    // One step out to the left, the next in from the right.
+    const goTo = (from, to) => new Promise((res) => {
+      from.classList.add('leaving');
+      setTimeout(() => {
+        from.hidden = true; from.classList.remove('leaving');
+        // Kept: taking it off changes the animation, and a changed animation
+        // runs again from the start -- the step faded in twice.
+        to.hidden = false; to.classList.add('arriving');
+        res();
+      }, 260);
+    });
+    // Out of the welcome: everything fades, then the launcher.
+    const finish = () => {
+      document.body.style.transition = 'opacity 0.35s ease';
+      document.body.style.opacity = '0';
+      setTimeout(() => ipcRenderer.send('welcome:done'), 330);
+    };
 
     $('eula-link').onclick = (e) => { e.preventDefault(); shell.openExternal('https://www.minecraft.net/eula'); };
-    $('eula-ok').onchange = () => { $('eula-go').disabled = !$('eula-ok').checked; };
+    $('eula-ok').onchange = () => {
+      const go = $('eula-go');
+      go.disabled = !$('eula-ok').checked;
+      go.classList.remove('ready');
+      if (!go.disabled) { void go.offsetWidth; go.classList.add('ready'); }
+    };
     $('eula-go').onclick = async () => {
       await ipcRenderer.invoke('eula:accept');
       // Signed in already (someone updating, not installing): nothing to ask.
@@ -121,8 +187,7 @@
 
     let found = [];
     async function showAccount() {
-      $('step-eula').hidden = true;
-      $('step-account').hidden = false;
+      await goTo($('step-eula'), $('step-account'));
       try { found = ((await ipcRenderer.invoke('import:accounts')) || []).filter(a => !a.already && !a.offline); } catch { found = []; }
       if (found.length) {
         $('found-box').hidden = false;
@@ -142,6 +207,7 @@
           s.textContent = { prism: 'Prism Launcher', multimc: 'MultiMC', vanilla: 'Minecraft Launcher', lunar: 'Lunar Client', modrinth: 'Modrinth App' }[a.source] || a.source;
           n.appendChild(s);
           row.append(img, n);
+          row.style.setProperty('--i', list.children.length);
           list.appendChild(row);
         }
       }

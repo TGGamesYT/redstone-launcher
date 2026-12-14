@@ -61,6 +61,15 @@ started.
       the search stays when the list is redrawn. A server's resource packs
       are searched and filtered but never re-ordered: their order is the
       priority.
+- [x] **The welcome had no animation and showed the bar notch, twice.** It
+      loads the launcher's stylesheet, which shapes <html> and <body> for the
+      two bars: the toolbar-coloured band across the top, the rounded corner
+      cut out of <body>, and the wedge joining them -- two notches with no
+      bars. Switched off there. Animated now: two glows of the theme's
+      colours drifting behind it, each part of a step coming in a moment
+      after the one above it, the logo popping in and floating, the step bars
+      filling, steps sliding out left and in right, Continue pulsing when it
+      becomes possible, a fade into the launcher. Reduced motion is honoured.
 
 ---
 
