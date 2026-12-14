@@ -14039,7 +14039,8 @@ ipcMain.handle("get-instance-mods", async (event, { profileId, tab }) => {
       ? (enabledPacks ? enabledPacks.includes("file/" + filename) : true)
       : !disabled;
 
-    results.push({ _filename: filename, path: fullPath, enabled, disabled: !enabled, isFolder: false });
+    // When it arrived, for the lists' "Newest" order.
+    results.push({ _filename: filename, path: fullPath, enabled, disabled: !enabled, isFolder: false, addedAt: stat.mtimeMs });
   }
 
   // Everything above came off the disk: names, versions, authors and the icons

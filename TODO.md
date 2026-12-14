@@ -51,6 +51,16 @@ started.
       (--fit) and its cards' width came out identical every time. Needs a
       screenshot of it happening (and, with developer mode on, the segment's
       --fit and height in devtools) to find which of them it is.
+- [x] **Search, filters and scrolling on the instance and server content
+      tabs, as the mod browser has.** frontend/list-filter.js: a search
+      (name, file, author, description), chips for what the list holds with
+      their counts (Enabled, Disabled, Updates, Modrinth, CurseForge,
+      Other), an order (Name, Newest, Enabled first), and a count -- on an
+      instance's mods / resource packs / shader packs and a server's mods and
+      resource packs. The bar stays at the top while the list scrolls, and
+      the search stays when the list is redrawn. A server's resource packs
+      are searched and filtered but never re-ordered: their order is the
+      priority.
 
 ---
 

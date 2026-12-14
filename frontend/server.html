@@ -1387,6 +1387,7 @@
       const jars = (res.entries || []).filter(e => !e.isDir && /\.jar(\.disabled)?$/i.test(e.name));
       if (!jars.length) {
         ul.innerHTML = `<li style="opacity:0.6;padding:10px;">No ${srvWord()}s installed yet — install one, or add a .jar you already have.</li>`;
+        listFilterFor(ul, 'srv-mods').apply();
         return;
       }
       // Real names and the mod's own icon, read out of the jars.
@@ -1435,6 +1436,13 @@
         li.className = 'profile-item';
         const disabled = /\.disabled$/i.test(e.name);
         const meta = modInfo[e.name] || {};
+        // What the list's search and filters go by (list-filter.js).
+        li.dataset.name = meta.name || e.name.replace(/\.disabled$/i, '');
+        li.dataset.search = [e.name, meta.author, meta.version].filter(Boolean).join(' ');
+        li.dataset.enabled = disabled ? '0' : '1';
+        li.dataset.update = updates[e.name] && updates[e.name].url ? '1' : '0';
+        li.dataset.source = meta.projectId ? 'modrinth' : '';
+        li.dataset.at = String(e.mtime || e.mtimeMs || 0);
         if (meta.icon) {
           const img = document.createElement('img');
           img.src = meta.icon;
@@ -1491,6 +1499,15 @@
         li.appendChild(del);
         ul.appendChild(li);
       });
+      listFilterFor(ul, 'srv-mods').apply();
+    }
+    // Search and filters over a list (list-filter.js), made once per list: the
+    // list is redrawn into the same element, and the bar stays above it.
+    const _listFilters = new Map();
+    function listFilterFor(ul, key, opts = {}) {
+      if (!window.ListFilter) return { apply() { } };
+      if (!_listFilters.has(key)) _listFilters.set(key, window.ListFilter.attach({ list: ul, key, ...opts }));
+      return _listFilters.get(key);
     }
     $('srvOpenModsFolder').onclick = () => ipcRenderer.send('open-folder', { id: selectedServer.name, isClient: false, sub: srvDir() });
     $('srvInstallMods').onclick = () => {
@@ -1524,10 +1541,12 @@
       const packs = (res && res.packs) || [];
       $('srvPackRequired').checked = !!(res && res.required);
       ul.innerHTML = '';
-      if (!packs.length) { ul.innerHTML = '<li style="opacity:0.6;padding:10px;">No packs yet — add .zip resource packs; they merge into one, top first.</li>'; return; }
+      if (!packs.length) { ul.innerHTML = '<li style="opacity:0.6;padding:10px;">No packs yet — add .zip resource packs; they merge into one, top first.</li>'; listFilterFor(ul, 'srv-packs', { sortable: false }).apply(); return; }
       packs.forEach((p, i) => {
         const li = document.createElement('li');
         li.className = 'profile-item';
+        li.dataset.name = p.filename;
+        li.dataset.enabled = p.enabled ? '1' : '0';
         if (!p.enabled) li.style.opacity = '0.5';
         const info = document.createElement('div');
         info.className = 'profile-info';
@@ -1542,6 +1561,8 @@
         li.appendChild(mkBtn('delete', 'Delete', async () => { if (!await uiConfirm(`Delete pack "${p.filename}"?`, { title: 'Delete pack', ok: 'Delete', danger: true })) return; await ipcRenderer.invoke('server-rp:remove', { name: selectedServer.name, filename: p.filename }); loadServerPacks(); }));
         ul.appendChild(li);
       });
+      // Searched and filtered, never re-ordered: the order is the priority.
+      listFilterFor(ul, 'srv-packs', { sortable: false }).apply();
     }
     // Browse Modrinth resource packs (no version restriction — packs work on any
     // version; the installer picks the closest to the server's version).
@@ -1847,6 +1868,7 @@
   <script src="plugins.js"></script>
   <script src="newinstance.js"></script>
   <script src="instance-settings.js"></script>
+  <script src="list-filter.js"></script>
   <script src="sidebar.js"></script>
   <script src="notifications.js"></script>
 </body>

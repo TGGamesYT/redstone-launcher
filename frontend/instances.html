@@ -4511,12 +4511,20 @@
         function createContentCard(p, tabName, refresh, running, devMods, devOn, genPacks) {
           const li = document.createElement("li");
           li.className = "profile-item";
+          // What the list's search and filters go by (list-filter.js).
+          li.dataset.name = p.name || p.filename || '';
+          li.dataset.search = [p.filename, p.author, typeof p.description === 'string' ? p.description : '', p.details].filter(Boolean).join(' ');
+          li.dataset.enabled = (p.disabled || p.enabled === false) ? '0' : '1';
+          li.dataset.update = p.updateAvailable ? '1' : '0';
+          li.dataset.source = p.projectId ? 'modrinth' : p.curseId ? 'curseforge' : '';
+          li.dataset.at = String(p.addedAt || 0);
           // Grey, not see-through -- see .profile-item.is-off.
           if (p.disabled) li.classList.add("is-off");
           // Is this the hot-swapped jar of a registered dev mod?
           const devMod = (devMods || []).find(m => p.filename === m.modId + "-dev.jar" || p.filename === m.modId + "-dev.jar.disabled");
           const genPack = (genPacks || {})[String(p.filename || "").replace(/\.disabled$/i, "")] || null;
           if (devMod || genPack) li.style.borderColor = "var(--accent)";
+          if (devMod) li.dataset.source = 'dev';
 
           // The list is painted twice: once from what's on disk, then again once
           // Modrinth/CurseForge have been asked. Showing an icon before it has
@@ -5660,6 +5668,9 @@
                   }
                   for (const p of items) ul.appendChild(createContentCard(p, tabName, renderContentTab, running, devMods, devOn, genPacks));
                   tabContent.appendChild(ul);
+                  // Search, filters and order, as the mod browser has them;
+                  // kept across the list being drawn again.
+                  if (window.ListFilter) window.ListFilter.attach({ list: ul, key: `${profile.id}:${tabName}` });
                   if (!ul.children.length) tabContent.appendChild(emptyNote(tabName));
                   tabContent.scrollTop = keepScroll;   // a refresh shouldn't jump to the top
                   if (window.fitHeights) window.fitHeights();
@@ -6749,6 +6760,7 @@
   <script src="plugins.js"></script>
   <script src="newinstance.js"></script>
   <script src="instance-settings.js"></script>
+  <script src="list-filter.js"></script>
   <script src="need-account.js"></script>
   <script src="sidebar.js"></script>
   <script src="onboarding.js"></script>
