@@ -9,6 +9,20 @@ started.
 
 ---
 
+## 0. Round 99
+
+- [x] **Release without waiting for macOS; retry macOS until it gets a
+      runner.** The macOS job sat in the queue with no runner and was
+      cancelled after exactly 15 minutes twice in a row (runs 49382717491,
+      49400090721), and the release job needed it, so 1.21.1 never went out.
+      Now the release needs only Windows and Linux. A cancelled macOS build is
+      handed to mac-release.yml, which builds the commit, attaches the .dmg
+      to that release, and starts itself again when cancelled, 4 attempts
+      in all. A macOS build that actually fails is not retried. The build
+      steps are shared in .github/actions/build-mac.
+
+---
+
 ## 0. Round 98
 
 - [x] **Back to the MSIX without unvirtualizedResources.** The test build of it

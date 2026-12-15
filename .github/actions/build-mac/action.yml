@@ -1,0 +1,39 @@
+name: Build the macOS app
+description: >
+  Builds dist/Redstone-Launcher.dmg from an already checked-out tree. Shared
+  by build.yml's macOS job and by mac-release.yml, which retries that job
+  when it never got a runner, so both build the same thing the same way.
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: 20
+
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+
+    - name: Cache cargo
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          sidecar/quiclime/target
+        key: ${{ runner.os }}-sidecar-${{ hashFiles('sidecar/quiclime/Cargo.lock') }}
+        restore-keys: ${{ runner.os }}-sidecar-
+
+    - name: Install dependencies
+      shell: bash
+      run: npm i
+
+    - name: Build macOS
+      shell: bash
+      run: npm run buildMac
+
+    - name: Rename output
+      shell: bash
+      run: |
+        mv dist/*.dmg dist/Redstone-Launcher.dmg || true

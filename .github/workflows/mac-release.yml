@@ -1,0 +1,79 @@
+name: macOS build for a release
+
+# The macOS job in build.yml regularly sits in the queue waiting for a
+# runner until it is cancelled, and the release used to wait on it. Now the
+# release goes out without it, and build.yml starts this workflow to build
+# the macOS app on its own and attach it to that release afterwards.
+#
+# If this attempt is cancelled the same way, it starts itself again, up to
+# MAX_ATTEMPTS in all. A build that actually FAILS is not retried: building
+# the same commit again would fail the same way.
+#
+# It can also be started by hand (Actions -> this workflow -> Run workflow)
+# to put a macOS build on any existing release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to attach the .dmg to (e.g. 1.21.1)
+        required: true
+      ref:
+        description: The commit to build (full SHA, branch or tag)
+        required: true
+      attempt:
+        description: Which attempt this is (leave at 1 when starting by hand)
+        required: false
+        default: '1'
+
+permissions:
+  contents: write   # upload to the release
+  actions: write    # start the next attempt
+
+env:
+  MAX_ATTEMPTS: 4
+
+jobs:
+  build:
+    name: Build macOS (attempt ${{ inputs.attempt }})
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: ./.github/actions/build-mac
+
+      - name: Attach to release ${{ inputs.tag }}
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" dist/*.dmg --clobber --repo "$GITHUB_REPOSITORY"
+
+  retry:
+    name: Try again if there was no runner
+    needs: build
+    if: always() && needs.build.result == 'cancelled'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the next attempt
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+          TAG: ${{ inputs.tag }}
+          REF: ${{ inputs.ref }}
+          ATTEMPT: ${{ inputs.attempt }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          NEXT=$((ATTEMPT + 1))
+          if [ "$NEXT" -gt "$MAX_ATTEMPTS" ]; then
+            echo "::warning::macOS build for $TAG was cancelled $ATTEMPT times; giving up. Run this workflow by hand to try again."
+            exit 0
+          fi
+          echo "Attempt $ATTEMPT was cancelled; starting attempt $NEXT of $MAX_ATTEMPTS."
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/mac-release.yml/dispatches" \
+            -f ref="$BRANCH" \
+            -f "inputs[tag]=$TAG" \
+            -f "inputs[ref]=$REF" \
+            -f "inputs[attempt]=$NEXT"
