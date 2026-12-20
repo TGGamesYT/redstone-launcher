@@ -561,8 +561,8 @@ window.goToPage = goToPage;
 // ones, see-through until it is made (see Draft in newinstance.js).
 let sidebarDraft = null, sidebarInstances = [];
 try {
-  ipcRenderer.invoke("instanceDraft:get").then(d => { sidebarDraft = d || null; renderInstances(sidebarInstances); }).catch(() => { });
-  ipcRenderer.on("instance-draft", (_e, d) => { sidebarDraft = d || null; renderInstances(sidebarInstances); });
+  ipcRenderer.invoke("instanceDraft:get").then(d => { sidebarDraft = (d && d.at) ? d : null; renderInstances(sidebarInstances); }).catch(() => { });
+  ipcRenderer.on("instance-draft", (_e, d) => { sidebarDraft = (d && d.at) ? d : null; renderInstances(sidebarInstances); });
 } catch { /* no draft to show */ }
 
 function renderInstances(instances) {

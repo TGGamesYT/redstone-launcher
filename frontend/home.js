@@ -328,6 +328,15 @@
       .hs > h2, .hs > h3 { margin:0 0 10px; }
       .hs-body { min-height:0; flex:1; overflow:auto; }
       .hs-empty { opacity:0.6; font-size:13px; }
+      /* As the instances page has it when there are none. */
+      .hs-emptystate { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center;
+        gap:6px; padding:24px 16px; min-height:100%; box-sizing:border-box; }
+      .hs-emptystate > .material-icons { font-size:56px; opacity:0.7; margin-bottom:6px; }
+      .hs-emptystate .h { font-size:18px; opacity:0.85; }
+      .hs-emptystate .s { font-size:13px; opacity:0.65; }
+      .hs-emptystate .a { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:12px; }
+      .hs-emptystate .a button { display:inline-flex; align-items:center; gap:6px; }
+      .hs-emptystate .a button .material-icons { font-size:18px; }
       .hs-error { opacity:0.7; font-size:12px; }
 
       /* Narrow windows: the grid stops being a grid rather than its segments
@@ -726,13 +735,34 @@
         box.innerHTML = '';
         const items = (profilesCache || []).slice(0, Number(seg.count) || 6);
         if (!items.length) {
-          const add = el('div', grid ? 'hs-card' : 'hs-item');
-          add.appendChild(el('div', 't', 'Make an instance'));
-          add.style.cursor = 'pointer';
-          add.onclick = () => { window.location.href = 'instances.html?i=NEWINSTANCE'; };
-          box.appendChild(add);
+          // Nothing played yet: the instances page's own empty state, over
+          // the whole segment, with a real button to start -- not one small
+          // row that said "Make an instance". A creator left half-way is
+          // offered first.
+          box.className = 'hs-emptystate';
+          const ic = el('i', 'material-icons');
+          ic.textContent = 'play_arrow';
+          const h = el('div', 'h', 'No instances yet');
+          const sub = el('div', 's', 'Create your first instance to get started.');
+          const acts = el('div', 'a');
+          const make = el('button', 'primary');
+          make.innerHTML = '<i class="material-icons">add</i> Create an instance';
+          make.onclick = () => { window.location.href = 'instances.html?i=NEWINSTANCE'; };
+          acts.appendChild(make);
+          box.append(ic, h, sub, acts);
+          ipcRenderer.invoke('instanceDraft:get').then((d) => {
+            if (!d || !d.at || !box.isConnected) return;
+            const at = d.at || {}, c = at.carry || {};
+            const name = (c.name || (d.prefill || {}).name || '').trim() || 'the one you started';
+            const go = el('button', '');
+            go.innerHTML = '<i class="material-icons">edit</i> ';
+            go.append(`Carry on with ${name}`);
+            go.onclick = () => { window.location.href = 'instances.html?draft=1'; };
+            acts.prepend(go);
+          }).catch(() => { });
           return;
         }
+        box.className = grid ? 'hs-grid' : 'hs-list';
         for (const p of items) {
           if (grid) {
             const card = el('div', 'hs-card');

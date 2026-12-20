@@ -1457,11 +1457,11 @@
       window.NewInstance.resume(instanceDraft, newInstanceOpts());
     }
     ipcRenderer.on('instance-draft', (_e, d) => {
-      instanceDraft = d || null;
+      instanceDraft = (d && d.at) ? d : null;
       if (!new URL(window.location).searchParams.get('i')) renderListOrDetail();
     });
     ipcRenderer.invoke('instanceDraft:get').then(d => {
-      instanceDraft = d || null;
+      instanceDraft = (d && d.at) ? d : null;
       // Opened from the sidebar's draft on another page.
       if (instanceDraft && new URL(window.location).searchParams.get('draft')) resumeDraft();
       else if (instanceDraft && !new URL(window.location).searchParams.get('i')) renderListOrDetail();
