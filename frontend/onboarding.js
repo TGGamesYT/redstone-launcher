@@ -103,51 +103,48 @@
         border:3px solid color-mix(in srgb, var(--text-color) 18%, transparent); border-top-color:var(--secondary-color); animation:impSpin 0.8s linear infinite; }
       @keyframes impSpin { to { transform:rotate(360deg); } }
       @keyframes impRise { from { opacity:0; transform:translateY(10px); } }
-      /* Same shape as the mod/modpack search rows: art, title, a line under it. */
-      .imp-row { display:flex; align-items:center; gap:12px; padding:10px 12px; margin-bottom:8px; border-radius:14px;
-        border:1px solid color-mix(in srgb, var(--text-color) 10%, transparent);
-        background:color-mix(in srgb, var(--text-color) 5%, transparent);
-        transition:border-color 0.2s ease, background 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+      /* The rows are the launcher's own list rows (.profile-item, the same as
+         an instance's mods), with the app's own checkbox -- not a look of
+         their own. Only the spacing is tighter, and they come in one by one. */
+      .imp-row.profile-item { padding:10px 14px; margin:0 0 8px; gap:12px; justify-content:flex-start;
         animation:impRise 0.4s cubic-bezier(0.2,0.8,0.2,1) both; animation-delay:calc(var(--i, 0) * 40ms); }
-      .imp-row.imp-click { cursor:pointer; }
-      .imp-row:hover { transform:translateX(3px); border-color:color-mix(in srgb, var(--secondary-color) 60%, transparent); }
-      .imp-row.on { border-color:var(--secondary-color); background:color-mix(in srgb, var(--secondary-color) 14%, transparent);
-        box-shadow:0 0 0 1px color-mix(in srgb, var(--secondary-color) 35%, transparent) inset; }
-      .imp-art { width:42px; height:42px; flex:0 0 42px; border-radius:10px; overflow:hidden; background:var(--very-dark);
+      .imp-row.profile-item > input[type=checkbox], .imp-skin > input[type=checkbox] { flex:0 0 auto; margin:0; padding:0; width:20px; height:20px; min-width:20px; box-sizing:border-box; }
+      .imp-row.profile-item .profile-info { margin-left:0; min-width:0; }
+      .imp-row.profile-item .profile-name { font-size:14px; margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      .imp-row.profile-item .profile-details { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      .imp-row.profile-item > img, .imp-row.profile-item > .imp-art { width:44px; height:44px; flex:0 0 44px; image-rendering:pixelated; }
+      .imp-art { box-sizing:border-box; border-radius:8px; border:2px solid var(--border-dark); background:var(--menu-bg);
         display:flex; align-items:center; justify-content:center; }
-      .imp-art img { width:100%; height:100%; object-fit:cover; display:block; image-rendering:pixelated; }
       .imp-art i { font-size:22px; opacity:0.75; }
-      .imp-row .n { font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-      .imp-row .m { font-size:11.5px; opacity:0.72; margin-top:2px; line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      .imp-row.taken { opacity:0.55; cursor:default; }
       .imp-tag { font-size:10px; text-transform:uppercase; letter-spacing:0.05em; flex:0 0 auto; padding:3px 8px; border-radius:999px;
-        background:color-mix(in srgb, var(--text-color) 10%, transparent); opacity:0.85; }
-      /* A round check of its own instead of the system's square box. */
-      .imp-row input[type=checkbox], .imp-skin input[type=checkbox] { appearance:none; -webkit-appearance:none; width:22px; height:22px; margin:0; flex:0 0 22px;
-        border-radius:50%; border:2px solid color-mix(in srgb, var(--text-color) 35%, transparent); background:transparent; cursor:pointer; position:relative;
-        transition:background 0.2s ease, border-color 0.2s ease, transform 0.2s cubic-bezier(0.2,1.6,0.4,1); }
-      .imp-row input[type=checkbox]:checked, .imp-skin input[type=checkbox]:checked { background:var(--secondary-color); border-color:var(--secondary-color); transform:scale(1.08); }
-      .imp-row input[type=checkbox]:checked::after, .imp-skin input[type=checkbox]:checked::after { content:''; position:absolute; left:6px; top:2px; width:5px; height:10px;
-        border:solid #fff; border-width:0 2px 2px 0; transform:rotate(45deg); }
+        background:color-mix(in srgb, var(--text-color) 10%, transparent); opacity:0.85; margin-left:auto; }
+      /* A group's heading carries a switch for everything under it. */
+      .imp-group { display:flex; align-items:center; gap:10px; }
+      .imp-group > .t { flex:0 1 auto; }
+      .imp-group::after { order:1; }
+      .imp-group .rl-toggle { order:2; font-size:11px; text-transform:none; letter-spacing:0; opacity:0.9; }
       .imp-ver { width:92px; flex:0 0 92px; padding:6px 8px; font-size:11px; border:1px solid var(--border-dark); border-radius:10px;
         background:var(--very-dark); color:var(--text-color); font-family:var(--text-font); }
       /* Skins as the skins page has them: a full-body render, its name under
          it, and the model it uses -- turned a little so it reads as a body,
          and turning round under the pointer. */
       .imp-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(124px, 1fr)); gap:10px; margin-bottom:8px; }
-      .imp-skin { position:relative; border-radius:16px; padding:8px; cursor:pointer; text-align:center;
-        border:1px solid color-mix(in srgb, var(--text-color) 10%, transparent); background:color-mix(in srgb, var(--text-color) 5%, transparent);
-        transition:border-color 0.2s ease, background 0.2s ease, transform 0.25s cubic-bezier(0.2,0.8,0.2,1), box-shadow 0.2s ease;
+      /* The skins page's own card: its colour, its rounding, its lift, and
+         the same outline when picked. */
+      .imp-skin { position:relative; border-radius:var(--border-radius); padding:8px; cursor:pointer; text-align:center;
+        background:var(--base-color); transition:transform 0.15s ease, box-shadow 0.15s ease;
         animation:impRise 0.45s cubic-bezier(0.2,0.8,0.2,1) both; animation-delay:calc(var(--i, 0) * 50ms); }
-      .imp-skin:hover { transform:translateY(-4px); box-shadow:0 12px 28px rgba(0,0,0,0.35); }
-      .imp-skin.on { border-color:var(--secondary-color); background:color-mix(in srgb, var(--secondary-color) 14%, transparent); }
-      .imp-skin .sh { position:relative; width:100%; aspect-ratio:1/2; display:flex; align-items:center; justify-content:center; border-radius:12px; overflow:hidden;
-        background:radial-gradient(ellipse at 50% 85%, color-mix(in srgb, var(--secondary-color) 30%, var(--very-dark)), var(--very-dark) 70%); }
+      .imp-skin:hover { transform:translateY(-3px); box-shadow:0 4px 10px rgba(0,0,0,0.4); }
+      .imp-skin.on { outline:3px solid var(--text-color); outline-offset:2px; }
+      .imp-skin .sh { position:relative; width:100%; aspect-ratio:1/2; display:flex; align-items:center; justify-content:center; }
+      .imp-skin .sh .skin-still img { border-radius:var(--border-radius); }
       .imp-skin .sh img { width:100%; height:100%; object-fit:contain; display:block; transition:opacity 0.3s ease; }
       .imp-skin .sh img.flat { image-rendering:pixelated; object-fit:contain; padding:18% 22%; box-sizing:border-box; opacity:0.6; }
       .imp-skin .sh canvas { position:absolute; inset:0; width:100%; height:100%; }
       .imp-skin .n { font-size:12.5px; margin-top:8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
       .imp-skin .m { font-size:10.5px; opacity:0.7; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-      .imp-skin input[type=checkbox] { position:absolute; top:12px; left:12px; z-index:2; }
+      .imp-skin > input[type=checkbox] { position:absolute; top:10px; left:10px; z-index:2; margin:0; }
       .imp-skin.taken { opacity:0.5; cursor:default; }
       .imp-skin.taken:hover { transform:none; box-shadow:none; }
       .imp-foot { display:flex; align-items:center; gap:10px; margin-top:16px; }
@@ -187,95 +184,32 @@
   // show and never otherwise. If it will not load, or there is no WebGL, the
   // flat texture is shown instead — which is still the whole skin, just not
   // wrapped round a body.
-  let _s3dLoad = null;
-  function ensureSkinview3d() {
-    if (typeof skinview3d !== 'undefined') return Promise.resolve(true);
-    if (_s3dLoad) return _s3dLoad;
-    _s3dLoad = new Promise((resolve) => {
+  // The skins page's cards (skin-cards.js) and what they stand on, loaded in
+  // order the first time a skin is shown: the 3D bundle, the game's lighting,
+  // the gender easter egg, the spin physics, then the cards themselves. Any
+  // already on the page are not loaded twice.
+  let _cardsLoad = null;
+  function ensureSkinCards() {
+    if (window.SkinCards) return Promise.resolve(true);
+    if (_cardsLoad) return _cardsLoad;
+    const need = [
+      ['skinview3d.bundle.js', () => typeof skinview3d !== 'undefined'],
+      ['viewer-light.js', () => !!(window.skinview3d && window.skinview3d.__lit)],
+      ['gender-render.js', () => !!window.GenderRender],
+      ['skin-animations.js', () => !!window.SkinAnimations],
+      ['skin-cards.js', () => !!window.SkinCards],
+    ];
+    const load = (src) => new Promise((done) => {
       const tag = document.createElement('script');
-      tag.src = 'skinview3d.bundle.js';
-      tag.onload = () => resolve(typeof skinview3d !== 'undefined');
-      tag.onerror = () => resolve(false);
+      tag.src = src;
+      tag.onload = tag.onerror = () => done();
       document.head.appendChild(tag);
     });
-    return _s3dLoad;
-  }
-
-  let _impStill;                 // undefined = untried, null = unavailable
-  let _impQueue = Promise.resolve();
-  const _impCache = new Map();
-  async function skinStill(base64, variant) {
-    const key = (variant || 'classic') + '|' + base64;
-    if (_impCache.has(key)) return _impCache.get(key);
-    if (!(await ensureSkinview3d())) return null;
-    const run = async () => {
-      if (_impStill === undefined) {
-        try {
-          const canvas = document.createElement('canvas');
-          // Drawn at three times the card's size, so it is sharp at the size
-          // it is shown -- at its own size it was scaled and came out soft.
-          _impStill = new skinview3d.SkinViewer({
-            canvas, width: 360, height: 720, preserveDrawingBuffer: true,
-          });
-          _impStill.zoom = 0.85;
-          _impStill.autoRotate = false;
-          _impStill.renderPaused = true;
-          _impStill._canvas = canvas;
-        } catch { _impStill = null; }
-      }
-      if (!_impStill) return null;
-      try {
-        await _impStill.loadSkin('data:image/png;base64,' + base64,
-          { model: variant === 'slim' ? 'slim' : 'default' });
-        // Turned a little, as a figure and not a flat front: straight on, the
-        // render looked like the texture laid out.
-        try { (_impStill.playerWrapper || _impStill.playerObject).rotation.y = -0.5; } catch { }
-        _impStill.render();
-        const url = _impStill._canvas.toDataURL();
-        if (url) _impCache.set(key, url);
-        return url;
-      } catch { return null; }
-    };
-    // One viewer, so one render at a time.
-    _impQueue = _impQueue.then(run, run);
-    return _impQueue;
-  }
-
-  // ── One live viewer, lent to whichever skin card is under the pointer ──
-  // The stills are pictures; hovering one puts the body itself there, turning
-  // round slowly, the way the skins page does. One viewer for all of them:
-  // a browser only allows a handful of live WebGL contexts.
-  let _live = null, _liveFor = null;
-  async function liveSkin(host, sk) {
-    if (!(await ensureSkinview3d())) return;
-    try {
-      if (!_live) {
-        const canvas = document.createElement('canvas');
-        _live = new skinview3d.SkinViewer({ canvas, width: 240, height: 480 });
-        _live.zoom = 0.85;
-        _live.autoRotate = true;
-        _live.autoRotateSpeed = 1.2;
-        try { _live.animation = new skinview3d.IdleAnimation(); } catch { }
-        _live._canvas = canvas;
-      }
-      _liveFor = host;
-      const r = host.getBoundingClientRect();
-      _live.setSize(Math.max(60, Math.round(r.width)), Math.max(120, Math.round(r.height)));
-      await _live.loadSkin('data:image/png;base64,' + sk.base64, { model: sk.variant === 'slim' ? 'slim' : 'default' });
-      if (_liveFor !== host) return;           // moved on meanwhile
-      try { (_live.playerWrapper || _live.playerObject).rotation.y = -0.5; } catch { }
-      _live.renderPaused = false;
-      host.appendChild(_live._canvas);
-      const img = host.querySelector('img');
-      if (img) img.style.opacity = '0';
-    } catch { /* the still stays */ }
-  }
-  function liveSkinOff(host) {
-    if (_liveFor !== host) return;
-    _liveFor = null;
-    try { if (_live) { _live.renderPaused = true; _live._canvas.remove(); } } catch { }
-    const img = host.querySelector('img');
-    if (img) img.style.opacity = '';
+    _cardsLoad = (async () => {
+      for (const [src, have] of need) if (!have()) await load(src);
+      return typeof skinview3d !== 'undefined' && !!window.SkinCards;
+    })();
+    return _cardsLoad;
   }
 
   // A 1x1 transparent PNG: the row builder only makes an <img> when it is
@@ -354,48 +288,79 @@
     // Picked things are marked, and the foot says how many.
     const pickedEl = ov.querySelector('.imp-picked');
     const paintPicked = () => {
-      ov.querySelectorAll('.imp-row, .imp-skin').forEach(el => { const c = el.querySelector('input[type=checkbox]'); el.classList.toggle('on', !!(c && c.checked)); });
+      ov.querySelectorAll('.imp-row').forEach(el => { const c = el.querySelector(':scope > input[type=checkbox]'); el.classList.toggle('selected', !!(c && c.checked)); });
+      ov.querySelectorAll('.imp-skin').forEach(el => { const c = el.querySelector('input[type=checkbox]'); el.classList.toggle('on', !!(c && c.checked)); });
+      for (const g of groups) g.sync();
       if (!pickedEl) return;
       const n = ov.querySelectorAll('.imp-row input[type=checkbox]:checked, .imp-skin input[type=checkbox]:checked').length;
       pickedEl.textContent = single ? '' : n ? `${n} selected` : 'Nothing selected';
       if (goBtn) goBtn.disabled = !n;
     };
     ov.addEventListener('change', paintPicked);
+    // A heading for each kind of thing found, with a switch that picks or
+    // drops everything under it at once -- one launcher's whole list of
+    // instances, say, without unticking them one by one.
+    const groups = [];
     const group = (text) => {
       const g = document.createElement('div');
       g.className = 'imp-group';
-      g.textContent = text;
+      const t = document.createElement('span');
+      t.className = 't'; t.textContent = text;
+      g.appendChild(t);
       stagger(g);
       listEl.appendChild(g);
+      const boxes = [];
+      const sw = document.createElement('label');
+      sw.className = 'rl-toggle';
+      sw.title = 'Pick or drop everything in this group';
+      const swIn = document.createElement('input');
+      swIn.type = 'checkbox';
+      sw.append(swIn, document.createTextNode('All'));
+      swIn.addEventListener('change', (e) => {
+        e.stopPropagation();
+        for (const b of boxes) if (!b.disabled) b.checked = swIn.checked;
+        paintPicked();
+      });
+      const entry = {
+        add(cb) { if (cb) boxes.push(cb); if (boxes.length && !sw.isConnected) g.appendChild(sw); },
+        sync() { const live = boxes.filter(b => !b.disabled); swIn.checked = !!live.length && live.every(b => b.checked); },
+      };
+      groups.push(entry);
+      return entry;
     };
     // A row in the same shape as the mod/modpack search: icon, title, a line of
     // detail under it, and the whole row is the click target.
-    const row = ({ icon, img, title, detail, tag, checkbox, onClick }) => {
+    const row = ({ icon, img, iconFor, title, detail, tag, checkbox, onClick, into }) => {
       const el = document.createElement('div');
-      el.className = 'imp-row' + (onClick ? ' imp-click' : '');
+      el.className = 'profile-item imp-row' + (onClick ? ' imp-click' : '');
       let cb = null;
       if (checkbox) {
         cb = document.createElement('input');
         cb.type = 'checkbox'; cb.checked = true;
         cb.onclick = (e) => e.stopPropagation();
         el.appendChild(cb);
+        if (into) into.add(cb);
       }
       stagger(el);
-      const art = document.createElement('div');
-      art.className = 'imp-art';
-      if (img) {
+      // The picture, the same size and frame as an instance's mods have; a
+      // material icon in the same frame when there is no picture.
+      if (img || iconFor) {
         const i = document.createElement('img');
-        i.src = img;
-        i.onerror = () => { art.innerHTML = `<i class="material-icons">${icon || 'widgets'}</i>`; };
-        art.appendChild(i);
+        i.alt = '';
+        if (iconFor && window.instanceIconInto) window.instanceIconInto(i, iconFor);
+        else i.src = img;
+        i.onerror = () => { const a = document.createElement('div'); a.className = 'imp-art'; a.innerHTML = `<i class="material-icons">${icon || 'widgets'}</i>`; i.replaceWith(a); };
+        el.appendChild(i);
       } else {
-        art.innerHTML = `<i class="material-icons">${icon || 'widgets'}</i>`;
+        const a = document.createElement('div');
+        a.className = 'imp-art';
+        a.innerHTML = `<i class="material-icons">${icon || 'widgets'}</i>`;
+        el.appendChild(a);
       }
-      el.appendChild(art);
       const body = document.createElement('div');
-      body.style.cssText = 'flex:1;min-width:0;';
-      const t = document.createElement('div'); t.className = 'n'; t.textContent = title;
-      const d = document.createElement('div'); d.className = 'm'; d.textContent = detail || '';
+      body.className = 'profile-info';
+      const t = document.createElement('div'); t.className = 'profile-name'; t.textContent = title;
+      const d = document.createElement('div'); d.className = 'profile-details'; d.textContent = detail || '';
       body.append(t, d);
       el.appendChild(body);
       if (tag) {
@@ -424,7 +389,7 @@
 
     // ── Accounts first: not having to sign in again is the best part of this.
     const newAccounts = accounts.filter(a => !a.already);
-    if (!single) group(countLabel('Accounts', accounts, newAccounts));
+    const accGroup = single ? null : group(countLabel('Accounts', accounts, newAccounts));
     // The head is built by the launcher from the account's real skin rather
     // than fetched from an avatar service, so a rate limit cannot turn this
     // list into a column of strangers.
@@ -448,6 +413,7 @@
             : 'will need signing in again before long',
         tag: LAUNCHER_LABELS[acc.source] || acc.source,
         checkbox: true,
+        into: accGroup,
       });
       accountFace(r, acc);
       accountRows.push({ cb: r.cb, acc, row: r.el });
@@ -463,11 +429,11 @@
         tag: LAUNCHER_LABELS[acc.source] || acc.source,
       });
       accountFace(r, acc);
-      r.el.style.opacity = '0.55';
+      r.el.classList.add('taken');
     });
 
     const newSkins = skins.filter(sk => !sk.already);
-    if (!single) group(countLabel('Skins', skins, newSkins));
+    const skinGroup = single ? null : group(countLabel('Skins', skins, newSkins));
 
     // A card per skin, in a grid, exactly as the skins page shows them: a
     // full-body still, the name under it, and the model it uses. The whole
@@ -482,23 +448,30 @@
         cb.onclick = (e) => e.stopPropagation();
         el.appendChild(cb);
         el.onclick = () => { cb.checked = !cb.checked; paintPicked(); };
+        if (skinGroup) skinGroup.add(cb);
       }
       stagger(el);
       const shot = document.createElement('div');
       shot.className = 'sh';
-      const img = document.createElement('img');
-      // The texture, dimmed and small, while the body is drawn -- never a
-      // blank card, and never the texture passed off as the picture.
-      img.src = 'data:image/png;base64,' + sk.base64;
-      img.className = 'flat';
-      shot.appendChild(img);
       el.appendChild(shot);
-      skinStill(sk.base64, sk.variant).then(url => {
-        if (url) { img.src = url; img.className = ''; }
-      }).catch(() => { /* the texture stays */ });
-      // Under the pointer, the body itself, turning round.
-      el.addEventListener('mouseenter', () => liveSkin(shot, sk));
-      el.addEventListener('mouseleave', () => liveSkinOff(shot));
+      const src = 'data:image/png;base64,' + sk.base64;
+      // The skins page's own card: facing forward and still, and under the
+      // pointer the body itself, spinning, draggable, carrying a flick and
+      // springing back round to face forward when let go (skin-cards.js).
+      // The texture, dimmed and small, holds the place until that is loaded.
+      const flat = document.createElement('img');
+      flat.src = src; flat.className = 'flat';
+      shot.appendChild(flat);
+      ensureSkinCards().then(ok => {
+        if (!ok || !el.isConnected) return;
+        const holder = window.SkinCards.preview(src, sk.variant === 'slim' ? 'slim' : 'default', 150, 300);
+        holder._ready.then(drawn => {
+          if (!drawn || !el.isConnected) return;
+          flat.remove();
+          shot.appendChild(holder);
+          window.SkinCards.wireSpin(el, holder);
+        });
+      });
 
       const n = document.createElement('div');
       n.className = 'n'; n.textContent = sk.name;
@@ -539,7 +512,8 @@
 
     kinds.forEach(kind => {
       const list = found[kind].instances;
-      group(`${LAUNCHER_LABELS[kind] || kind} — ${list.length} found`);
+      const g = single ? null : group(`${LAUNCHER_LABELS[kind] || kind} — ${list.length} found`);
+      if (single) group(`${LAUNCHER_LABELS[kind] || kind} — ${list.length} found`);
       list.forEach(inst => {
         const detail = inst.versionUnknown
           ? 'Minecraft version unknown — choose one below'
@@ -548,6 +522,8 @@
         const r = row({
           icon: 'inventory_2',
           img: inst.icon || undefined,
+          iconFor: inst.icon ? null : { version: inst.version },
+          into: g,
           title: inst.name,
           detail,
           tag: inst.loader && inst.loader !== 'vanilla' ? inst.loader : 'vanilla',

@@ -4,7 +4,7 @@
 // then hovering it again, threw the spin away and started the ordinary hover
 // spin from scratch. And a fling made while still hovering coasted to a stop
 // and stayed stopped, instead of going back to the hover spin. The real
-// cardFreeSpin and resumeHoverSpin are cut out of profile-manager.html (with
+// cardFreeSpin and resumeHoverSpin are cut out of skin-cards.js (with
 // the springs they use, from skin-animations.js) and run against a stand-in
 // viewer, frame by frame.
 import fs from "fs";
@@ -12,7 +12,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const page = fs.readFileSync(path.join(ROOT, "frontend", "profile-manager.html"), "utf8");
+const page = fs.readFileSync(path.join(ROOT, "frontend", "skin-cards.js"), "utf8");
 const anim = fs.readFileSync(path.join(ROOT, "frontend", "skin-animations.js"), "utf8");
 const fn = (src, head) => { const i = src.indexOf(head); if (i < 0) throw new Error("no " + head); return src.slice(i, src.indexOf("\n    }\n", i) + 6); };
 const fnA = (src, head) => { const i = src.indexOf(head); if (i < 0) throw new Error("no " + head); return src.slice(i, src.indexOf("\n  }\n", i) + 4); };
@@ -29,7 +29,7 @@ const code = [
   line(page, "const PITCH_LIMIT ="), line(page, "const MIN_POLAR ="), line(page, "const MAX_POLAR ="),
   line(page, "const CARD_SPIN_DAMP ="), line(page, "const CARD_MAX_VEL ="), line(page, "const CARD_FPS ="),
   line(page, "const AUTO_RATE ="),
-  fn(page, "function resumeHoverSpin("), fn(page, "function cardFreeSpin("),
+  fnA(page, "function resumeHoverSpin("), fnA(page, "function cardFreeSpin("),
   "return { cardFreeSpin, resumeHoverSpin, AUTO_RATE, camSpherical };",
 ].join("\n");
 const api = new Function("requestAnimationFrame", "cancelAnimationFrame", code)(raf, () => {});

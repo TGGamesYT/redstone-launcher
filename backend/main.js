@@ -11517,12 +11517,22 @@ function lunarVersions(root) {
   let names = [];
   try { names = fs.readdirSync(dir, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name); }
   catch { return []; }
-  const out = [];
+  const out = new Set();
   for (const n of names) {
     const m = String(n).match(/^(\d+\.\d+(?:\.\d+)?)$/);
-    if (m) out.push(m[1]);
+    if (m) out.add(m[1]);
   }
-  return out.sort(loaderCompareVersions);
+  // "multiver" holds one jar per version it can run, named after it --
+  // v1_21_4-..., v1_8-... -- so the versions are read off those names.
+  for (const sub of ["multiver", ...names.filter(n => n !== "multiver")]) {
+    let files = [];
+    try { files = fs.readdirSync(path.join(dir, sub)); } catch { continue; }
+    for (const f of files) {
+      const m = String(f).match(/^v(1)_(\d+)(?:_(\d+))?[-_.]/i);
+      if (m) out.add(`${m[1]}.${m[2]}${m[3] ? "." + m[3] : ""}`);
+    }
+  }
+  return [...out].sort(loaderCompareVersions);
 }
 
 // What there is to import from Lunar: one entry per Minecraft version it has
@@ -11551,7 +11561,12 @@ function lunarInstances() {
     });
   }
   if (!out.length) {
-    const sniffed = sniffInstanceVersion(gameDir);
+    // Only a plain Minecraft version will do. The directory is usually the
+    // vanilla launcher's, and its log names whatever THAT launcher ran last
+    // -- "vivecraft-1.19.2-jrbudda-VR-b8-forge" -- which is not what Lunar
+    // plays and was being offered as the Lunar Client entry's version.
+    let sniffed = sniffInstanceVersion(gameDir);
+    if (sniffed && !/^\d+\.\d+(?:\.\d+)?$/.test(String(sniffed.version || ""))) sniffed = null;
     out.push({
       kind: "lunar", dir: gameDir, gameDir,
       icon: null,
@@ -12475,7 +12490,7 @@ ipcMain.handle("import:accounts", async () => {
 ipcMain.handle("import:accountsAdd", async (event, { accounts }) => {
   try {
     const players = loadPlayers();
-    let added = 0;
+    let added = 0, firstAdded = null;
     for (const a of accounts || []) {
       if (!a || !a.username) continue;
       if (players.some(p => String(p.username || "").toLowerCase() === String(a.username).toLowerCase())) continue;
@@ -12507,10 +12522,17 @@ ipcMain.handle("import:accountsAdd", async (event, { accounts }) => {
           importedFrom: a.source,
         });
       }
+      if (firstAdded == null) firstAdded = id;
       added++;
     }
     savePlayers(players);
     sendEverywhere("players-updated", players);
+    // Nobody signed in yet -- the welcome screen's "use the accounts found"
+    // is the usual way here -- so the first one brought in is the one in
+    // use, the same as signing in does. It was added and left unselected,
+    // and the launcher then said there was no account to play with.
+    const sel = storage.get("selectedPlayerId", null);
+    if (firstAdded != null && (sel == null || !players.some(p => String(p.id) === String(sel)))) setSelectedPlayer(firstAdded);
     return { success: true, added };
   } catch (err) {
     return { success: false, error: String(err && err.message || err) };
