@@ -175,10 +175,6 @@
       box-shadow: 0 0 0 2px var(--secondary-color), 0 2px 10px rgba(0, 0, 0, 0.5);
       position: relative;
     }
-    .theme-btn.selected::after {
-      content: 'check_circle'; font-family: 'Material Icons'; font-size: 18px; line-height: 1;
-      position: absolute; top: 6px; left: 6px; color: var(--text-color);
-    }
 
     .theme-btn:hover {
       transform: translateY(-2px);
@@ -1982,8 +1978,25 @@
       // The theme in use, marked in whichever list it is in: "builtin:<key>"
       // or "saved:<id>". A save with no name is a save of this one.
       let activeTheme = null;
+      // The saved themes by id, so the one in use can be looked at.
+      const savedThemesById = new Map();
+      // What a saved theme carries, shown on the "A saved theme also
+      // carries" switches whenever it is the one in use -- so saving it again
+      // keeps what it had instead of whatever the switches were last left at.
+      const showIncludesOf = (t) => {
+        const th = (t && t.theme) || {};
+        const set = (id, on) => { const el = document.getElementById(id); if (el) el.checked = !!on; };
+        set('theme-inc-background', (t.include || {}).background !== false && 'background' in th);
+        set('theme-inc-wallpaper', !!t.wallpaper);
+        set('theme-inc-layout', 'homeLayout' in th);
+        set('theme-inc-blur', 'interfaceBlur' in th);
+        const bg = document.getElementById('theme-inc-background'), wall = document.getElementById('theme-inc-wallpaper');
+        if (bg && wall) wall.disabled = !bg.checked;
+      };
       const markActiveTheme = () => {
         document.querySelectorAll('.theme-btn[data-theme-key]').forEach(b => b.classList.toggle('selected', b.dataset.themeKey === activeTheme));
+        const saved = activeTheme && activeTheme.startsWith('saved:') ? savedThemesById.get(activeTheme.slice(6)) : null;
+        if (saved) showIncludesOf(saved);
       };
       const setActiveTheme = (key) => {
         activeTheme = key || null;
@@ -2008,6 +2021,9 @@
     `;
 
           btn.addEventListener('click', () => {
+            // The theme already in use: picking it again would put its
+            // colours back over whatever has been changed since.
+            if (activeTheme === `builtin:${key}`) { if (window.notify) notify(`"${theme.name}" is already in use`, 'info'); return; }
             const themeUpdate = {};
             Object.entries(colorInputs).forEach(([key2, [colorId, codeId]]) => {
               const val = theme[key2];
@@ -2519,6 +2535,8 @@
       function drawSavedThemes(themes) {
         savedList.innerHTML = '';
         const list = themes || [];
+        savedThemesById.clear();
+        for (const t of list) savedThemesById.set(String(t.id), t);
         savedWrap.style.display = list.length ? '' : 'none';
         for (const t of list) {
           const btn = document.createElement('button');
@@ -2568,6 +2586,12 @@
           tools.append(exp, del);
           btn.appendChild(tools);
           btn.addEventListener('click', async () => {
+            // Already in use: applying it again would throw away every change
+            // made since. Saving with no name keeps them in it instead.
+            if (activeTheme === `saved:${t.id}`) {
+              if (window.notify) notify(`"${t.name || 'This theme'}" is already in use. Save with no name to keep your changes in it.`, 'info');
+              return;
+            }
             // What the launcher looks like now, so applying a theme can be
             // undone as the one thing it is.
             //

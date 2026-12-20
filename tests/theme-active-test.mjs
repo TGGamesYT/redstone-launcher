@@ -14,14 +14,15 @@ await p.addInitScript(() => {
   const ipc = require("electron").ipcRenderer;
   const real = ipc.invoke;
   let active = "saved:t1";
-  let list = [{ id: "t1", name: "Mine", theme: { baseColor: "#123456", secondaryColor: "#654321", textColor: "#ffffff" } }];
+  let list = [{ id: "t1", name: "Mine", theme: { baseColor: "#123456", secondaryColor: "#654321", textColor: "#ffffff", homeLayout: {}, interfaceBlur: 4 } }];
+  window.__applied = 0;
   window.__saves = [];
   ipc.invoke = async (ch, a) => {
     if (ch === "get-system-ram") return 16384;
     if (ch === "theme:list") return { success: true, themes: list };
     if (ch === "theme:active") return { active };
     if (ch === "theme:setActive") { active = a.active; return { success: true }; }
-    if (ch === "theme:apply") { active = "saved:" + a.id; return { success: true, theme: list[0].theme }; }
+    if (ch === "theme:apply") { window.__applied++; active = "saved:" + a.id; return { success: true, theme: list[0].theme }; }
     if (ch === "theme:save") {
       window.__saves.push(a);
       let t = a.id ? list.find(x => x.id === a.id) : null;
@@ -36,6 +37,12 @@ await p.goto(new URL("../frontend/settings.html?section=theme", import.meta.url)
 await p.waitForTimeout(1200);
 const marked = () => p.$$eval(".theme-btn.selected", bs => bs.map(x => x.dataset.themeKey));
 check("the theme in use is marked", await marked(), ["saved:t1"]);
+check("with no icon name written over it", await p.$eval('.theme-btn.selected', b => getComputedStyle(b, '::after').content), "none");
+const incs = () => p.evaluate(() => ["background", "wallpaper", "layout", "blur"].map(k => document.getElementById("theme-inc-" + k).checked));
+check("the carries switches show what the theme in use carries", await incs(), [false, false, true, true]);
+await p.click('.theme-btn[data-theme-key="saved:t1"]');
+await p.waitForTimeout(300);
+check("picking the theme already in use does not apply it again over the changes", await p.evaluate(() => window.__applied), 0);
 await p.click("#theme-save");
 await p.waitForTimeout(300);
 check("saving with no name updates the theme in use, keeping its name",

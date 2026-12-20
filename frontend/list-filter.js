@@ -41,8 +41,12 @@
     s.id = 'lf-style';
     s.textContent = `
       .lf-bar { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-        padding: 8px 0; margin-bottom: 6px; background: var(--sticky-bg-color, var(--very-dark));
-        background-image: var(--sticky-bg-image, none); background-attachment: fixed; background-size: cover; }
+        padding: 8px; margin-bottom: 6px; border-radius: var(--border-radius);
+        /* The same flat colour the Files tab's list sits on -- never the
+           app's background image: painted again in a framed page, that image
+           was lined up with the frame rather than the window. */
+        background: color-mix(in srgb, var(--very-dark) 72%, transparent);
+        -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
       .lf-search { position: relative; flex: 1 1 220px; min-width: 160px; }
       .lf-search i { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 18px; opacity: 0.7; pointer-events: none; }
       .lf-search input { width: 100%; box-sizing: border-box; height: 34px; margin: 0; padding: 0 30px 0 36px; border-radius: calc(var(--border-radius) * 0.6);
