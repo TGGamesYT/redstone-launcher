@@ -930,6 +930,47 @@
       return true;
     }
 
+    // The version of the open instance changed: its mods are carried over one
+    // by one (changeInstanceVersion in main.js), and each row says what is
+    // happening to it as it happens, rather than the list sitting unchanged
+    // until all of them are done and a refresh is pressed.
+    const MIGRATE_SAYS = {
+      queued: ['schedule', 'Waiting to be checked'],
+      checking: ['sync', 'Looking for a {v} build…'],
+      downloading: ['download', 'Updating to its {v} build…'],
+      updated: ['check_circle', 'Updated for {v}'],
+      deferred: ['hourglass_top', 'No {v} build yet — set aside until there is'],
+      failed: ['error', 'Could not be updated'],
+    };
+    ipcRenderer.on("instance-migrate", (_e, m) => {
+      if (!m || String(m.profileId) !== String(currentDetailId)) return;
+      const rows = () => [...document.querySelectorAll("#instance-tab-content .profile-list > li[data-file]")];
+      const mark = (li, state) => {
+        let tag = li.querySelector(".migrate-tag");
+        if (!state || state === "unchanged") { if (tag) tag.remove(); return; }
+        const [icon, text] = MIGRATE_SAYS[state] || MIGRATE_SAYS.checking;
+        if (!tag) {
+          tag = document.createElement("div");
+          tag.className = "migrate-tag";
+          (li.querySelector(".profile-info") || li).appendChild(tag);
+        }
+        tag.dataset.state = state;
+        tag.innerHTML = `<i class="material-icons"></i><span></span>`;
+        tag.querySelector("i").textContent = icon;
+        tag.querySelector("span").textContent = text.replace("{v}", m.version || "the new version");
+      };
+      if (m.start) { for (const li of rows()) if (/\.jar(\.disabled)?$/i.test(li.dataset.file)) mark(li, "queued"); return; }
+      if (m.done) {
+        if (window.notify && m.report) {
+          const u = (m.report.updated || []).length, d = (m.report.deferred || []).length;
+          if (u || d) window.notify(`Moved to ${m.version}: ${u} updated${d ? `, ${d} set aside until they have a build` : ""}`, d ? "info" : "success");
+        }
+        return;   // mods-changed, sent with it, redraws the list as it now is
+      }
+      const li = rows().find(x => x.dataset.file === m.file);
+      if (li) mark(li, m.state);
+    });
+
     // The main process put something in an instance's mods folder -- a dev
     // mod added or rebuilt. The list used to have no idea until Refresh was
     // pressed, which is why a dev mod seemed not to be added at all.
@@ -4588,6 +4629,7 @@
           li.className = "profile-item";
           // What the list's search and filters go by (list-filter.js).
           li.dataset.name = p.name || p.filename || '';
+          li.dataset.file = p.filename || '';
           li.dataset.search = [p.filename, p.author, typeof p.description === 'string' ? p.description : '', p.details].filter(Boolean).join(' ');
           li.dataset.enabled = (p.disabled || p.enabled === false) ? '0' : '1';
           li.dataset.update = p.updateAvailable ? '1' : '0';

@@ -17213,8 +17213,9 @@ async function requiredDepsSatisfiable(dependencies, gameVersion, loader, requir
 
 // Migrate all mods/plugins of an instance to gameVersion. Incompatible files
 // are set aside as ".toupdate".
-async function migrateContentToVersion(profileId, gameVersion, loader) {
+async function migrateContentToVersion(profileId, gameVersion, loader, onStep) {
   const report = { updated: [], deferred: [], unchanged: [] };
+  const step = (m) => { try { if (onStep) onStep(m); } catch { } };
   for (const tab of VERSIONED_TABS) {
     const dir = path.join(instanceRoot(profileId), tab);
     if (!fs.existsSync(dir)) continue;
@@ -17225,23 +17226,26 @@ async function migrateContentToVersion(profileId, gameVersion, loader) {
       if (filename.endsWith(TOUPDATE_SUFFIX)) continue;              // handled by the scan
       if (!/\.jar(\.disabled)?$/i.test(filename)) continue;          // only jars
       const fullPath = path.join(dir, filename);
+      step({ tab, file: filename, state: "checking" });
       const projectId = await modrinthProjectIdForFile(fullPath);
-      if (!projectId) { report.unchanged.push(filename); continue; } // unknown → leave alone
+      if (!projectId) { report.unchanged.push(filename); step({ tab, file: filename, state: "unchanged" }); continue; } // unknown → leave alone
       const compat = await findCompatibleModVersion(projectId, gameVersion, loader, requireLoader);
       // Only update once the mod AND all its required dependencies have a
       // compatible release — otherwise defer to avoid a missing-dep crash.
       const depsOk = compat ? await requiredDepsSatisfiable(compat.dependencies, gameVersion, loader, requireLoader) : false;
       if (compat && depsOk) {
         try {
+          step({ tab, file: filename, state: "downloading" });
           const newName = decodeURIComponent(path.basename(new URL(compat.url).pathname));
           await downloadFile(compat.url, path.join(dir, newName));
           if (newName !== filename) { try { fs.unlinkSync(fullPath); } catch { /* ignore */ } }
           report.updated.push({ from: filename, to: newName });
-        } catch { report.unchanged.push(filename); }
+          step({ tab, file: filename, state: "updated", to: newName });
+        } catch { report.unchanged.push(filename); step({ tab, file: filename, state: "failed" }); }
       } else {
         // No compatible release (or deps not ready) yet → set aside for later.
-        try { fs.renameSync(fullPath, fullPath + TOUPDATE_SUFFIX); report.deferred.push(filename); }
-        catch { report.unchanged.push(filename); }
+        try { fs.renameSync(fullPath, fullPath + TOUPDATE_SUFFIX); report.deferred.push(filename); step({ tab, file: filename, state: "deferred" }); }
+        catch { report.unchanged.push(filename); step({ tab, file: filename, state: "unchanged" }); }
       }
     }
   }
@@ -17465,7 +17469,12 @@ async function trackedVersionFor(profile) {
 // Moving an instance to another Minecraft version, its mods with it. Shared
 // by the settings and by launcher plugins (backend/plugins.js), which decide
 // a version and leave the moving to this.
-async function changeInstanceVersion(profileId, newVersion) {
+// `background`: answer as soon as the instance says the new version, and
+// carry its mods over afterwards, telling every page how each one went
+// ("instance-migrate"). The settings dialog waited on the whole migration --
+// a lookup and maybe a download per mod -- with nothing on screen changing
+// until it was over, header included.
+async function changeInstanceVersion(profileId, newVersion, { background = false } = {}) {
   try {
     if (!newVersion) return { success: false, error: "No version given" };
     // The raw file, not loadProfiles(), which hands back a SORTED copy —
@@ -17502,15 +17511,28 @@ async function changeInstanceVersion(profileId, newVersion) {
     // into a version change -- the version dropdown included.
     raw[idx].name = renamedForChange(before, raw[idx]);
     saveProfiles(raw);
-    const report = await migrateContentToVersion(profileId, newVersion, loader);
-    const sorted = await loadProfiles();
-    broadcastProfiles(sorted);                 // the toggle moved; every window needs to see it
+    // The instance says its new version straight away.
+    broadcastProfiles(await loadProfiles());
+    const tell = (m) => { try { sendEverywhere("instance-migrate", { profileId, version: newVersion, ...m }); } catch { } };
+    const migrate = async () => {
+      tell({ start: true });
+      let report = null;
+      try { report = await migrateContentToVersion(profileId, newVersion, loader, tell); }
+      finally {
+        tell({ done: true, report });
+        sendEverywhere("mods-changed", { type: "instance", id: profileId });
+      }
+      return report;
+    };
+    if (background) { migrate().catch(() => { }); return { success: true, migrating: true, stoppedTracking }; }
+    const report = await migrate();
+    broadcastProfiles(await loadProfiles());   // the toggle moved; every window needs to see it
     return { success: true, report, stoppedTracking };
   } catch (err) {
     return { success: false, error: err.message };
   }
 }
-ipcMain.handle("change-instance-version", (event, { profileId, newVersion }) => changeInstanceVersion(profileId, newVersion));
+ipcMain.handle("change-instance-version", (event, { profileId, newVersion }) => changeInstanceVersion(profileId, newVersion, { background: true }));
 
 // Scan an instance's ".toupdate" files for newly-available compatible versions.
 ipcMain.handle("scan-instance-toupdate", async (event, { profileId }) => {

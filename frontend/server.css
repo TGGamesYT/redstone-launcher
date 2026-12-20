@@ -2212,3 +2212,25 @@ html.in-shell .sidebar {
 .sidebar .menu li.draft-ghost { opacity: 0.5; }
 .sidebar .menu li.draft-ghost:hover { opacity: 0.9; }
 .sidebar .menu li.draft-ghost img { outline: 2px dashed var(--text-color); outline-offset: -2px; }
+
+/* What is happening to a mod while its instance moves to another version. */
+.migrate-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  padding: 2px 9px 2px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  width: fit-content;
+  background: color-mix(in srgb, var(--text-color) 12%, transparent);
+}
+.migrate-tag .material-icons { font-size: 14px; }
+.migrate-tag[data-state="checking"] .material-icons,
+.migrate-tag[data-state="downloading"] .material-icons { animation: migrateSpin 1s linear infinite; }
+.migrate-tag[data-state="downloading"] .material-icons { animation: migrateBob 0.9s ease-in-out infinite; }
+.migrate-tag[data-state="updated"] { background: color-mix(in srgb, #3fbf5f 30%, transparent); }
+.migrate-tag[data-state="deferred"] { background: color-mix(in srgb, #e0a020 30%, transparent); }
+.migrate-tag[data-state="failed"] { background: color-mix(in srgb, #e04040 35%, transparent); }
+@keyframes migrateSpin { to { transform: rotate(360deg); } }
+@keyframes migrateBob { 50% { transform: translateY(2px); } }
