@@ -557,8 +557,18 @@ function goToPage(href) {
 }
 window.goToPage = goToPage;
 
+// A new instance left half-way through its creator, pinned above the real
+// ones, see-through until it is made (see Draft in newinstance.js).
+let sidebarDraft = null, sidebarInstances = [];
+try {
+  ipcRenderer.invoke("instanceDraft:get").then(d => { sidebarDraft = d || null; renderInstances(sidebarInstances); }).catch(() => { });
+  ipcRenderer.on("instance-draft", (_e, d) => { sidebarDraft = d || null; renderInstances(sidebarInstances); });
+} catch { /* no draft to show */ }
+
 function renderInstances(instances) {
   const ul = document.getElementById("instances");
+  if (!ul) return;
+  sidebarInstances = instances || [];
 
   // Nothing to do if it already says this.
   //
@@ -568,8 +578,12 @@ function renderInstances(instances) {
   // it, and `profiles-updated` is broadcast for all sorts of reasons a page
   // load can set off (the auto-update check, for one), so the list blinked
   // every time you changed page even though nothing about it had changed.
-  const want = JSON.stringify((instances || []).slice(0, 3)
-    .map(p => [p.id, p.name, p.icon || null, p.version || null, p.loader || null]));
+  const draftAt = sidebarDraft ? (sidebarDraft.at || {}) : null;
+  const draftCarry = draftAt ? (draftAt.carry || {}) : null;
+  const draftName = sidebarDraft ? ((draftCarry.name || (sidebarDraft.prefill || {}).name || "").trim()
+    || (draftAt.version ? `${draftAt.loader || "New"} ${draftAt.version}` : "New instance")) : null;
+  const want = JSON.stringify([draftName, draftAt && draftAt.version, draftCarry && draftCarry.icon ? 1 : 0].concat((instances || []).slice(0, 3)
+    .map(p => [p.id, p.name, p.icon || null, p.version || null, p.loader || null])));
   if (ul.dataset.renderedFor === want) return;
   ul.dataset.renderedFor = want;
 
@@ -578,8 +592,30 @@ function renderInstances(instances) {
   // the shell's and a framed page's -- counted against the same number.
   let num = 0;
 
+  if (sidebarDraft) {
+    const li = document.createElement("li");
+    li.className = "draft-ghost";
+    const a = document.createElement("a");
+    a.href = "instances.html?draft=1";
+    a.addEventListener("click", (e) => {
+      if (typeof window.resumeDraftInPage === "function") { e.preventDefault(); window.resumeDraftInPage(); }
+    });
+    li.addEventListener("click", (e) => { if (e.target === a || a.contains(e.target)) return; a.click(); });
+    const img = document.createElement("img");
+    const icon = (draftCarry && draftCarry.icon) || (sidebarDraft.prefill || {}).icon;
+    if (icon) img.src = icon;
+    else window.instanceIconInto(img, { version: draftAt.version });
+    img.alt = draftName;
+    img.style.width = "24px";
+    a.appendChild(img);
+    const span = document.createElement("span");
+    span.textContent = `${draftName} (not made yet)`;
+    li.append(a, span);
+    ul.appendChild(li);
+  }
+
   // Add each instance
-  instances.forEach(instance => {
+  (instances || []).forEach(instance => {
     if (num < 3) {
       const li = document.createElement("li");
 

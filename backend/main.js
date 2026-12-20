@@ -1960,6 +1960,17 @@ ipcMain.on('go-forward', () => {
 
 /* ─────────────── Storing ─────────────── */
 ipcMain.handle("get-selected-player", () => storage.get("selectedPlayerId", null));
+
+// A new instance left half-way through its creator (see Draft in
+// newinstance.js): kept here so it outlives the page it was started on, and
+// told to every page so the instances list and the sidebar can show it.
+ipcMain.handle("instanceDraft:get", () => storage.get("instanceDraft", null));
+ipcMain.handle("instanceDraft:set", (event, draft) => {
+  if (draft && typeof draft === "object") storage.set("instanceDraft", draft);
+  else storage.delete("instanceDraft");
+  sendEverywhere("instance-draft", draft || null);
+  return { success: true };
+});
 ipcMain.on("set-selected-player", (event, id) => {
   storage.set("selectedPlayerId", id);
   // Said out loud, because the head in the sidebar is drawn from it and the

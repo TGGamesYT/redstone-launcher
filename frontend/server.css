@@ -2201,3 +2201,14 @@ html.in-shell #toolbar,
 html.in-shell .sidebar {
   display: none !important;
 }
+
+/* A new instance left half-way through its creator: pinned first in the
+   list and to the sidebar, see-through and dashed until it is made. */
+.profile-item.draft-ghost {
+  opacity: 0.55;
+  border-style: dashed;
+}
+.profile-item.draft-ghost:hover { opacity: 0.85; }
+.sidebar .menu li.draft-ghost { opacity: 0.5; }
+.sidebar .menu li.draft-ghost:hover { opacity: 0.9; }
+.sidebar .menu li.draft-ghost img { outline: 2px dashed var(--text-color); outline-offset: -2px; }

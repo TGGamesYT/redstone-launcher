@@ -324,6 +324,28 @@
     requestAnimationFrame(() => { requestAnimationFrame(() => { list.scrollTop = at; }); });
   }
 
+  // ── A creator left half-way ────────────────────────────────────────────
+  // Going to another page while making an instance used to throw away
+  // everything picked so far. What has been chosen is kept in the main
+  // process instead (instanceDraft:set), shown as a see-through instance
+  // pinned to the top of the instances page and the sidebar, and picked back
+  // up from there (NewInstance.resume). Closing the creator -- ✕, Cancel,
+  // clicking away -- is what throws it away, and making the instance.
+  //
+  // A step closes itself on its way to the next one, which then saves the
+  // draft again; so clearing waits a moment, and a save cancels it.
+  const Draft = (() => {
+    let clearTimer = null;
+    const send = (d) => {
+      try { ipcRenderer.invoke('instanceDraft:set', d ? JSON.parse(JSON.stringify(d)) : null).catch(() => { }); } catch { }
+    };
+    return {
+      save(d) { clearTimeout(clearTimer); clearTimer = null; send(d); },
+      clearSoon() { clearTimeout(clearTimer); clearTimer = setTimeout(() => { clearTimer = null; send(null); }, 200); },
+      clearNow() { clearTimeout(clearTimer); clearTimer = null; send(null); },
+    };
+  })();
+
   const shell = (title, sub, opts = {}) => {
     ensureStyle();
     showBackdrop();
@@ -366,8 +388,10 @@
     const back = typeof opts.onBack === 'function'
       ? () => { close(); opts.onBack(); }
       : null;
-    card.querySelector('.ni-x').onclick = close;
-    ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
+    // Closed by the user, not on the way to another step: the draft goes.
+    const giveUp = () => { close(); Draft.clearSoon(); };
+    card.querySelector('.ni-x').onclick = giveUp;
+    ov.addEventListener('mousedown', e => { if (e.target === ov) giveUp(); });
     if (back) {
       for (const sel of ['.ni-back', '.ni-backBtn']) {
         const b = card.querySelector(sel);
@@ -379,7 +403,7 @@
       // "I have changed my mind about all of it".
       card.querySelector('.ni-cancel').remove();
     } else {
-      card.querySelector('.ni-cancel').onclick = close;
+      card.querySelector('.ni-cancel').onclick = giveUp;
     }
     return { ov, card, list: card.querySelector('.ni-list'), close, back };
   };
@@ -984,6 +1008,14 @@
       });
     },
     build: (opts, prefill) => buildFlow(opts, () => window.NewInstance.choose(opts), prefill || null),
+    // Back into a creator left half-way, at the step it was left on. `opts`
+    // are the same the page would open a new one with.
+    resume(draft, opts) {
+      if (!draft) return;
+      const o = { ...(opts || {}), target: draft.target || 'instance' };
+      buildFlow(o, () => window.NewInstance.choose(o), { ...(draft.prefill || {}), __resume: draft.at || {} });
+    },
+    discardDraft: () => Draft.clearNow(),
     // Closing the flow has to take the blur with it. It did not, so
     // creating an instance left the
     // backdrop over the page with nothing on it and no way to be rid of it.
@@ -998,7 +1030,15 @@
   // modpack brought with it; when it names a version and a loader those steps
   // are skipped, because the mod decided them.
   function buildFlow(opts, back, prefill) {
-    const pre = prefill || {};
+    const resumeAt = prefill && prefill.__resume;
+    const pre = { ...(prefill || {}) };
+    delete pre.__resume;
+    // Every step says where it is, so a page change can come back to it.
+    // Servers are not drafted: the draft is shown among the instances.
+    const saveAt = (at) => {
+      if (opts.target === 'server') return;
+      Draft.save({ target: opts.target || 'instance', prefill: pre, at, savedAt: Date.now() });
+    };
     // A server is a different set of choices from an instance -- see
     // SERVER_KINDS -- and its last page makes one rather than filling a form.
     const isServer = opts.target === 'server';
@@ -1013,8 +1053,9 @@
     // make you walk the whole thing again.
     // `carry` is what the last page already had typed into it, so a detour
     // comes back to the page as it was rather than to a blank one.
-    const finish = (version, loader, carry) => pickFinalize({
+    const finish = (version, loader, carry) => { saveAt({ version, loader, carry: carry || null }); return pickFinalize({
       version, loader,
+      onState: (st) => saveAt({ version, loader, carry: st }),
       // An empty name is carried as empty -- clearing the field is a choice --
       // but there is no way to clear an ICON here, so a page that never had
       // one picked falls back to whatever the mod or pack brought.
@@ -1046,12 +1087,13 @@
         onPick: (l) => finish(version, l, state),
       }),
       onCreate: (profile, carried) => {
+        Draft.clearNow();
         window.NewInstance.closeAll();
         opts.onCreate
           ? opts.onCreate(profile, carried)
           : (opts.onCustom && opts.onCustom({ ...carried, ...profile }, back));
       },
-    });
+    }); };
 
     // A question with one possible answer is not a question.
     //
@@ -1064,6 +1106,7 @@
     const oneLoader = onlyLoaders && onlyLoaders.length === 1 ? onlyLoaders[0] : null;
 
     const loaderStep = async (version) => {
+      saveAt({ version });
       // Where no loader has a build for this version there is no choice to
       // make, so the question is not asked: straight on to the last page as
       // vanilla. It used to offer all five and fail at launch.
@@ -1083,12 +1126,15 @@
       });
     };
 
-    const versionStep = () => pickVersion({
+    const versionStep = () => { saveAt({}); return pickVersion({
       onBack: back,
       only: onlyVersions,
       onPick: (version) => loaderStep(version),
-    });
+    }); };
 
+    // Picked back up where it was left.
+    if (resumeAt && resumeAt.version && resumeAt.loader) return finish(resumeAt.version, resumeAt.loader, resumeAt.carry || null);
+    if (resumeAt && resumeAt.version) return loaderStep(resumeAt.version);
     if (oneVersion) loaderStep(oneVersion);
     else versionStep();
   }
@@ -1586,6 +1632,13 @@
     // `extras` rides along too, so a detour to change the version does not
     // throw away what was added.
     const state = () => ({ name: name.value, icon, extras: extras.slice(), pluginSettings });
+    // Kept up to date in the draft as it is filled in.
+    if (opts.onState) {
+      let t = null;
+      const push = () => { clearTimeout(t); t = setTimeout(() => { if (card.isConnected) opts.onState(state()); }, 250); };
+      for (const ev of ['input', 'change', 'click']) card.addEventListener(ev, push);
+      window.addEventListener('focus', push);
+    }
 
     const vChip = chip('Minecraft', version || 'from the pack', null,
       !opts.pack && opts.onChangeVersion ? () => opts.onChangeVersion(state()) : null);

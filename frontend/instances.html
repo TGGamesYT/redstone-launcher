@@ -1411,19 +1411,10 @@
         : null;
     }
 
-    function openNewInstance(e) {
-      if (e) { e.preventDefault(); e.stopPropagation(); }
-      const url = new URL(window.location);
-      const instanceId = url.searchParams.get('i');
-      if (instanceId && instanceId !== 'NEWINSTANCE') {
-        window.location.href = 'instances.html?i=NEWINSTANCE';
-        return;
-      }
-      // Ask HOW first. Most new instances start from a modpack, a mod, a pack
-      // file or another launcher; the full creator is one of the four rather
-      // than the only way in.
-      if (window.NewInstance) {
-        window.NewInstance.choose({
+    // What the new-instance flow is opened with on this page -- the same
+    // whether it is started fresh or a draft of one is picked back up.
+    function newInstanceOpts() {
+      return {
           target: 'instance',
           onCustom: (prefill, onBack) => openCustomCreator(prefill, onBack),
           // The last page of the new-instance flow hands over a finished
@@ -1449,7 +1440,84 @@
               if (picked === false && typeof onBack === 'function') onBack();
             }).catch(() => { });
           },
-        });
+        };
+    }
+    // A creator left half-way (see Draft in newinstance.js): shown pinned to
+    // the top of the list, see-through, and opened again where it was left.
+    let instanceDraft = null;
+    window.resumeDraftInPage = () => resumeDraft();
+    function resumeDraft() {
+      if (!instanceDraft || !window.NewInstance || !window.NewInstance.resume) return;
+      const url = new URL(window.location);
+      if (url.searchParams.get('i') || url.searchParams.get('draft')) {
+        url.searchParams.delete('i'); url.searchParams.delete('tab'); url.searchParams.delete('draft');
+        history.replaceState({}, '', url);
+        renderListOrDetail();
+      }
+      window.NewInstance.resume(instanceDraft, newInstanceOpts());
+    }
+    ipcRenderer.on('instance-draft', (_e, d) => {
+      instanceDraft = d || null;
+      if (!new URL(window.location).searchParams.get('i')) renderListOrDetail();
+    });
+    ipcRenderer.invoke('instanceDraft:get').then(d => {
+      instanceDraft = d || null;
+      // Opened from the sidebar's draft on another page.
+      if (instanceDraft && new URL(window.location).searchParams.get('draft')) resumeDraft();
+      else if (instanceDraft && !new URL(window.location).searchParams.get('i')) renderListOrDetail();
+    }).catch(() => { });
+    function draftItem(d) {
+      const at = d.at || {}, carry = at.carry || {}, pre = d.prefill || {};
+      const li = document.createElement('li');
+      li.className = 'profile-item draft-ghost';
+      li.title = 'Not made yet -- click to carry on setting it up';
+      const img = document.createElement('img');
+      img.src = carry.icon || pre.icon || window.DEFAULT_ICON;
+      if (!carry.icon && !pre.icon && at.version && window.VersionIcon) {
+        window.VersionIcon.get(at.version).then(u => { if (u && img.isConnected) img.src = u; }).catch(() => { });
+      }
+      li.appendChild(img);
+      const info = document.createElement('div');
+      info.className = 'profile-info';
+      const name = document.createElement('div');
+      name.className = 'profile-name';
+      name.textContent = (carry.name || pre.name || '').trim() || (at.version ? `${at.loader || 'New'} ${at.version}` : 'New instance');
+      const det = document.createElement('div');
+      det.className = 'profile-details';
+      det.textContent = ['Not made yet', at.version ? `v${at.version}` : null, at.loader || null].filter(Boolean).join(' • ');
+      info.append(name, det);
+      li.appendChild(info);
+      const actions = document.createElement('div');
+      actions.className = 'profile-actions';
+      const drop = document.createElement('button');
+      drop.className = 'icon-btn';
+      drop.title = 'Throw this draft away';
+      drop.innerHTML = '<i class="material-icons">close</i>';
+      drop.onclick = (e) => { e.stopPropagation(); window.NewInstance && window.NewInstance.discardDraft(); };
+      const go = document.createElement('button');
+      go.className = 'play-button';
+      go.title = 'Carry on setting it up';
+      go.innerHTML = '<i class="material-icons">edit</i>';
+      go.onclick = (e) => { e.stopPropagation(); resumeDraft(); };
+      actions.append(drop, go);
+      li.appendChild(actions);
+      li.onclick = resumeDraft;
+      return li;
+    }
+
+    function openNewInstance(e) {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      const url = new URL(window.location);
+      const instanceId = url.searchParams.get('i');
+      if (instanceId && instanceId !== 'NEWINSTANCE') {
+        window.location.href = 'instances.html?i=NEWINSTANCE';
+        return;
+      }
+      // Ask HOW first. Most new instances start from a modpack, a mod, a pack
+      // file or another launcher; the full creator is one of the four rather
+      // than the only way in.
+      if (window.NewInstance) {
+        window.NewInstance.choose(newInstanceOpts());
         return;
       }
       openCustomCreator(null);
@@ -6373,13 +6441,15 @@
       profilesList.innerHTML = "";
 
       const emptyState = document.getElementById('emptyInstanceState');
-      if (!list || list.length === 0) {
+      if ((!list || list.length === 0) && !instanceDraft) {
         emptyState.style.display = 'block';
         profilesList.style.display = 'none';
         return;
       }
 
       emptyState.style.display = 'none';
+      // The draft first, whatever the order, see-through until it is made.
+      if (instanceDraft) profilesList.appendChild(draftItem(instanceDraft));
       // Not 'block': an inline display beats the stylesheet, so setting it here
       // was overriding `#profiles-list.grid-mode { display: grid }` and grid
       // view came out as a column of full-width rows. Clearing the inline value
@@ -6388,7 +6458,7 @@
 
       // (The "+" button beside the search bar creates new instances now.)
 
-      list.forEach(p => {
+      (list || []).forEach(p => {
         const li = document.createElement("li");
         li.className = "profile-item";
 
