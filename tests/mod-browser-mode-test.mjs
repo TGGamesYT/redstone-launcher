@@ -94,9 +94,9 @@ check("without leaving the browser on CurseForge afterwards", await p.evaluate((
   check("its buttons add; what is coming anyway is included; what does not fit says so",
     await btns(), ["Add", "Add", "Included(off)", "Incompatible(off)"]);
   check("and there is no instance to pick", await f.$eval("#pickTarget", e => getComputedStyle(e).display), "none");
-  check("data packs are among what it can add",
+  check("data packs and schematics are among what it can add",
     await f.$$eval("#typeTabs .tab", ts => ts.filter(t => getComputedStyle(t).display !== "none").map(t => t.dataset.type)),
-    ["mod", "resourcepack", "datapack", "shader"]);
+    ["mod", "resourcepack", "datapack", "shader", "schematic"]);
   await f.click(".project-card .install-here-btn");
   await p.waitForTimeout(150);
   check("Add asks the creator, and reads Added once it says so -- that project only, not another of the same name",

@@ -10893,7 +10893,7 @@ function shulkrMakeView() {
       return;
     }
     if (!JAVA_SCHEMATIC.test(name)) { e.preventDefault(); return; }
-    const dir = path.join(instanceRoot(target.id), "schematics");
+    const dir = target.dir || path.join(instanceRoot(target.id), "schematics");
     fs.mkdirSync(dir, { recursive: true });
     const ext = path.extname(name), stem = name.slice(0, name.length - ext.length);
     let dest = path.join(dir, name), n = 1;
@@ -10907,6 +10907,8 @@ function shulkrMakeView() {
       const reads = !target.mod ? null : target.mod.id === "schematica" ? format === "schematic" : true;
       sendEverywhere("schematics:downloaded", {
         profileId: target.id, ok: state === "completed", file: path.basename(dest), format,
+        // Downloaded for an instance not made yet: where it waits until it is.
+        staged: target.dir ? dest : undefined,
         compatible: reads, mod: target.mod && target.mod.name,
         error: state === "completed" ? null : `The download ${state}`,
       });
@@ -10923,13 +10925,21 @@ function shulkrPlace(bounds) {
   shulkrView.setBounds(r);
 }
 
-ipcMain.handle("shulkr:show", async (event, { profileId, bounds } = {}) => {
+// Schematics picked for an instance that is still being made wait here, and
+// are moved into its schematics folder once it exists (schematics:adoptStaged).
+const SCHEMATIC_DRAFTS = path.join(dataDir, "schematic-drafts");
+
+ipcMain.handle("shulkr:show", async (event, { profileId, bounds, draft } = {}) => {
   try {
     const profiles = await loadProfiles();
     const profile = profiles.find(p => String(p.id) === String(profileId));
-    if (!profile) return { success: false, error: "Pick an instance to install into first" };
-    const feats = helperMods.features(instanceRoot(profile.id));
-    shulkrTarget = { id: profile.id, name: profile.name, mod: feats.schematicMod };
+    if (!profile && draft) {
+      shulkrTarget = { id: "draft", name: String(draft.name || "the new instance"), mod: null, dir: SCHEMATIC_DRAFTS };
+    } else if (!profile) return { success: false, error: "Pick an instance to install into first" };
+    else {
+      const feats = helperMods.features(instanceRoot(profile.id));
+      shulkrTarget = { id: profile.id, name: profile.name, mod: feats.schematicMod };
+    }
     const view = shulkrMakeView();
     if (!shulkrShown) { mainWindow.contentView.addChildView(view); shulkrShown = true; }
     shulkrPlace(bounds);
@@ -10943,6 +10953,25 @@ function shulkrHide() {
   shulkrShown = false;
 }
 ipcMain.on("shulkr:hide", () => shulkrHide());
+
+// A staged schematic into the instance that has now been made. Only files in
+// the drafts folder: the path comes from a page.
+ipcMain.handle("schematics:adoptStaged", async (event, { profileId, file } = {}) => {
+  try {
+    const src = path.resolve(String(file || ""));
+    if (path.dirname(src) !== path.resolve(SCHEMATIC_DRAFTS) || !JAVA_SCHEMATIC.test(src)) return { success: false, error: "Not a staged schematic" };
+    if (!fs.existsSync(src)) return { success: false, error: "It is no longer there" };
+    const profiles = await loadProfiles();
+    if (!profiles.some(p => String(p.id) === String(profileId))) return { success: false, error: "No such instance" };
+    const dir = path.join(instanceRoot(profileId), "schematics");
+    fs.mkdirSync(dir, { recursive: true });
+    const name = path.basename(src), ext = path.extname(name), stem = name.slice(0, name.length - ext.length);
+    let dest = path.join(dir, name), n = 1;
+    while (fs.existsSync(dest)) dest = path.join(dir, `${stem}-${n++}${ext}`);
+    try { fs.renameSync(src, dest); } catch { fs.copyFileSync(src, dest); fs.rmSync(src, { force: true }); }
+    return { success: true, file: path.basename(dest) };
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
 ipcMain.on("shulkr:nav", (event, { action } = {}) => {
   if (!shulkrView) return;
   const wc = shulkrView.webContents;

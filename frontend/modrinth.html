@@ -361,9 +361,9 @@
     // What each target can take, as tabs.
     const INSTALL_KINDS = installMode && installInstance && installInstance.isServer
       ? ['mod', 'plugin', 'datapack']
-      // A vanilla instance-to-be has nowhere to put a mod.
-      // An instance-to-be has no folder yet for a schematic to go into.
-      : collectMode ? (installInstance.loader === 'vanilla' ? ['resourcepack', 'datapack', 'shader', 'world'] : ['mod', 'resourcepack', 'datapack', 'shader', 'world'])
+      // A vanilla instance-to-be has nowhere to put a mod. Its schematics
+      // wait in a folder of their own until it is made (schematics:adoptStaged).
+      : collectMode ? (installInstance.loader === 'vanilla' ? ['resourcepack', 'datapack', 'shader', 'world', 'schematic'] : ['mod', 'resourcepack', 'datapack', 'shader', 'world', 'schematic'])
       : ['mod', 'resourcepack', 'datapack', 'shader', 'world', 'schematic'];
     const installedHere = new Set();
     const installedKey = (source, id) => `${source}:${String(id)}`;
@@ -1188,13 +1188,22 @@
       const had = !!shulkrHost;
       if (had) ipcRenderer.send('shulkr:hide');
       try { return await fn(); }
-      finally { if (had && shulkrHost) ipcRenderer.invoke('shulkr:show', { profileId: installInstance.id, bounds: hostBounds() }); }
+      finally { if (had && shulkrHost) ipcRenderer.invoke('shulkr:show', collectMode ? { draft: { name: installInstance.name }, bounds: hostBounds() } : { profileId: installInstance.id, bounds: hostBounds() }); }
     };
     ipcRenderer.on('shulkr:state', (_e, st) => {
       const back = document.getElementById('shulkrBack');
       if (back && st) back.disabled = !st.canGoBack;
     });
     ipcRenderer.on('schematics:downloaded', (_e, m) => {
+      // For the instance being made: added to its list, to be moved in once
+      // it exists.
+      if (m && collectMode && collector && m.profileId === 'draft') {
+        if (m.ok && m.staged) {
+          collector.toggle({ source: 'shulkr', id: m.staged, type: 'schematic', title: m.file });
+          if (window.notify) notify(`${m.file} added -- it goes into ${installInstance.name || 'the new instance'} once it is created`, 'success');
+        } else if (!m.ok && window.notify) notify(m.error || 'The download failed', 'error');
+        return;
+      }
       if (!m || !installInstance || String(m.profileId) !== String(installInstance.id)) return;
       if (!window.notify) return;
       if (!m.ok) notify(m.error || 'The download failed', 'error');
@@ -1251,19 +1260,21 @@
       const how = document.createElement('div');
       how.className = 'schematic-reads';
       bar.appendChild(how);
-      bar.append(
-        button('swap_horiz', installInstance.name || 'Instance', '', () => withShulkrAway(() => pickTarget.click()), 'Downloads go into this instance -- click to change'),
-        button('open_in_new', '', '', () => ipcRenderer.send('shulkr:nav', { action: 'external' }), 'Open this page in your browser'));
+      if (!collectMode) bar.append(
+        button('swap_horiz', installInstance.name || 'Instance', '', () => withShulkrAway(() => pickTarget.click()), 'Downloads go into this instance -- click to change'));
+      bar.append(button('open_in_new', '', '', () => ipcRenderer.send('shulkr:nav', { action: 'external' }), 'Open this page in your browser'));
 
       let feats = null;
-      try { feats = await ipcRenderer.invoke('instance:features', { profileId: installInstance.id }); } catch { }
+      if (!collectMode) try { feats = await ipcRenderer.invoke('instance:features', { profileId: installInstance.id }); } catch { }
       if (seq !== schematicSeq) return;               // drawn again meanwhile
       const mod = feats && feats.schematicMod;
       const reads = mod && SCHEMATIC_READS[mod.id];
-      how.textContent = reads
-        ? `${reads.name} reads ${reads.reads}${reads.best ? ` -- pick ${reads.best} under “Choose format”` : ''}`
-        : 'No schematic mod installed yet';
-      if (!mod) {
+      how.textContent = collectMode
+        ? `What you download goes into ${installInstance.name || 'the new instance'} once it is created -- pick .litematic under “Choose format” for Litematica`
+        : reads
+          ? `${reads.name} reads ${reads.reads}${reads.best ? ` -- pick ${reads.best} under “Choose format”` : ''}`
+          : 'No schematic mod installed yet';
+      if (!mod && !collectMode) {
         const ib = button('download', 'Install one', 'primary', async () => {
           ib.disabled = true;
           const r = await ipcRenderer.invoke('instance:installHelperMod', { profileId: installInstance.id, kind: 'schematic' });
@@ -1280,7 +1291,9 @@
       shulkrHost.innerHTML = '<div class="shulkr-loading">Loading shulkr…</div>';
       resultsList.appendChild(shulkrHost);
       const host = shulkrHost;
-      const r = await ipcRenderer.invoke('shulkr:show', { profileId: installInstance.id, bounds: hostBounds() });
+      const r = await ipcRenderer.invoke('shulkr:show', collectMode
+        ? { draft: { name: installInstance.name || 'the new instance' }, bounds: hostBounds() }
+        : { profileId: installInstance.id, bounds: hostBounds() });
       if (seq !== schematicSeq || host !== shulkrHost) return;
       if (!r || !r.success) {
         shulkrHost.innerHTML = `<div class="shulkr-loading">${(r && r.error) || 'shulkr could not be shown'}</div>`;

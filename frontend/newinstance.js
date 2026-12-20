@@ -146,7 +146,9 @@
         rgba(0,0,0,0.25) 0%, rgba(0,0,0,0.35) 45%, rgba(0,0,0,0.78) 100%); }
       .ni-tile .inner { position:absolute; inset:0; display:flex; flex-direction:column;
         align-items:center; justify-content:center; gap:6px; padding:8px; text-align:center; }
-      .ni-tile .inner img { width:54px; height:54px; object-fit:contain;
+      /* Pixel art, every one of them (the loaders, the blocks), scaled to
+         whatever the card has room for -- smoothed, that came out blurred. */
+      .ni-tile .inner img { width:54px; height:54px; object-fit:contain; image-rendering:pixelated;
         filter:drop-shadow(0 2px 4px rgba(0,0,0,0.7)); }
       .ni-tile .n { font-size:16px; font-weight:600; text-shadow:0 1px 3px rgba(0,0,0,0.9); }
       .ni-tile .s { font-size:11px; opacity:0.85; text-shadow:0 1px 3px rgba(0,0,0,0.9); }
@@ -1735,7 +1737,7 @@
     // what that needs), or the pack's own mods. It is listed, and the browser
     // shows it as included rather than as something to add. What is added
     // goes in the list after it, each with a way to leave it out.
-    const KIND_NAMES = { shader: 'shader pack', resourcepack: 'resource pack', world: 'world', mod: 'mod', plugin: 'plugin', datapack: 'data pack' };
+    const KIND_NAMES = { shader: 'shader pack', resourcepack: 'resource pack', world: 'world', mod: 'mod', plugin: 'plugin', datapack: 'data pack', schematic: 'schematic' };
     const coming = [];   // { title, type, source?, id?, icon?, why }
     const drawChosen = () => {
       const items = coming.map(c => ({ name: c.title, kind: c.why === 'pack' ? (c.kind || 'mod') : (c.why && c.why !== 'base' ? 'needed' : (KIND_NAMES[c.type] || 'mod')), icon: c.icon || null }))

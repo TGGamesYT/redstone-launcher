@@ -2023,6 +2023,13 @@
           const missed = [];
           for (const x of extrasFrom) {
             try {
+              // A schematic was downloaded already, into a folder of its
+              // own until there was an instance to put it in.
+              if (x.type === 'schematic') {
+                const r = await ipcRenderer.invoke('schematics:adoptStaged', { profileId: newProfile.id, file: x.id });
+                if (r && r.success) done++; else missed.push(x.title);
+                continue;
+              }
               const got = x.source === 'curseforge'
                 ? await curseforgeModUrl(x.id, newProfile.version, newProfile.loader, x.type)
                 : await modrinthModUrl(x.id, newProfile.version, newProfile.loader, x.type);
