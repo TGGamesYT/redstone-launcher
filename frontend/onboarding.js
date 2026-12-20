@@ -21,47 +21,56 @@
     s.id = 'ob-style';
     s.textContent = `
       /* ── the tour ── */
-      .ob-overlay { position:fixed; inset:0; z-index:9000; }
-      /* A hole punched over the thing being explained: four panels around it,
-         so the target stays fully visible AND clickable. */
-      .ob-shade { position:fixed; background:rgba(0,0,0,0.62); z-index:9000; animation:obFade 0.3s ease both;
-        transition:left 0.35s cubic-bezier(0.2,0.8,0.2,1), top 0.35s cubic-bezier(0.2,0.8,0.2,1), width 0.35s cubic-bezier(0.2,0.8,0.2,1), height 0.35s cubic-bezier(0.2,0.8,0.2,1); }
+      /* Four clear panels around what is being explained catch clicks, so
+         only that stays usable; the dimming itself is one spotlight's
+         shadow, so the hole has the target's own rounded shape and glides
+         from one thing to the next. */
+      .ob-shade { position:fixed; background:transparent; z-index:9000; }
+      .ob-spot { position:fixed; z-index:9001; pointer-events:none; border-radius:16px;
+        box-shadow:0 0 0 200vmax rgba(0,0,0,0.66); animation:obFade 0.35s ease both;
+        transition:left 0.45s cubic-bezier(0.2,0.8,0.2,1), top 0.45s cubic-bezier(0.2,0.8,0.2,1), width 0.45s cubic-bezier(0.2,0.8,0.2,1), height 0.45s cubic-bezier(0.2,0.8,0.2,1), border-radius 0.45s ease; }
+      .ob-spot::after { content:''; position:absolute; inset:-4px; border-radius:inherit; border:2px solid var(--secondary-color);
+        animation:ob-pulse 1.8s ease-in-out infinite; }
+      .ob-spot.none { left:50% !important; top:50% !important; width:0 !important; height:0 !important; }
+      .ob-spot.none::after { display:none; }
       @keyframes obFade { from { opacity:0; } }
-      .ob-ring { position:fixed; z-index:9001; border:2px solid var(--secondary-color); border-radius:14px; pointer-events:none;
-        transition:left 0.35s cubic-bezier(0.2,0.8,0.2,1), top 0.35s cubic-bezier(0.2,0.8,0.2,1), width 0.35s cubic-bezier(0.2,0.8,0.2,1), height 0.35s cubic-bezier(0.2,0.8,0.2,1);
-        animation: ob-pulse 1.8s ease-in-out infinite; }
-      /* A soft pulse on whatever the step is pointing at, so the eye goes there. */
       @keyframes ob-pulse {
-        0%, 100% { box-shadow:0 0 0 3px color-mix(in srgb, var(--secondary-color) 45%, transparent), 0 0 24px color-mix(in srgb, var(--secondary-color) 35%, transparent); }
-        50% { box-shadow:0 0 0 10px color-mix(in srgb, var(--secondary-color) 8%, transparent), 0 0 40px color-mix(in srgb, var(--secondary-color) 20%, transparent); }
+        0%, 100% { box-shadow:0 0 0 2px color-mix(in srgb, var(--secondary-color) 40%, transparent), 0 0 22px color-mix(in srgb, var(--secondary-color) 45%, transparent); }
+        50% { box-shadow:0 0 0 9px color-mix(in srgb, var(--secondary-color) 0%, transparent), 0 0 34px color-mix(in srgb, var(--secondary-color) 25%, transparent); }
       }
-      .ob-pop { position:fixed; z-index:9002; width:320px; max-width:80vw; padding:18px 18px 14px;
-        background:color-mix(in srgb, var(--menu-bg) 88%, transparent); backdrop-filter:blur(14px);
-        border:1px solid color-mix(in srgb, var(--text-color) 14%, transparent); border-radius:18px;
-        box-shadow:0 24px 60px rgba(0,0,0,0.55);
-        transition:left 0.35s cubic-bezier(0.2,0.8,0.2,1), top 0.35s cubic-bezier(0.2,0.8,0.2,1); }
-      /* The little arrow from the card to what it is about. */
-      .ob-pop::before { content:''; position:absolute; left:-7px; top:24px; width:12px; height:12px; transform:rotate(45deg);
-        background:inherit; border-left:1px solid color-mix(in srgb, var(--text-color) 14%, transparent);
-        border-bottom:1px solid color-mix(in srgb, var(--text-color) 14%, transparent); }
+      .ob-pop { position:fixed; z-index:9002; width:340px; max-width:calc(100vw - 32px); box-sizing:border-box; padding:0; overflow:visible;
+        background:linear-gradient(160deg, color-mix(in srgb, var(--base-color) 30%, var(--menu-bg)) 0%, var(--menu-bg) 60%);
+        border:1px solid color-mix(in srgb, var(--secondary-color) 45%, transparent); border-radius:20px;
+        box-shadow:0 30px 70px rgba(0,0,0,0.6), 0 0 0 1px rgba(0,0,0,0.25);
+        animation:obPop 0.4s cubic-bezier(0.2,1.3,0.4,1) both;
+        transition:left 0.45s cubic-bezier(0.2,0.8,0.2,1), top 0.45s cubic-bezier(0.2,0.8,0.2,1); }
+      @keyframes obPop { from { opacity:0; transform:scale(0.92) translateY(10px); } }
+      /* The pointer from the card to what it is about, wherever that is. */
+      .ob-pop::before { content:''; position:absolute; left:-8px; top:var(--arrow-y, 30px); width:14px; height:14px; transform:translateY(-50%) rotate(45deg);
+        background:color-mix(in srgb, var(--base-color) 22%, var(--menu-bg));
+        border-left:1px solid color-mix(in srgb, var(--secondary-color) 45%, transparent);
+        border-bottom:1px solid color-mix(in srgb, var(--secondary-color) 45%, transparent);
+        transition:top 0.45s cubic-bezier(0.2,0.8,0.2,1); }
       .ob-pop.centred::before { display:none; }
-      .ob-pop .ob-body { animation:obIn 0.35s cubic-bezier(0.2,0.8,0.2,1) both; }
-      @keyframes obIn { from { opacity:0; transform:translateY(8px); } }
-      .ob-pop .ob-kicker { font-size:11px; letter-spacing:0.08em; text-transform:uppercase; opacity:0.65; margin-bottom:4px; }
-      .ob-pop h3 { margin:0 0 6px; font-size:1.1em; }
-      .ob-pop p { margin:0 0 14px; font-size:13px; line-height:1.6; opacity:0.9; }
-      .ob-pop .row { display:flex; gap:8px; justify-content:space-between; align-items:center; }
-      .ob-dots { display:flex; gap:5px; }
-      .ob-dots span { width:7px; height:7px; border-radius:4px; background:color-mix(in srgb, var(--text-color) 25%, transparent); transition:width 0.3s ease, background 0.3s ease; }
-      .ob-dots span.on { width:20px; background:var(--secondary-color); }
-      .ob-dots span.done { background:color-mix(in srgb, var(--secondary-color) 55%, transparent); }
-      .ob-pop button { padding:7px 14px; border:1px solid color-mix(in srgb, var(--text-color) 14%, transparent); background:color-mix(in srgb, var(--text-color) 8%, transparent);
-        color:var(--text-color); border-radius:999px; cursor:pointer; font-family:var(--text-font); transition:transform 0.15s ease, background 0.2s ease; margin:0; box-shadow:none; }
+      .ob-pop .ob-bar { height:4px; border-radius:20px 20px 0 0; overflow:hidden; background:color-mix(in srgb, var(--text-color) 10%, transparent); }
+      .ob-pop .ob-bar > div { height:100%; background:linear-gradient(90deg, var(--base-color), var(--secondary-color)); transition:width 0.45s cubic-bezier(0.2,0.8,0.2,1); }
+      .ob-pop .ob-body { display:flex; gap:14px; padding:18px 20px 6px; animation:obIn 0.4s cubic-bezier(0.2,0.8,0.2,1) both; }
+      @keyframes obIn { from { opacity:0; transform:translateX(10px); } }
+      .ob-badge { flex:0 0 44px; height:44px; border-radius:14px; display:flex; align-items:center; justify-content:center;
+        background:linear-gradient(135deg, var(--base-color), var(--secondary-color)); box-shadow:0 8px 20px color-mix(in srgb, var(--base-color) 45%, transparent);
+        animation:obBadge 0.5s cubic-bezier(0.2,1.5,0.4,1) both; }
+      .ob-badge i { font-size:24px; color:var(--text-color); }
+      @keyframes obBadge { from { transform:scale(0.4) rotate(-20deg); opacity:0; } }
+      .ob-pop .ob-kicker { font-size:10.5px; letter-spacing:0.1em; text-transform:uppercase; opacity:0.6; margin-bottom:3px; }
+      .ob-pop h3 { margin:0 0 6px; font-size:1.15em; }
+      .ob-pop p { margin:0; font-size:13px; line-height:1.6; opacity:0.88; }
+      .ob-pop .row { display:flex; gap:8px; justify-content:space-between; align-items:center; padding:14px 16px 16px 20px; }
+      .ob-pop button { padding:8px 16px; border:1px solid color-mix(in srgb, var(--text-color) 14%, transparent); background:color-mix(in srgb, var(--text-color) 8%, transparent);
+        color:var(--text-color); border-radius:999px; cursor:pointer; font-family:var(--text-font); transition:transform 0.15s ease, background 0.2s ease, box-shadow 0.2s ease; margin:0; box-shadow:none; white-space:nowrap; }
       .ob-pop button:hover { transform:translateY(-1px); background:var(--menu-hover-bg); }
-      .ob-pop button.primary { background:var(--base-color); border-color:transparent; }
-      .ob-pop button { white-space:nowrap; }
-      .ob-pop button.ob-skip { background:none; border-color:transparent; opacity:0.7; padding:7px 8px; }
-      .ob-step { font-size:11px; opacity:0.6; }
+      .ob-pop button.primary { background:var(--base-color); border-color:transparent; box-shadow:0 6px 18px color-mix(in srgb, var(--base-color) 45%, transparent); }
+      .ob-pop button.ob-skip { background:none; border-color:transparent; opacity:0.65; padding:8px 6px; }
+      .ob-pop button.ob-skip:hover { opacity:1; background:none; }
 
       /* ── the import window, and the welcome / finished cards ── */
       /* Stops where the chrome starts (38px top bar, 70px sidebar), its corner
@@ -170,7 +179,7 @@
       .imp-card.centre > * { animation:impRise 0.45s ease both; }
       .imp-card.centre > *:nth-child(2) { animation-delay:0.08s; } .imp-card.centre > *:nth-child(3) { animation-delay:0.14s; } .imp-card.centre > *:nth-child(4) { animation-delay:0.2s; }
       @media (prefers-reduced-motion: reduce) {
-        .ob-shade, .ob-ring, .ob-pop, .ob-pop .ob-body, .imp-overlay, .imp-card, .imp-row, .imp-skin, .imp-group, .imp-hero, .imp-card.centre > * { animation:none !important; transition:none !important; }
+        .ob-shade, .ob-spot, .ob-spot::after, .ob-badge, .ob-pop, .ob-pop .ob-body, .imp-overlay, .imp-card, .imp-row, .imp-skin, .imp-group, .imp-hero, .imp-card.centre > * { animation:none !important; transition:none !important; }
       }`;
     document.head.appendChild(s);
   }
@@ -619,14 +628,14 @@
   // step. `page` is kept because clicking a tab of your own accord still has
   // to leave the tour standing, which the handoff below takes care of.
   const STEPS = [
-    { sel: 'a[href="index.html"]', page: 'index.html', title: 'Home', body: "Where you land. Recent instances and what's new." },
-    { sel: 'a[href="instances.html"]', page: 'instances.html', title: 'Instances', body: 'Every copy of the game you have set up. Create one here, or import from another launcher.' },
-    { sel: 'a[href="modrinth.html"]', page: 'modrinth.html', title: 'Mods & modpacks', body: 'Browse Modrinth and CurseForge. Install a mod straight into an instance, or a whole modpack as a new one.' },
-    { sel: 'a[href="server.html"]', page: 'server.html', title: 'Server manager', body: 'Run your own server, with mods and resource packs, and share it over the internet without port forwarding.' },
-    { sel: '.menu.middle', title: 'Your instances', body: 'Pinned instances sit here for one-click launching. Hover one for its name.' },
-    { sel: 'a[href="players.html"], #players-login', page: 'players.html', title: 'Accounts', body: 'Sign in with Microsoft here. You can add more than one account and switch between them.' },
-    { sel: 'a[href="profile-manager.html"]', page: 'profile-manager.html', title: 'Skins', body: 'Your skin library — edit skins, browse thousands more, and apply them without leaving the launcher.' },
-    { sel: 'a[href="settings.html"]', page: 'settings.html', title: 'Settings', body: 'Themes, RAM, syncing between instances — and this tour, if you ever want it again.' },
+    { icon: 'home', sel: 'a[href="index.html"]', page: 'index.html', title: 'Home', body: "Where you land. Recent instances and what's new." },
+    { icon: 'play_arrow', sel: 'a[href="instances.html"]', page: 'instances.html', title: 'Instances', body: 'Every copy of the game you have set up. Create one here, or import from another launcher.' },
+    { icon: 'extension', sel: 'a[href="modrinth.html"]', page: 'modrinth.html', title: 'Mods & modpacks', body: 'Browse Modrinth and CurseForge. Install a mod straight into an instance, or a whole modpack as a new one.' },
+    { icon: 'dns', sel: 'a[href="server.html"]', page: 'server.html', title: 'Server manager', body: 'Run your own server, with mods and resource packs, and share it over the internet without port forwarding.' },
+    { icon: 'push_pin', sel: '.menu.middle', title: 'Your instances', body: 'Pinned instances sit here for one-click launching. Hover one for its name.' },
+    { icon: 'person', sel: 'a[href="players.html"], #players-login', page: 'players.html', title: 'Accounts', body: 'Sign in with Microsoft here. You can add more than one account and switch between them.' },
+    { icon: 'checkroom', sel: 'a[href="profile-manager.html"]', page: 'profile-manager.html', title: 'Skins', body: 'Your skin library — edit skins, browse thousands more, and apply them without leaving the launcher.' },
+    { icon: 'settings', sel: 'a[href="settings.html"]', page: 'settings.html', title: 'Settings', body: 'Themes, RAM, syncing between instances — and this tour, if you ever want it again.' },
   ];
 
   // The sidebar is not consistent: most rows are `<a><li>…</li></a>`, but Skins
@@ -660,7 +669,45 @@
   // conflicting rings.
   let closeCurrentTour = null;
 
+  // The sidebar is the shell's: a page sits in a frame beside it, and the
+  // page's own copy of the sidebar is not shown. A tour run in the page had
+  // nothing to point at, so every step came out as a card in the middle of
+  // the screen. A page in the shell hands the tour to the shell, which runs
+  // it over the whole window, and says how it ended when it is over -- to
+  // whichever page is open by then, since clicking the sidebar mid-tour
+  // changes page and the tour carries on regardless.
+  const IN_SHELL_FRAME = (() => {
+    try { return window.parent && window.parent !== window && /shell\.html$/i.test(window.parent.location.pathname); }
+    catch { return window.parent && window.parent !== window; }
+  })();
+  let tourEnded = null;
+  window.addEventListener('message', (e) => {
+    const m = e.data;
+    if (!m || typeof m !== 'object') return;
+    if (m.rsTour === 'start' && !IN_SHELL_FRAME) {
+      // In the shell: run it here, and tell the page when it is over.
+      const page = e.source;
+      openOnboarding._andImport = !!m.andImport;
+      openOnboarding((skipped) => {
+        try { page.postMessage({ rsTour: 'done', skipped: !!skipped, andImport: !!m.andImport }, '*'); } catch { }
+      }, m.startAt);
+    } else if (m.rsTour === 'done' && IN_SHELL_FRAME) {
+      try { localStorage.setItem(SEEN_KEY, '1'); } catch { }
+      writeState(null);
+      const f = tourEnded; tourEnded = null;
+      if (f) f(m.skipped);
+      // A page the tour changed to: what comes after it is the same.
+      else if (m.andImport) openImport(() => { if (!m.skipped) showFinished(); else accountCheck(); });
+      else if (!m.skipped) showFinished();
+    }
+  });
+
   function openOnboarding(onFinish, startAt) {
+    if (IN_SHELL_FRAME) {
+      tourEnded = onFinish || null;
+      try { window.parent.postMessage({ rsTour: 'start', startAt: Number(startAt) || 0, andImport: !!openOnboarding._andImport }, '*'); return; }
+      catch { /* no shell after all: run it here */ }
+    }
     ensureStyle();
     if (closeCurrentTour) { try { closeCurrentTour(); } catch { /* gone already */ } }
     const shades = [0, 1, 2, 3].map(() => {
@@ -669,28 +716,35 @@
       document.body.appendChild(d);
       return d;
     });
-    const ring = document.createElement('div');
-    ring.className = 'ob-ring';
-    document.body.appendChild(ring);
+    const spot = document.createElement('div');
+    spot.className = 'ob-spot none';
+    document.body.appendChild(spot);
     const pop = document.createElement('div');
     pop.className = 'ob-pop';
     document.body.appendChild(pop);
 
     let i = Math.max(0, Math.min(STEPS.length - 1, Number(startAt) || 0));
 
-    // Whatever navigates the page, the tour goes with it, and comes back on
-    // the same step. Nothing here asks to be clicked, but a tab or a pinned
-    // instance can still be clicked at any point -- the "Your instances" step
-    // is literally about them -- and the tour used to die on the spot when
-    // that happened. beforeunload catches every route out of the page.
+    // Outside the shell, a page change ends this document, so the step is
+    // left for the next page to pick up (resumeTour).
     const handoff = () => writeState({ i, andImport: !!openOnboarding._andImport });
     window.addEventListener('beforeunload', handoff);
+    const onKey = (e) => {
+      if (e.key === 'Escape') finish(true);
+      else if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); next(); }
+      else if (e.key === 'ArrowLeft' && i > 0) { i--; render(); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    // The sidebar can change under it (an instance pinned, the window resized).
+    const follow = setInterval(() => place(), 400);
 
     const cleanup = () => {
       shades.forEach(s => s.remove());
-      ring.remove(); pop.remove();
+      spot.remove(); pop.remove();
+      clearInterval(follow);
       window.removeEventListener('resize', place);
       window.removeEventListener('beforeunload', handoff);
+      document.removeEventListener('keydown', onKey, true);
       if (closeCurrentTour === cleanup) closeCurrentTour = null;
     };
     closeCurrentTour = cleanup;
@@ -700,82 +754,107 @@
       cleanup();
       if (onFinish) onFinish(skipped);
     };
+    const next = () => {
+      if (i === STEPS.length - 1) return finish(false);
+      i++; render();
+    };
 
     function stepEl() {
       for (const sel of STEPS[i].sel.split(',')) {
-        const el = document.querySelector(sel.trim());
-        if (el && el.getBoundingClientRect().width) return navUnit(el);
+        for (const el of document.querySelectorAll(sel.trim())) {
+          const r = el.getBoundingClientRect();
+          if (r.width && r.height) return navUnit(el);
+        }
       }
       return null;
     }
-    function targetRect() {
-      const el = stepEl();
-      return el ? el.getBoundingClientRect() : null;
+
+    // The button that is actually drawn: a sidebar row is as wide as the
+    // sidebar, and the round button inside it is the thing to point at.
+    function visibleButton(unit) {
+      if (!unit) return null;
+      const all = [unit, ...unit.querySelectorAll('*')];
+      for (const n of all) {
+        const r = n.getBoundingClientRect();
+        if (r.width < 28 || r.height < 28 || r.width > 90 || Math.abs(r.width - r.height) > 4) continue;
+        const rad = parseFloat(getComputedStyle(n).borderTopLeftRadius) || 0;
+        if (rad >= r.width / 2 - 1) return n;
+      }
+      return unit;
     }
 
-
     function place() {
-      const r = targetRect();
+      const el = (() => { const u = stepEl(); return u && u.matches('.menu.middle') ? u : visibleButton(u); })();
+      const r = el ? el.getBoundingClientRect() : null;
       const pad = 6;
+      const W = innerWidth, H = innerHeight;
       if (r) {
-        ring.style.display = '';
-        ring.style.left = (r.left - pad) + 'px';
-        ring.style.top = (r.top - pad) + 'px';
-        ring.style.width = (r.width + pad * 2) + 'px';
-        ring.style.height = (r.height + pad * 2) + 'px';
-        // Four panels around the hole, so the highlighted control stays usable.
         const L = r.left - pad, T = r.top - pad, R = r.right + pad, B = r.bottom + pad;
-        const set = (el, x, y, w, h) => {
-          el.style.left = Math.max(0, x) + 'px'; el.style.top = Math.max(0, y) + 'px';
-          el.style.width = Math.max(0, w) + 'px'; el.style.height = Math.max(0, h) + 'px';
+        spot.classList.remove('none');
+        spot.style.left = L + 'px'; spot.style.top = T + 'px';
+        spot.style.width = (R - L) + 'px'; spot.style.height = (B - T) + 'px';
+        // Its own shape: a round button gets a round hole.
+        let rad = 16;
+        try {
+          const cs = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+          rad = cs >= Math.min(r.width, r.height) / 2 - 1 ? Math.min(R - L, B - T) / 2 : Math.max(12, cs + pad);
+        } catch { }
+        spot.style.borderRadius = rad + 'px';
+        const set = (sh, x, y, w, h) => {
+          sh.style.left = Math.max(0, x) + 'px'; sh.style.top = Math.max(0, y) + 'px';
+          sh.style.width = Math.max(0, w) + 'px'; sh.style.height = Math.max(0, h) + 'px';
         };
-        set(shades[0], 0, 0, innerWidth, T);
-        set(shades[1], 0, B, innerWidth, innerHeight - B);
+        set(shades[0], 0, 0, W, T);
+        set(shades[1], 0, B, W, H - B);
         set(shades[2], 0, T, L, B - T);
-        set(shades[3], R, T, innerWidth - R, B - T);
+        set(shades[3], R, T, W - R, B - T);
         pop.classList.remove('centred');
-        pop.style.left = Math.min(innerWidth - 340, R + 16) + 'px';
-        pop.style.top = Math.min(innerHeight - 210, Math.max(50, T)) + 'px';
+        const ph = pop.offsetHeight || 200, pw = pop.offsetWidth || 340;
+        const left = Math.min(W - pw - 16, R + 18);
+        const cy = (T + B) / 2;
+        const top = Math.min(H - ph - 16, Math.max(16, cy - 34));
+        pop.style.left = left + 'px';
+        pop.style.top = top + 'px';
+        pop.style.setProperty('--arrow-y', Math.max(22, Math.min(ph - 22, cy - top)) + 'px');
       } else {
-        // The step's target isn't on this page — dim everything and centre it.
-        ring.style.display = 'none';
-        shades.forEach((s, n) => {
-          if (n) { s.style.width = '0'; s.style.height = '0'; return; }
-          s.style.left = '0'; s.style.top = '0'; s.style.width = innerWidth + 'px'; s.style.height = innerHeight + 'px';
+        // Not on screen: dim it all and put the card in the middle.
+        spot.classList.add('none');
+        shades.forEach((sh, n) => {
+          if (n) { sh.style.width = '0'; sh.style.height = '0'; return; }
+          sh.style.left = '0'; sh.style.top = '0'; sh.style.width = W + 'px'; sh.style.height = H + 'px';
         });
         pop.classList.add('centred');
-        pop.style.left = Math.max(20, innerWidth / 2 - 160) + 'px';
-        pop.style.top = Math.max(60, innerHeight / 2 - 100) + 'px';
+        pop.style.left = Math.max(16, W / 2 - (pop.offsetWidth || 340) / 2) + 'px';
+        pop.style.top = Math.max(16, H / 2 - (pop.offsetHeight || 200) / 2) + 'px';
       }
     }
 
     function render() {
       const s = STEPS[i];
-      // The words come in afresh on every step; the card itself glides to
-      // where the next thing is.
-      const dots = STEPS.map((_, n) => `<span class="${n === i ? 'on' : n < i ? 'done' : ''}"></span>`).join('');
+      const last = i === STEPS.length - 1;
       pop.innerHTML = `
+        <div class="ob-bar"><div style="width:${Math.round((i + 1) / STEPS.length * 100)}%"></div></div>
         <div class="ob-body">
-          <div class="ob-kicker">Step ${i + 1} of ${STEPS.length}</div>
-          <h3></h3><p></p>
+          <div class="ob-badge"><i class="material-icons"></i></div>
+          <div style="min-width:0;">
+            <div class="ob-kicker">Step ${i + 1} of ${STEPS.length}</div>
+            <h3></h3><p></p>
+          </div>
         </div>
         <div class="row">
-          <span class="ob-dots" aria-hidden="true">${dots}</span>
-          <span style="display:flex;gap:6px;">
-            <button class="ob-skip">Skip tour</button>
+          <button class="ob-skip">Skip tour</button>
+          <span style="display:flex;gap:8px;">
             ${i > 0 ? '<button class="ob-back">Back</button>' : ''}
-            <button class="ob-next primary">${i === STEPS.length - 1 ? 'Finish' : 'Next'}</button>
+            <button class="ob-next primary">${last ? 'Finish' : 'Next'}</button>
           </span>
         </div>`;
+      pop.querySelector('.ob-badge i').textContent = s.icon || 'lightbulb';
       pop.querySelector('h3').textContent = s.title;
       pop.querySelector('p').textContent = s.body;
       pop.querySelector('.ob-skip').onclick = () => finish(true);
       const back = pop.querySelector('.ob-back');
-      if (back) back.onclick = () => { i--; render(); place(); };
-      pop.querySelector('.ob-next').onclick = () => {
-        if (i === STEPS.length - 1) return finish(false);
-        i++; render(); place();
-      };
+      if (back) back.onclick = () => { i--; render(); };
+      pop.querySelector('.ob-next').onclick = next;
       place();
     }
 
