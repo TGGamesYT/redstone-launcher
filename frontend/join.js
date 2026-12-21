@@ -63,7 +63,7 @@
 
   async function join(server, address, instance, say) {
     const who = await ipcRenderer.invoke('get-selected-player');
-    if (who == null) { window.location.href = 'players.html'; return; }
+    if (who == null) { window.openAccounts(true); return; }
     if (!(await ensureUp(server.name, say))) return;
     const quickPlay = { type: atLeast120(instance.version) ? 'multiplayer' : 'legacy', identifier: address };
     ipcRenderer.send('launch-profile', { profileId: instance.id, playerId: who, quickPlay });

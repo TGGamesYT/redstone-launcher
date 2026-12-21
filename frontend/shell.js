@@ -166,7 +166,6 @@
     "modrinth_project.html": "a project",
     "curseforge_project.html": "a project",
     "server.html": "Server Manager",
-    "players.html": "Accounts",
     "profile-manager.html": "Skins",
     "skin-editor.html": "the Skin Editor",
     "settings.html": "Settings",

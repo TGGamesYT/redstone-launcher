@@ -53,7 +53,7 @@
       ov.querySelector('h2').textContent = title || 'Add an account to play';
       ov.querySelector('p').textContent = body || 'Minecraft needs an account to start. Sign in with Microsoft once, and every instance can use it.';
       document.body.appendChild(ov);
-      const done = (go) => { ov.remove(); resolve(go); if (go) location.href = 'players.html'; };
+      const done = (go) => { ov.remove(); resolve(go); if (go && window.openAccounts) window.openAccounts(true); };
       ov.querySelector('.na-later').onclick = () => done(false);
       ov.querySelector('.na-go').onclick = () => done(true);
       ov.addEventListener('mousedown', (e) => { if (e.target === ov) done(false); });

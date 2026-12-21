@@ -31,7 +31,7 @@ const VIEW = { width: 1280, height: 800 };
 // The pages you navigate to. The others are windows of their own -- the splash
 // and the admin window -- and the shell does not frame them.
 const VIEWS = [
-  "index.html", "instances.html", "settings.html", "players.html",
+  "index.html", "instances.html", "settings.html",
   "server.html", "modrinth.html", "events.html", "profile-manager.html",
   "skin-editor.html", "modrinth_user.html",
 ];
@@ -198,7 +198,7 @@ const measureModal = `(() => {
   return out;
 })()`;
 
-for (const file of ["server.html", "settings.html", "instances.html", "players.html"]) {
+for (const file of ["server.html", "settings.html", "instances.html"]) {
   await alone.goto("file://" + path.join(FE, file), { waitUntil: "load" });
   await settled(alone);
   const standalone = await alone.evaluate(measureModal);
@@ -314,7 +314,7 @@ const notch = await page.evaluate(() => {
     overFrame: (Number(s.zIndex) || 0) > (Number(getComputedStyle(document.getElementById("view")).zIndex) || 0),
   };
 });
-const inFrame = await frameTo("players.html");
+const inFrame = await frameTo("profile-manager.html");
 const pageNotch = await inFrame.evaluate(() => {
   document.documentElement.classList.add("custom-bg");
   return getComputedStyle(document.documentElement, "::before").display;

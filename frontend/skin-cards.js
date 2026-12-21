@@ -592,7 +592,7 @@
                 L.velTheta = L.velPhi = 0; L.lastTheta = L.lastPhi = null;
                 try { L.v.autoRotate = false; } catch { }
                 // The release speed is measured over time; see flickTracker.
-                if (!L.flick && window.SkinAnimations && SkinAnimations.flickTracker) L.flick = SkinAnimations.flickTracker();
+                if (!L.flick && window.SkinAnimations && window.SkinAnimations.flickTracker) L.flick = window.SkinAnimations.flickTracker();
                 if (L.flick) { L.flick.reset(); try { const c = camSpherical(L.v.camera.position); L.flick.add(c.theta, c.phi); } catch { } }
               });
               L.v.controls.addEventListener("change", () => { if (L.owner) sampleCardDrag(L); });

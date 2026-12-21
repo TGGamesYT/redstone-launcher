@@ -3,12 +3,10 @@
 //
 // Accounts was a sidebar entry next to Skins, and the two were both a face:
 // which one was which had to be learnt. The account in use is now a pill
-// with its head and name; its panel picks another, adds one (Microsoft, or
-// offline where offline accounts are allowed) or removes one, and the full
-// accounts page is a click away. To its left, "N friends online": the
-// friends list of the account in use -- its tabs, your own status, adding
-// by name and answering requests -- the friends panel of the accounts page
-// in a drop-down.
+// with its head and name; its panel picks another, removes one, and adds one
+// every way the accounts page could -- that page is gone. To its left, "N
+// friends online": the friends list of the account in use -- its tabs, your
+// own status, adding by name and answering requests -- in a drop-down.
 //
 // Loaded by the shell only. The panels use the instances pill's styles
 // (.ib-*, sidebar.js), so the three read as one row.
@@ -43,7 +41,7 @@
     #toolbar .toolbar-buttons .tp-x { opacity:0; } #toolbar .toolbar-buttons .tp-row:hover .tp-x { opacity:1; }
     #toolbar .toolbar-buttons .tp-sep { height:1px; margin:6px 4px; background:rgba(255,255,255,0.1); }
     #toolbar .toolbar-buttons .tp-wrap button.tp-act { display:flex; align-items:center; gap:8px; width:100%; box-sizing:border-box; padding:8px; border:none; background:none;
-      color:var(--text-color); font:inherit; font-size:13px; text-align:left; border-radius:var(--border-radius); cursor:pointer; }
+      color:var(--text-color); font:inherit; font-size:13px; text-align:left; text-transform:none; border-radius:var(--border-radius); cursor:pointer; }
     #toolbar .toolbar-buttons .tp-act:hover { background:rgba(255,255,255,0.07); }
     #toolbar .toolbar-buttons .tp-act .material-icons { font-size:18px; opacity:0.85; }
     #toolbar .toolbar-buttons .tp-line { display:flex; gap:6px; padding:4px 6px; }
@@ -55,6 +53,17 @@
     #toolbar .toolbar-buttons .tp-tab.on { background:var(--base-color); }
     #toolbar .toolbar-buttons .tp-select { height:26px; margin:0; padding:0 6px; border-radius:var(--border-radius); border:1px solid var(--border-dark);
       background:var(--very-dark); color:var(--text-color); font:inherit; font-size:11px; }
+    #toolbar .toolbar-buttons .tp-scroll { max-height:236px; overflow-y:auto; }
+    #toolbar .toolbar-buttons .tp-act .tp-act-t { display:flex; flex-direction:column; min-width:0; }
+    #toolbar .toolbar-buttons .tp-act small { font-size:11px; opacity:0.65; }
+    #toolbar .toolbar-buttons .tp-note { padding:2px 8px 6px; font-size:11px; opacity:0.65; }
+    #toolbar .toolbar-buttons .tp-qr { display:flex; flex-direction:column; align-items:center; gap:4px; padding:4px 8px 10px; text-align:center; }
+    #toolbar .toolbar-buttons .tp-qr img { width:150px; height:150px; border-radius:8px; background:#fff; padding:6px; box-sizing:border-box; image-rendering:pixelated; margin-bottom:6px; }
+    #toolbar .toolbar-buttons .tp-qr-line { font-size:11px; opacity:0.7; }
+    #toolbar .toolbar-buttons .tp-qr-link { font-size:13px; color:var(--text-color); text-decoration:underline; cursor:pointer; }
+    #toolbar .toolbar-buttons .tp-qr-code { font:600 20px/1.3 monospace; letter-spacing:2px; padding:4px 10px; border-radius:var(--border-radius); background:rgba(255,255,255,0.08); cursor:copy; }
+    #toolbar .toolbar-buttons .tp-qr-status { font-size:12px; opacity:0.8; margin-top:4px; }
+    #toolbar .toolbar-buttons .tp-qr-status.bad { color:#ff7b7b; opacity:1; }
     #toolbar .toolbar-buttons .tp-empty { padding:14px 8px; font-size:12px; opacity:0.7; text-align:center; }
     /* Three pills now: they keep their size and the title in the middle
        gives way, rather than "No running instances" being cut to
@@ -99,11 +108,13 @@
       panel.style.right = Math.max(6, window.innerWidth - r.right) + 'px';
     };
     const api = {
-      wrap, pill: p, lead, text, panel, onOpen: null,
+      wrap, pill: p, lead, text, panel, onOpen: null, onClose: null,
       get open() { return open; },
       setOpen(v) {
+        const was = open;
         open = !!v;
         if (open) { place(); if (api.onOpen) api.onOpen(); }
+        else if (was && api.onClose) api.onClose();
         wrap.classList.toggle('open', open);
       },
     };
@@ -122,14 +133,23 @@
     else if (window.PlayerHead) window.PlayerHead.set(img, opts);
     return name;
   };
-  const go = (href) => { if (window.goToPage) window.goToPage(href); };
   const confirmIt = async (text, title) => (window.uiConfirm
     ? window.uiConfirm(text, { title, ok: 'Remove', danger: true })
     : window.confirm(text));
 
   // ── Accounts ──────────────────────────────────────────────────────────────
+  // Every account in a list that scrolls once there are more than fit, and
+  // one "Add account" that opens, in place, every way there is to add one:
+  // Microsoft in a browser window, Microsoft with a code on another device,
+  // an account already signed in to another launcher, or an offline one
+  // where those are allowed. There is no accounts page behind it.
   const acc = pill('account-pill', 'Accounts');
-  let players = [], selected = null, offlineAllowed = false, addingOffline = false;
+  let players = [], selected = null, offlineAllowed = false;
+  // null: the list. 'menu': the ways to add one. 'qr', 'offline', 'import':
+  // one of them, under way.
+  let adding = null;
+  const QR = { active: false, data: null, status: '', error: '' };
+  const IMP = { loading: false, list: null };
 
   function paintAccountPill() {
     const p = players.find(x => String(x.id) === String(selected));
@@ -145,87 +165,204 @@
     }
   }
 
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  const actionIn = (parent, icon, text, run, sub) => {
+    const b = el('button', 'tp-act');
+    b.innerHTML = `<i class="material-icons">${icon}</i><span class="tp-act-t"><span></span><small></small></span>`;
+    b.querySelector('span span').textContent = text;
+    if (sub) b.querySelector('small').textContent = sub; else b.querySelector('small').remove();
+    b.onclick = run;
+    parent.appendChild(b);
+    return b;
+  };
+
+  function stopQr() {
+    if (QR.active) { QR.active = false; ipcRenderer.send('cancel-qr-login'); }
+    QR.data = null; QR.status = ''; QR.error = '';
+  }
+  function setAdding(v) {
+    if (adding === 'qr' && v !== 'qr') stopQr();
+    adding = v;
+    paintAccounts();
+  }
+
   function paintAccounts() {
-    const el = acc.panel;
-    el.innerHTML = '';
-    const head = document.createElement('div');
-    head.className = 'tp-head';
-    head.innerHTML = '<span class="grow">Accounts</span>';
-    el.appendChild(head);
-    if (!players.length) {
-      const e = document.createElement('div');
-      e.className = 'tp-empty';
-      e.textContent = 'No accounts yet. Sign in to play.';
-      el.appendChild(e);
-    }
+    const el0 = acc.panel;
+    el0.innerHTML = '';
+    if (adding) return paintAdding(el0);
+    const head = el('div', 'tp-head');
+    head.appendChild(el('span', 'grow', 'Accounts'));
+    if (players.length > 1) head.appendChild(el('span', null, String(players.length)));
+    el0.appendChild(head);
+    const list = el('div', 'tp-scroll');
+    el0.appendChild(list);
+    if (!players.length) list.appendChild(el('div', 'tp-empty', 'No accounts yet. Add one to play.'));
     for (const p of players) {
-      const row = document.createElement('div');
-      row.className = 'tp-row' + (String(p.id) === String(selected) ? ' on' : '');
+      const on = String(p.id) === String(selected);
+      const row = el('div', 'tp-row' + (on ? ' on' : ''));
+      row.dataset.id = p.id;
       const img = document.createElement('img');
-      const mid = document.createElement('div');
-      mid.className = 'mid';
-      const n = document.createElement('div'); n.className = 'n';
-      n.textContent = face(img, p, 28);
-      const s = document.createElement('div'); s.className = 's';
-      s.textContent = p.type === 'microsoft' ? 'Microsoft account' : 'Offline account';
+      const mid = el('div', 'mid');
+      const n = el('div', 'n', face(img, p, 28));
+      const s = el('div', 's', p.type === 'microsoft' ? 'Microsoft account' : 'Offline account');
       mid.append(n, s);
       row.append(img, mid);
-      if (String(p.id) === String(selected)) {
-        const c = document.createElement('i');
-        c.className = 'material-icons check';
-        c.textContent = 'check';
-        row.appendChild(c);
-      }
-      const x = document.createElement('button');
-      x.className = 'tp-mini warn tp-x';
-      x.textContent = 'Remove';
+      if (on) row.appendChild(el('i', 'material-icons check', 'check'));
+      const x = el('button', 'tp-mini warn tp-x', 'Remove');
       x.onclick = async (e) => {
         e.stopPropagation();
-        if (!await confirmIt(`Remove ${n.textContent} from the launcher? It can be signed in again.`, 'Remove account')) return;
+        if (!await confirmIt(`Remove ${n.textContent} from the launcher? It can be added again.`, 'Remove account')) return;
         ipcRenderer.send('delete-player', p.id);
       };
       row.appendChild(x);
       row.onclick = () => { ipcRenderer.send('set-selected-player', p.id); acc.setOpen(false); };
-      el.appendChild(row);
+      list.appendChild(row);
     }
-    const sep = document.createElement('div'); sep.className = 'tp-sep'; el.appendChild(sep);
-    const action = (icon, text, run) => {
-      const b = document.createElement('button');
-      b.className = 'tp-act';
-      b.innerHTML = `<i class="material-icons">${icon}</i><span></span>`;
-      b.querySelector('span').textContent = text;
-      b.onclick = run;
-      el.appendChild(b);
-      return b;
-    };
-    action('add', 'Sign in with Microsoft', () => { acc.setOpen(false); ipcRenderer.send('login-microsoft'); });
-    if (offlineAllowed) {
-      if (!addingOffline) action('person_add', 'Add an offline account', () => { addingOffline = true; paintAccounts(); });
-      else {
-        const line = document.createElement('div');
-        line.className = 'tp-line';
-        const input = document.createElement('input');
-        input.placeholder = 'Username';
-        input.maxLength = 16;
-        const ok = document.createElement('button');
-        ok.className = 'tp-mini';
-        ok.textContent = 'Add';
-        const add = () => {
-          const name = input.value.trim();
-          if (!/^\w{3,16}$/.test(name)) { input.focus(); input.style.borderColor = '#e04040'; return; }
-          ipcRenderer.send('create-cracked-player', name);
-          addingOffline = false;
-          acc.setOpen(false);
-        };
-        ok.onclick = add;
-        input.onkeydown = (e) => { if (e.key === 'Enter') add(); };
-        line.append(input, ok);
-        el.appendChild(line);
-        setTimeout(() => input.focus(), 0);
-      }
-    }
-    action('manage_accounts', 'All accounts and more ways to sign in…', () => { acc.setOpen(false); go('players.html'); });
+    el0.appendChild(el('div', 'tp-sep'));
+    actionIn(el0, 'person_add', 'Add account', () => setAdding('menu')).classList.add('tp-add');
   }
+
+  function paintAdding(box) {
+    const head = el('div', 'tp-head');
+    const back = el('button', 'tp-mini tp-back');
+    back.innerHTML = '<i class="material-icons" style="font-size:14px;vertical-align:middle;">arrow_back</i>';
+    back.title = 'Back';
+    back.onclick = () => setAdding(adding === 'menu' ? null : 'menu');
+    head.append(back, el('span', 'grow', adding === 'menu' ? 'Add an account'
+      : adding === 'qr' ? 'Sign in with a code' : adding === 'offline' ? 'Offline account' : 'From another launcher'));
+    box.appendChild(head);
+
+    if (adding === 'menu') {
+      actionIn(box, 'open_in_browser', 'Microsoft', () => {
+        acc.setOpen(false);
+        ipcRenderer.send('login-microsoft');
+      }, 'Sign in in a window that opens');
+      actionIn(box, 'qr_code_2', 'Microsoft, with a code', () => {
+        stopQr();
+        QR.active = true;
+        QR.status = 'Getting a code…';
+        ipcRenderer.send('login-microsoft-qr');
+        setAdding('qr');
+      }, 'Sign in on your phone or another computer');
+      actionIn(box, 'move_down', 'From another launcher', () => { loadImportable(); setAdding('import'); },
+        'Accounts already signed in on this computer');
+      if (offlineAllowed) actionIn(box, 'person_off', 'Offline account', () => setAdding('offline'), 'Just a name; no online servers');
+      return;
+    }
+
+    if (adding === 'qr') {
+      const q = el('div', 'tp-qr');
+      if (QR.data && QR.data.qr) {
+        const img = document.createElement('img');
+        img.src = QR.data.qr;
+        img.alt = 'Sign-in code';
+        q.appendChild(img);
+      }
+      if (QR.data && QR.data.userCode) {
+        q.appendChild(el('div', 'tp-qr-line', 'Go to'));
+        const link = el('a', 'tp-qr-link', QR.data.verificationUri || QR.data.link || '');
+        link.href = '#';
+        link.onclick = (e) => { e.preventDefault(); try { require('electron').shell.openExternal(QR.data.link || QR.data.verificationUri); } catch { } };
+        q.appendChild(link);
+        q.appendChild(el('div', 'tp-qr-line', 'and enter'));
+        const code = el('div', 'tp-qr-code', QR.data.userCode);
+        code.title = 'Click to copy';
+        code.onclick = () => { try { navigator.clipboard.writeText(QR.data.userCode); if (window.notify) window.notify('Code copied', 'success'); } catch { } };
+        q.appendChild(code);
+      }
+      q.appendChild(el('div', 'tp-qr-status' + (QR.error ? ' bad' : ''), QR.error || QR.status));
+      box.appendChild(q);
+      if (QR.error) actionIn(box, 'refresh', 'Try again', () => {
+        stopQr(); QR.active = true; QR.status = 'Getting a code…'; ipcRenderer.send('login-microsoft-qr'); paintAccounts();
+      });
+      return;
+    }
+
+    if (adding === 'offline') {
+      const line = el('div', 'tp-line');
+      const input = document.createElement('input');
+      input.placeholder = 'Username';
+      input.maxLength = 16;
+      const ok = el('button', 'tp-mini', 'Add');
+      const add = () => {
+        const name = input.value.trim();
+        if (!/^\w{3,16}$/.test(name)) { input.focus(); input.style.borderColor = '#e04040'; return; }
+        ipcRenderer.send('create-cracked-player', name);
+        adding = null;
+        acc.setOpen(false);
+      };
+      ok.onclick = add;
+      input.onkeydown = (e) => { if (e.key === 'Enter') add(); };
+      line.append(input, ok);
+      box.appendChild(line);
+      box.appendChild(el('div', 'tp-note', '3 to 16 letters, numbers or underscores.'));
+      setTimeout(() => input.focus(), 0);
+      return;
+    }
+
+    // From another launcher.
+    const list = el('div', 'tp-scroll');
+    box.appendChild(list);
+    if (IMP.loading || !IMP.list) { list.appendChild(el('div', 'tp-empty', 'Looking in other launchers…')); return; }
+    const fresh = IMP.list.filter(a => a && a.username && !a.already);
+    if (!fresh.length) {
+      list.appendChild(el('div', 'tp-empty', IMP.list.length
+        ? 'Every account signed in to another launcher here is already added.'
+        : 'No accounts signed in to another launcher on this computer.'));
+      return;
+    }
+    for (const a of fresh) {
+      const row = el('div', 'tp-row');
+      const img = document.createElement('img');
+      if (window.setPlayerHead) window.setPlayerHead(img, { uuid: a.uuid, name: a.username, size: 28, offline: !!a.offline });
+      const mid = el('div', 'mid');
+      mid.append(el('div', 'n', a.username), el('div', 's', [a.source, a.offline ? 'offline' : 'Microsoft'].filter(Boolean).join(' · ')));
+      row.append(img, mid, el('button', 'tp-mini', 'Add'));
+      row.onclick = async () => {
+        row.style.opacity = '0.5';
+        row.style.pointerEvents = 'none';
+        const r = await ipcRenderer.invoke('import:accountsAdd', { accounts: [a] }).catch(e => ({ success: false, error: e.message }));
+        if (!r || !r.success) {
+          row.style.opacity = ''; row.style.pointerEvents = '';
+          if (window.notify) window.notify('That account could not be added: ' + ((r && r.error) || 'unknown error'), 'error');
+          return;
+        }
+        if (window.notify) window.notify(`Added ${a.username}`, 'success');
+        a.already = true;
+        ipcRenderer.send('get-players');
+        adding = null;
+        acc.setOpen(false);
+      };
+      list.appendChild(row);
+    }
+  }
+
+  async function loadImportable() {
+    IMP.loading = true;
+    try { IMP.list = (await ipcRenderer.invoke('import:accounts')) || []; } catch { IMP.list = []; }
+    IMP.loading = false;
+    if (acc.open && adding === 'import') paintAccounts();
+  }
+
+  ipcRenderer.on('qr-login-update', (_e, data) => {
+    if (!data || !QR.active) return;
+    if (data.status === 'pending') { QR.data = data; QR.error = ''; QR.status = 'Waiting for you to finish signing in…'; }
+    else if (data.status === 'success') {
+      QR.active = false;
+      if (window.notify) window.notify(`Signed in as ${data.username}`, 'success');
+      ipcRenderer.send('get-players');
+      adding = null;
+      acc.setOpen(false);
+      return;
+    } else if (data.status === 'error') { QR.active = false; QR.error = 'Could not sign in: ' + (data.error || 'unknown error'); }
+    else if (data.status === 'cancelled') { QR.active = false; QR.status = 'Cancelled.'; }
+    if (acc.open && adding === 'qr') paintAccounts();
+  });
 
   async function refreshAccounts() {
     try { selected = await ipcRenderer.invoke('get-selected-player'); } catch { }
@@ -233,7 +370,9 @@
     paintAccountPill();
     if (acc.open) paintAccounts();
   }
-  acc.onOpen = () => { addingOffline = false; paintAccounts(); };
+  // Closing it gives up a sign-in by code that was waiting.
+  acc.onOpen = () => { paintAccounts(); };
+  acc.onClose = () => { stopQr(); adding = null; };
   ipcRenderer.on('players-list', (_e, list) => { players = list || []; refreshAccounts(); });
   ipcRenderer.on('players-updated', (_e, list) => { players = list || []; refreshAccounts(); });
   ipcRenderer.on('selected-player-changed', (_e, id) => { selected = id; paintAccountPill(); if (acc.open) paintAccounts(); loadFriends(); });
@@ -434,5 +573,23 @@
   ipcRenderer.send('get-players');
   refreshAccounts().then(() => loadFriends(false));
 
-  window.TitlePills = { accounts: acc, friends: fr, reloadFriends: loadFriends };
+  function openAccounts(add) {
+    if (add) adding = 'menu';
+    if (acc.open) paintAccounts(); else acc.setOpen(true);
+  }
+  function openFriends(who) {
+    FR.tab = 'friends';
+    FR.filter = who ? String(who) : '';
+    if (fr.open) paintFriends(); else fr.setOpen(true);
+  }
+  // From the page in the frame, which is its own origin and cannot always
+  // call these directly (openAccounts/openFriends in sidebar.js).
+  window.addEventListener('message', (e) => {
+    const m = e.data;
+    if (!m || typeof m !== 'object') return;
+    if (m.rsAccounts) setTimeout(() => openAccounts(m.rsAccounts === 'add'), 0);
+    else if ('rsFriends' in m) setTimeout(() => openFriends(m.rsFriends), 0);
+  });
+
+  window.TitlePills = { accounts: acc, friends: fr, reloadFriends: loadFriends, openAccounts, openFriends };
 })();

@@ -922,7 +922,7 @@
         </div>`;
       document.body.appendChild(ov);
       ov.querySelector('.ob-login-later').onclick = () => { ov.remove(); if (onDone) onDone(); };
-      ov.querySelector('.ob-login-go').onclick = () => { ov.remove(); location.href = 'players.html'; };
+      ov.querySelector('.ob-login-go').onclick = () => { ov.remove(); if (window.openAccounts) window.openAccounts(true); if (onDone) onDone(); };
       return;
     }
     openImport(onDone);

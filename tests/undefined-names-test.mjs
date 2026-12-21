@@ -80,7 +80,7 @@ for (const name of [
   // and uimodal.js, notifications.js and defaults.js put the rest up.
   "ipcRenderer", "shell",
   // The host page declares these and sidebar.js fills them in. It cannot
-  // declare them itself: shell.html and players.html already do, in the same
+  // declare them itself: shell.html and the pages already do, in the same
   // shared scope, so a second `let` would stop the file parsing at all.
   "selectedPlayerId", "players",
   "uiAlert", "uiConfirm", "uiPrompt", "notify",

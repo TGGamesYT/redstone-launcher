@@ -507,7 +507,6 @@ async function updateLoginIcon() {
     img.style.width = '24px';
     img.style.height = '24px';
     img.style.borderRadius = '4px';
-    img.href = "players.html";
     img.id = "playerIconSiderbar"
     li.appendChild(img);
 
@@ -518,7 +517,8 @@ async function updateLoginIcon() {
 
   } else {
     const a = document.createElement('a');
-    a.href = 'players.html';
+    a.href = '#';
+    a.onclick = (e) => { e.preventDefault(); openAccounts(true); };
     const icon = document.createElement('i');
     icon.className = 'material-icons';
     icon.textContent = 'login';
@@ -556,6 +556,29 @@ function goToPage(href) {
   window.location.href = href;
 }
 window.goToPage = goToPage;
+
+/**
+ * The accounts drop-down in the title bar, opened -- with the ways to add
+ * one already showing when `add` is set. There is no accounts page any more:
+ * "Sign in" anywhere means this. A page in the shell's frame reaches it
+ * directly when it can and by message when it cannot (file pages are their
+ * own origin).
+ */
+function openAccounts(add) {
+  const m = { rsAccounts: add ? 'add' : 'open' };
+  try { if (window.TitlePills) { window.TitlePills.openAccounts(!!add); return; } } catch { }
+  try { if (window.parent !== window && window.parent.TitlePills) { window.parent.TitlePills.openAccounts(!!add); return; } } catch { }
+  try { if (window.parent !== window) window.parent.postMessage(m, '*'); } catch { }
+}
+window.openAccounts = openAccounts;
+
+/** The friends drop-down, opened on one friend when `who` is given. */
+function openFriends(who) {
+  try { if (window.TitlePills) { window.TitlePills.openFriends(who); return; } } catch { }
+  try { if (window.parent !== window && window.parent.TitlePills) { window.parent.TitlePills.openFriends(who); return; } } catch { }
+  try { if (window.parent !== window) window.parent.postMessage({ rsFriends: who || '' }, '*'); } catch { }
+}
+window.openFriends = openFriends;
 
 // A new instance left half-way through its creator, pinned above the real
 // ones, see-through until it is made (see Draft in newinstance.js).

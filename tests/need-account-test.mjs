@@ -59,9 +59,10 @@ await p.waitForTimeout(300);
 check("Play with no account offers to sign in, and launches nothing",
   [await p.$eval(".na-overlay h2", e => e.textContent).catch(() => null), await p.$$eval(".na-actions button", bs => bs.map(x => x.textContent)).catch(() => []), await launches(p)],
   ["Add an account to play", ["Later", "Sign in"], []]);
+await p.evaluate(() => { window.openAccounts = (add) => { window.__opened = add; }; });
 await p.click(".na-go");
 await p.waitForTimeout(300);
-check("Sign in goes to the accounts page", /players\.html$/.test(p.url()), true);
+check("Sign in opens the accounts drop-down on the ways to add one", await p.evaluate(() => window.__opened), true);
 await p.close();
 
 // Accounts, none picked.

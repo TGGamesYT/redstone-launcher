@@ -727,7 +727,7 @@
       const open = (p) => { window.location.href = `instances.html?i=${encodeURIComponent(p.id)}`; };
       const play = async (p) => {
         const who = await ipcRenderer.invoke('get-selected-player');
-        if (who == null) { window.location.href = 'players.html'; return; }
+        if (who == null) { window.openAccounts(true); return; }
         ipcRenderer.send('launch-profile', { profileId: p.id, playerId: who });
         open(p);
       };
@@ -1091,9 +1091,9 @@
       const grid = (seg.view || 'list') === 'grid';
       const box = el('div', grid ? 'hs-grid hs-faces' : 'hs-list');
       const open = (f) => {
-        // Somebody's own page, the same one the friends list on the players
-        // page opens -- clicking a friend here did nothing at all.
-        window.location.href = 'players.html?friend=' + encodeURIComponent(f.profileId || f.name || '');
+        // The friends drop-down in the title bar, on this friend -- the
+        // accounts page they used to open is gone.
+        window.openFriends(f.name || f.profileId || '');
       };
       for (const f of friends.slice(0, Number(seg.count) || 8)) {
         if (grid) {

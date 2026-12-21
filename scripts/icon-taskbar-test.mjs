@@ -1,3 +1,4 @@
+/* global window -- only inside page.evaluate(), which runs in the launcher's page */
 // Does the INSTALLED launcher's taskbar button follow the app icon while it
 // runs? Windows only; run by .github/workflows/icon-test.yml on a hosted
 // runner, never by the release build.
