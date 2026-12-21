@@ -18188,7 +18188,8 @@ ipcMain.handle("instance:summary", async (event, { profileId } = {}) => {
         const d = (await readNbtFile(path.join(root, "saves", e.name, "level.dat"))).Data || {};
         name = d.LevelName || e.name; last = nbtLongToNumber(d.LastPlayed); mode = d.GameType;
       } catch { try { last = fs.statSync(path.join(root, "saves", e.name)).mtimeMs; } catch { } }
-      worlds.push({ folder: e.name, name, last, mode });
+      const ic = path.join(root, "saves", e.name, "icon.png");
+      worlds.push({ folder: e.name, name, last, mode, icon: fs.existsSync(ic) ? pathToFileURL(ic).href : null });
     }
     worlds.sort((a, b) => b.last - a.last);
     let latestShot = null;

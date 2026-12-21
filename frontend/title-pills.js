@@ -54,6 +54,11 @@
     #toolbar .toolbar-buttons .tp-select { height:26px; margin:0; padding:0 6px; border-radius:var(--border-radius); border:1px solid var(--border-dark);
       background:var(--very-dark); color:var(--text-color); font:inherit; font-size:11px; }
     #toolbar .toolbar-buttons .tp-scroll { max-height:236px; overflow-y:auto; }
+    #toolbar .toolbar-buttons #account-pill .tp-row { touch-action:none; }
+    #toolbar .toolbar-buttons .tp-row.dragging { position:relative; z-index:2; cursor:grabbing; background:color-mix(in srgb, var(--secondary-color) 70%, black);
+      box-shadow:0 10px 24px rgba(0,0,0,0.5); transition:none; }
+    #toolbar .toolbar-buttons .tp-drag { font-size:16px; opacity:0; margin-left:-4px; cursor:grab; transition:opacity 0.15s; }
+    #toolbar .toolbar-buttons #account-pill .tp-row:hover .tp-drag { opacity:0.5; }
     #toolbar .toolbar-buttons .tp-empty { padding:14px 8px; font-size:12px; opacity:0.7; text-align:center; }
     /* Three pills now: they keep their size and the title in the middle
        gives way, rather than "No running instances" being cut to
@@ -174,6 +179,7 @@
       const on = String(p.id) === String(selected);
       const row = el('div', 'tp-row' + (on ? ' on' : ''));
       row.dataset.id = p.id;
+      if (players.length > 1) { const h = el('i', 'material-icons tp-drag', 'drag_indicator'); h.title = 'Drag to put them in order'; row.appendChild(h); }
       const img = document.createElement('img');
       const mid = el('div', 'mid');
       const n = el('div', 'n', face(img, p, 28));
@@ -188,7 +194,10 @@
         ipcRenderer.send('delete-player', p.id);
       };
       row.appendChild(x);
-      row.onclick = () => { ipcRenderer.send('set-selected-player', p.id); acc.setOpen(false); };
+      // The click that ends a drag is not a choice of account.
+      // A new press starts afresh, so a drag never eats a later click.
+      row.onclick = () => { if (row._dragged) { row._dragged = false; return; } ipcRenderer.send('set-selected-player', p.id); acc.setOpen(false); };
+      row.addEventListener('pointerdown', (e) => startDrag(e, row, list));
       list.appendChild(row);
     }
     box.appendChild(el('div', 'tp-sep'));
@@ -196,6 +205,53 @@
     b.innerHTML = '<i class="material-icons">person_add</i><span>Add account</span>';
     b.onclick = addAccount;
     box.appendChild(b);
+  }
+
+  // Dragging an account up or down the list puts them in that order, as the
+  // accounts page let you. The row follows the pointer, the others step out
+  // of its way, and the order is saved when it is let go (players:reorder).
+  function startDrag(e, row, list) {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    row._dragged = false;
+    const startY = e.clientY;
+    let moving = false;
+    const rows = () => [...list.querySelectorAll('.tp-row')];
+    const before = rows().map(r => r.dataset.id);
+    const move = (ev) => {
+      const dy = ev.clientY - startY;
+      if (!moving) {
+        if (Math.abs(dy) < 5) return;
+        moving = true;
+        row.classList.add('dragging');
+        try { row.setPointerCapture(e.pointerId); } catch { }
+      }
+      // Where it would land: before the first row whose middle is below it.
+      const others = rows().filter(r => r !== row);
+      const y = ev.clientY;
+      const next = others.find(r => { const b = r.getBoundingClientRect(); return y < b.top + b.height / 2; }) || null;
+      if (row.nextElementSibling !== next) list.insertBefore(row, next);
+      // The row stays under the pointer, wherever the list has put it.
+      row.style.transform = '';
+      const b = row.getBoundingClientRect();
+      row.style.transform = `translateY(${y - (b.top + b.height / 2)}px)`;
+    };
+    const up = async () => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', up);
+      if (!moving) return;
+      row.classList.remove('dragging');
+      row.style.transform = '';
+      row._dragged = true;
+      const after = rows().map(r => r.dataset.id);
+      if (after.join() === before.join()) return;
+      const byId = new Map(players.map(p => [String(p.id), p]));
+      players = after.map(id => byId.get(String(id))).filter(Boolean);
+      try { await ipcRenderer.invoke('players:reorder', { order: after }); } catch { }
+    };
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
   }
 
   async function refreshAccounts() {
@@ -334,6 +390,7 @@
           };
           row.appendChild(b);
         }
+        row.onclick = () => openFriend(f);
         list.appendChild(row);
       }
     }
@@ -343,10 +400,33 @@
   async function act(player, type, ok) {
     if (!player || !selected) return;
     const r = await ipcRenderer.invoke('friends:update', { accountId: selected, player, type }).catch(e => ({ success: false, error: e.message }));
-    if (!r || !r.success) { if (window.notify) window.notify((r && r.error) || 'That did not work', 'error'); return; }
+    if (!r || !r.success) { if (window.notify) window.notify((r && r.error) || 'That did not work', 'error'); return false; }
     if (window.notify) window.notify(ok, 'success');
     if (type === 'ADD' && FR.tab !== 'incoming') FR.filter = '';
     await loadFriends(true);
+    return true;
+  }
+
+  // A friend, or somebody in the requests, opened in their own window
+  // (friend-detail.js): their skin to turn round, what they are doing, and
+  // what you can do about them.
+  function relationOf(f) {
+    const u = undash(f.profileId);
+    return FR.friends.some(x => undash(x.profileId) === u) ? 'friend'
+      : FR.incoming.some(x => undash(x.profileId) === u) ? 'incoming'
+        : FR.outgoing.some(x => undash(x.profileId) === u) ? 'outgoing' : null;
+  }
+  function openFriend(f) {
+    if (!window.FriendDetail) return;
+    fr.setOpen(false);
+    const rel = relationOf(f);
+    const nm = f.name || undash(f.profileId).slice(0, 8);
+    window.FriendDetail.open(f, {
+      relation: rel, status: FR.presence[undash(f.profileId)] || 'OFFLINE',
+      act: (type) => act(f.profileId, type,
+        type === 'ADD' ? (rel === 'incoming' ? `You and ${nm} are friends` : `Friend request sent to ${nm}`)
+          : rel === 'friend' ? 'Removed' : rel === 'incoming' ? 'Declined' : 'Request cancelled'),
+    });
   }
 
   async function loadFriends(force) {
@@ -408,7 +488,18 @@
     if (add) return addAccount();
     if (acc.open) paintAccounts(); else acc.setOpen(true);
   }
-  function openFriends(who) {
+  // From Home's friends: that friend's own window, as clicking them on the
+  // accounts page did; the drop-down, filtered to them, if they cannot be
+  // found in the lists.
+  async function openFriends(who) {
+    if (who) {
+      const want = String(who).toLowerCase();
+      const find = () => [...FR.friends, ...FR.incoming, ...FR.outgoing]
+        .find(f => String(f.name || '').toLowerCase() === want || undash(f.profileId) === undash(who));
+      let f = find();
+      if (!f && !FR.friends.length) { await loadFriends(false); f = find(); }
+      if (f && window.FriendDetail) { openFriend(f); return; }
+    }
     FR.tab = 'friends';
     FR.filter = who ? String(who) : '';
     if (fr.open) paintFriends(); else fr.setOpen(true);

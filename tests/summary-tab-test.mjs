@@ -123,21 +123,39 @@ const SP = process.env.SP;
       if (c === "instance:summary") return { success: true,
         content: { mods: 42, modsOff: 3, waiting: 2, resourcepacks: 4, shaderpacks: 1, worlds: 5, screenshots: 12, schematics: 0 },
         size: 3.2 * 1073741824, sizePartial: false, parts: { mods: 600 * 1048576, saves: 2 * 1073741824, resourcepacks: 300 * 1048576, shaderpacks: 0, screenshots: 80 * 1048576, config: 2 * 1048576, logs: 9 * 1048576 },
-        worlds: [{ folder: "Base", name: "My Base", last: Date.now() - 7200000, mode: 0 }], latestShot: null,
+        worlds: [{ folder: "Base", name: "My Base", last: Date.now() - 7200000, mode: 0, icon: null }, { folder: "C", name: "Creative Test", last: Date.now() - 9e7, mode: 1, icon: null }], latestShot: null,
         play: { total: 36 * 3600000, sessions: 18, last: Date.now() - 86400000 },
         setup: { loader: "fabric", loaderVersion: "0.16.10", version: "1.21.4", ramMin: 2048, ramMax: 8192, launchArgs: "", javaPath: null, modpack: "Fabulously Optimized", keepUpdated: true, agents: 0, unsup: false } };
+      if (c === "get-instance-mods") {
+        const dot = (col) => { const cv = document.createElement("canvas"); cv.width = cv.height = 16; const x = cv.getContext("2d"); x.fillStyle = col; x.fillRect(0, 0, 16, 16); return cv.toDataURL(); };
+        return a.tab === "mods" ? [{ icon: dot("#4a8") }, { icon: dot("#a48") }, { icon: dot("#48a") }] : [{ icon: dot("#da3") }];
+      }
+      if (c === "get-selected-player") return 1;
       return real(c, a);
     };
+    window.__launched = [];
+    const ipc2 = require("electron").ipcRenderer; const send = ipc2.send.bind(ipc2);
+    ipc2.send = (c, a) => { if (c === "launch-profile") window.__launched.push(a); try { send(c, a); } catch { } };
   });
   await p.goto(new URL("../frontend/instances.html", import.meta.url).href, { waitUntil: "load" });
   await p.waitForTimeout(500);
   const out = await p.evaluate(async () => {
-    const host = document.createElement("div"); document.body.appendChild(host);
-    await window.Summary.instance(host, { id: 1, name: "FO", loader: "fabric", version: "1.21.4" }, {});
-    return [[...host.querySelectorAll(".sm-chip")].map(c => c.textContent), [...host.querySelectorAll(".sm-card > h3")].map(h => h.textContent.trim()), host.querySelector(".sm-note.warn").textContent.slice(0, 32), host.querySelector(".sm-big").textContent];
+    const host = document.createElement("div"); host.style.cssText = "position:fixed;left:90px;top:120px;width:1080px;bottom:0;overflow:auto;background:var(--very-dark);z-index:9999;padding:16px;"; document.body.appendChild(host);
+    window.__host = host;
+    await window.Summary.instance(host, { id: 1, name: "FO", loader: "fabric", version: "1.21.4" }, { goTab: (t) => { window.__went = t; } });
+    await new Promise(r => setTimeout(r, 300));
+    return [host.querySelector(".si-hero .big").textContent, [...host.querySelectorAll(".si-hero .tag")].map(t => t.textContent),
+      [...host.querySelectorAll(".si-tile .txt")].map(t => t.textContent), host.querySelectorAll(".si-tile .stack img").length,
+      [...host.querySelectorAll(".si-sec h4")].map(h => h.textContent), !!host.querySelector(".sm-card")];
   });
-  check("an instance's Summary: what is in it, played, space, setup, worlds",
-    out, [["42Mods · 3 off", "4Resource packs", "1Shader packs", "5Worlds", "12Screenshots"], ["inventory_2In it", "sports_esportsPlaying", "pie_chartSpace on disk", "tuneSetup", "publicLatest worlds"], "2 waiting for a build for 1.21.4", "1d 12h"]);
+  check("an instance's Summary is a page about it, not a server's dashboard: a banner with its play time, what is in it by its icons, worlds to jump into, then space and setup",
+    out, ["1d 12h played", ["sports_esportsFabric 0.16.10 · 1.21.4", "inventory_2From Fabulously Optimized · kept up to date"],
+      ["42mods3 switched off", "4resource packs", "1shader pack", "5worlds", "12screenshots"], 4,
+      ["What's in it", "Jump back in", "Space", "How it is set up"], false]);
+  await p.evaluate(() => window.__host.querySelector(".si-world .si-play").click());
+  await p.waitForTimeout(200);
+  check("a world's play button starts the game straight into it", await p.evaluate(() => window.__launched), [{ profileId: 1, playerId: 1, quickPlay: { type: "singleplayer", identifier: "Base" } }]);
+  if (SP) await p.screenshot({ path: SP + "/sum-inst.png" });
   const inst = fs.readFileSync(new URL("../frontend/instances.html", import.meta.url), "utf8");
   check("and it is the first of an instance's tabs", /const tabs = \["Summary", "Logs"/.test(inst), true);
   await p.close();

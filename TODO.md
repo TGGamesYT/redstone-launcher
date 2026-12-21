@@ -62,6 +62,27 @@ started.
         build, play time and sessions, where its disk space goes, its setup
         (loader version, memory, Java, arguments, the pack it came from),
         its latest worlds and screenshot.
+- [x] **The instance Summary looked like the server dashboard.** It was the
+      same cards. It is a page about the instance now: a banner (its latest
+      screenshot, or the version's art) with its play time and what it is,
+      what is in it shown by its own mod and pack icons, its worlds with
+      their icons and a button that plays straight into one, then space and
+      setup as plain lists.
+- [x] **Inventory items.** They were drawn by the item renderer already;
+      what showed while one was drawn was its name, which read as if there
+      were no rendering. A soft placeholder now, and the name only for an
+      item with no model to draw (one from a mod the game jar does not have).
+- [x] **Dragging accounts into order, and a friend's own window, were lost
+      with the accounts page.** Moved, not dropped: accounts drag into order
+      in the account drop-down (saved as before), and clicking a friend in
+      the friends drop-down or on Home opens their window -- their skin to
+      turn, status, whether they use Redstone Launcher, remove / accept /
+      decline / cancel / send, NameMC, UUID.
+- [x] **The add-account window was the old one moved.** Rebuilt: one window
+      with Microsoft (QR, the link and the code to copy, live status, or a
+      browser window), On this computer (accounts in other launchers, as
+      skin cards, first when there are any) and Offline (a name, its head,
+      checked as you type) along the top.
 
 ---
 

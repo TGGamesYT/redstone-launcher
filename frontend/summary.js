@@ -72,6 +72,65 @@
       .sm-filter button { margin:0; padding:3px 10px; font-size:11px; border-radius:999px; border:1px solid var(--border-dark);
         background:transparent; color:var(--text-color); text-transform:none; box-shadow:none; cursor:pointer; }
       .sm-filter button.on { background:var(--base-color); border-color:transparent; }
+      /* An instance's page. */
+      .si { display:flex; flex-direction:column; gap:22px; padding:2px 2px 18px; max-width:1100px; }
+      .si-hero { position:relative; min-height:170px; border-radius:calc(var(--border-radius) + 6px); overflow:hidden; display:flex; align-items:flex-end;
+        justify-content:space-between; gap:16px; padding:20px 22px; flex-wrap:wrap; isolation:isolate;
+        background:linear-gradient(135deg, color-mix(in srgb, var(--base-color) 65%, black), var(--very-dark, #111)); }
+      .si-hero .art { position:absolute; inset:0; z-index:-2; background-size:cover; background-position:center; transform:scale(1.03); }
+      .si-hero .art.banner { image-rendering:pixelated; }
+      .si-hero::after { content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(180deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.25) 40%, rgba(0,0,0,0.78) 100%); }
+      .si-hero .txt { min-width:0; text-shadow:0 1px 8px rgba(0,0,0,0.5); }
+      .si-hero .big { font-size:30px; font-weight:800; line-height:1.1; }
+      .si-hero .meta { font-size:13px; opacity:0.85; margin-top:6px; }
+      .si-hero .tags { display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; }
+      .si-hero .tag { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:999px; font-size:12px;
+        background:rgba(0,0,0,0.45); backdrop-filter:blur(6px); border:1px solid rgba(255,255,255,0.12); }
+      .si-hero .tag .material-icons { font-size:15px; opacity:0.85; }
+      .si-notice { display:flex; align-items:center; gap:10px; padding:10px 14px; border-radius:var(--border-radius); cursor:pointer; font-size:12.5px;
+        background:rgba(255,210,122,0.12); color:#ffd27a; margin-top:-8px; }
+      .si-notice .material-icons { font-size:18px; }
+      .si-sec { min-width:0; }
+      .si-h { display:flex; align-items:baseline; gap:10px; margin:0 0 10px; }
+      .si-h h4 { margin:0; font-size:15px; font-weight:700; }
+      .si-link { margin:0 0 0 auto; padding:0; border:none; background:none; color:var(--text-color); opacity:0.7; font-size:12px; text-transform:none; box-shadow:none; cursor:pointer; }
+      .si-link:hover { opacity:1; text-decoration:underline; }
+      .si-aside { margin-left:auto; font-size:13px; opacity:0.8; }
+      .si-tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px; }
+      .si-tile { display:flex; align-items:center; gap:12px; padding:10px; border-radius:calc(var(--border-radius) + 2px); cursor:pointer;
+        background:rgba(255,255,255,0.04); transition:background 0.15s, transform 0.15s; }
+      .si-tile:hover { background:rgba(255,255,255,0.09); transform:translateY(-1px); }
+      .si-tile .stack { position:relative; width:52px; height:52px; flex:0 0 52px; border-radius:12px; background:rgba(0,0,0,0.3);
+        display:flex; align-items:center; justify-content:center; overflow:hidden; background-size:cover; background-position:center; }
+      .si-tile .stack .material-icons { font-size:26px; opacity:0.75; }
+      .si-tile .stack img { position:absolute; width:30px; height:30px; border-radius:7px; image-rendering:pixelated; object-fit:cover; box-shadow:0 2px 6px rgba(0,0,0,0.5); }
+      .si-tile .stack.n1 img { width:40px; height:40px; }
+      .si-tile .stack.n2 img:nth-child(1) { left:5px; top:5px; } .si-tile .stack.n2 img:nth-child(2) { right:5px; bottom:5px; }
+      .si-tile .stack.n3 img:nth-child(1) { left:4px; top:4px; } .si-tile .stack.n3 img:nth-child(2) { right:4px; top:11px; } .si-tile .stack.n3 img:nth-child(3) { left:12px; bottom:3px; }
+      .si-tile .txt { display:flex; flex-direction:column; min-width:0; }
+      .si-tile .txt b { font-size:20px; line-height:1.1; }
+      .si-tile .txt span { font-size:12px; opacity:0.75; }
+      .si-tile .txt small { font-size:11px; opacity:0.55; }
+      .si-worlds { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:10px; }
+      .si-world { display:flex; align-items:center; gap:12px; padding:10px; border-radius:calc(var(--border-radius) + 2px); cursor:pointer;
+        background:rgba(255,255,255,0.04); transition:background 0.15s; }
+      .si-world:hover { background:rgba(255,255,255,0.09); }
+      .si-world img { width:48px; height:48px; border-radius:8px; image-rendering:pixelated; flex:0 0 48px; background:rgba(0,0,0,0.3); }
+      .si-world .mid { flex:1; min-width:0; }
+      .si-world .n { font-size:14px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      .si-world .s { font-size:11.5px; opacity:0.7; }
+      .si-play { flex:0 0 auto; width:36px; height:36px; margin:0; padding:0; border-radius:50%; display:flex; align-items:center; justify-content:center;
+        background:var(--base-color) !important; opacity:0; transition:opacity 0.15s; }
+      .si-world:hover .si-play, .si-play:focus { opacity:1; }
+      .si-two { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:28px; }
+      .si-legend { display:flex; flex-direction:column; }
+      .si-legend .row { display:flex; align-items:center; gap:10px; padding:7px 0; border-bottom:1px solid rgba(255,255,255,0.06); font-size:12.5px; }
+      .si-legend .row:last-child { border-bottom:none; }
+      .si-legend:not(.plain) .row::before { content:""; width:9px; height:9px; border-radius:3px; background:var(--c); flex:0 0 9px; }
+      .si-legend .k { opacity:0.75; }
+      .si-legend .v { margin-left:auto; text-align:right; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:65%; }
+      .smp-cell .wait { width:20px; height:20px; border-radius:5px; background:rgba(255,255,255,0.08); animation:sm-pulse 1.2s ease-in-out infinite; }
+      @keyframes sm-pulse { 50% { opacity:0.35; } }
       /* A player, opened. */
       .smp-head { display:flex; align-items:center; gap:14px; }
       .smp-head img { width:56px; height:56px; border-radius:8px; image-rendering:pixelated; }
@@ -130,6 +189,7 @@
     if (s < 60) return 'just now';
     if (s < 3600) return `${Math.round(s / 60)} min ago`;
     if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+    if (s < 86400 * 2) return 'yesterday';
     if (s < 86400 * 30) return `${Math.round(s / 86400)} days ago`;
     return new Date(at).toLocaleDateString();
   };
@@ -158,104 +218,154 @@
   const cap = (s) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1) : s);
 
   // ── An instance ─────────────────────────────────────────────────────────
+  // Not a dashboard: an instance is something you play, so its page reads
+  // like one -- a banner with how much it has been played, what is in it
+  // shown by its own icons, its worlds to jump straight into, and then, quieter,
+  // where its space goes and how it is set up.
   async function renderInstance(host, profile, opts = {}) {
     style();
     const r = await ipcRenderer.invoke('instance:summary', { profileId: profile.id }).catch(e => ({ success: false, error: e.message }));
     host.innerHTML = '';
     if (!r || !r.success) { host.appendChild(el('div', 'sm-empty', (r && r.error) || 'Could not read this instance.')); return; }
-    const root = el('div', 'sm');
-    const grid = el('div', 'sm-grid');
-    root.appendChild(grid);
     const go = (tab) => opts.goTab && opts.goTab(tab);
+    const root = el('div', 'si');
+    const c = r.content, st = r.setup;
 
-    // What is in it.
-    const inIt = card('In it', 'inventory_2', true);
-    const chips = el('div', 'sm-chips');
-    const chip = (n, label, tab, sub) => {
-      const c = el('div', 'sm-chip');
-      c.append(el('b', null, String(n)), el('span', null, sub ? `${label} · ${sub}` : label));
-      c.onclick = () => go(tab);
-      chips.appendChild(c);
+    // The banner: its latest screenshot, or the version's own art.
+    const hero = el('div', 'si-hero');
+    const heroArt = el('div', 'art');
+    hero.appendChild(heroArt);
+    if (r.latestShot) heroArt.style.backgroundImage = `url("${r.latestShot.url}")`;
+    else ipcRenderer.invoke('icon:versionBanner', { version: profile.version }).then(b => {
+      if (b && b.dataUrl) { heroArt.style.backgroundImage = `url("${b.dataUrl}")`; heroArt.classList.add('banner'); }
+    }).catch(() => { });
+    const left = el('div', 'txt');
+    const played = r.play.total ? span(r.play.total) : null;
+    left.append(el('div', 'big', played ? `${played} played` : 'Not played yet'));
+    left.append(el('div', 'meta', played
+      ? [`${r.play.sessions} session${r.play.sessions === 1 ? '' : 's'}`, r.play.sessions ? `about ${span(r.play.total / r.play.sessions)} each` : null, `last played ${ago(r.play.last)}`].filter(Boolean).join(' · ')
+      : 'Press Play to start it the first time.'));
+    const tags = el('div', 'tags');
+    const tag = (icon, text) => { const t = el('span', 'tag'); t.innerHTML = `<i class="material-icons">${icon}</i>`; t.appendChild(document.createTextNode(text)); tags.appendChild(t); };
+    tag('sports_esports', `${st.loader === 'vanilla' ? 'Vanilla' : cap(st.loader) + (st.loaderVersion ? ' ' + st.loaderVersion : '')} · ${profile.version}`);
+    if (st.modpack) tag('inventory_2', `From ${st.modpack}${st.keepUpdated ? ' · kept up to date' : ''}`);
+    if (st.unsup) tag('sync', 'Updates itself each launch');
+    hero.append(left, tags);
+    root.appendChild(hero);
+
+    if (c.waiting) {
+      const n = el('div', 'si-notice');
+      n.innerHTML = '<i class="material-icons">schedule</i><span></span>';
+      n.querySelector('span').textContent = `${c.waiting} mod${c.waiting === 1 ? ' is' : 's are'} waiting for a build for ${profile.version}, and come back by themselves once one is out.`;
+      n.onclick = () => go('mods');
+      root.appendChild(n);
+    }
+
+    // What is in it, shown by its own icons.
+    const sec = (title, action, onAction) => {
+      const s2 = el('section', 'si-sec');
+      const h = el('div', 'si-h');
+      h.appendChild(el('h4', null, title));
+      if (action) { const a = el('button', 'si-link', action); a.onclick = onAction; h.appendChild(a); }
+      s2.appendChild(h);
+      root.appendChild(s2);
+      return s2;
     };
-    const c = r.content;
-    if ((profile.loader || 'vanilla') !== 'vanilla' || c.mods || c.modsOff) chip(c.mods, c.mods === 1 ? 'Mod' : 'Mods', 'mods', c.modsOff ? `${c.modsOff} off` : null);
-    chip(c.resourcepacks, 'Resource packs', 'resourcepacks');
-    if (c.shaderpacks) chip(c.shaderpacks, 'Shader packs', 'shaderpacks');
-    chip(c.worlds, c.worlds === 1 ? 'World' : 'Worlds', 'worlds');
-    chip(c.screenshots, 'Screenshots', 'screenshots');
-    if (c.schematics) chip(c.schematics, 'Schematics', 'schematics');
-    inIt.appendChild(chips);
-    if (c.waiting) inIt.appendChild(el('div', 'sm-note warn', `${c.waiting} waiting for a build for ${profile.version}: they come back by themselves once one is out.`));
-    grid.appendChild(inIt);
+    const inSec = sec("What's in it");
+    const tiles = el('div', 'si-tiles');
+    inSec.appendChild(tiles);
+    const tile = (n, label, sub, tab, icon) => {
+      const t = el('div', 'si-tile');
+      const art = el('div', 'stack');
+      art.innerHTML = `<i class="material-icons">${icon}</i>`;
+      const txt = el('div', 'txt');
+      txt.append(el('b', null, String(n)), el('span', null, label));
+      if (sub) txt.appendChild(el('small', null, sub));
+      t.append(art, txt);
+      t.onclick = () => go(tab);
+      tiles.appendChild(t);
+      return art;
+    };
+    // A few of the things themselves on each tile, from the list the tab
+    // itself shows (and caches).
+    const fill = (art, tab) => {
+      ipcRenderer.invoke('get-instance-mods', { profileId: profile.id, tab }).then((list) => {
+        const icons = (list || []).filter(x => x && typeof x.icon === 'string' && x.icon && !x.disabled).slice(0, 3).map(x => x.icon);
+        if (!icons.length || !art.isConnected) return;
+        art.innerHTML = '';
+        art.classList.add('n' + icons.length);
+        for (const u of icons) { const i = el('img'); i.src = u; i.alt = ''; i.onerror = () => i.remove(); art.appendChild(i); }
+      }).catch(() => { });
+    };
+    const modded = (profile.loader || 'vanilla') !== 'vanilla';
+    if (modded || c.mods || c.modsOff) fill(tile(c.mods, c.mods === 1 ? 'mod' : 'mods', c.modsOff ? `${c.modsOff} switched off` : null, 'mods', 'extension'), 'mods');
+    fill(tile(c.resourcepacks, c.resourcepacks === 1 ? 'resource pack' : 'resource packs', null, 'resourcepacks', 'texture'), 'resourcepacks');
+    if (c.shaderpacks) tile(c.shaderpacks, c.shaderpacks === 1 ? 'shader pack' : 'shader packs', null, 'shaderpacks', 'wb_sunny');
+    tile(c.worlds, c.worlds === 1 ? 'world' : 'worlds', null, 'worlds', 'public');
+    const shots = tile(c.screenshots, c.screenshots === 1 ? 'screenshot' : 'screenshots', null, 'screenshots', 'photo_camera');
+    if (r.latestShot) { shots.innerHTML = ''; shots.classList.add('photo'); shots.style.backgroundImage = `url("${r.latestShot.url}")`; }
+    if (c.schematics) tile(c.schematics, c.schematics === 1 ? 'schematic' : 'schematics', null, 'schematics', 'architecture');
 
-    // Playing.
-    const play = card('Playing', 'sports_esports');
-    play.append(el('div', 'sm-big', r.play.total ? span(r.play.total) : 'Not yet'), el('div', 'sm-sub', 'played in total'));
-    play.appendChild(el('div', 'sm-note'));
-    play.lastChild.appendChild(kv([
-      ['Sessions', r.play.sessions || 0],
-      ['Average', r.play.sessions ? span(r.play.total / r.play.sessions) : null],
-      ['Last played', ago(r.play.last)],
-    ]));
-    grid.appendChild(play);
+    // Worlds, to play straight into.
+    if (r.worlds.length) {
+      const wSec = sec('Jump back in', c.worlds > r.worlds.length ? `All ${c.worlds} worlds` : 'Worlds', () => go('worlds'));
+      const wl = el('div', 'si-worlds');
+      for (const w of r.worlds) {
+        const row = el('div', 'si-world');
+        const img = el('img');
+        img.alt = '';
+        if (w.icon) img.src = w.icon; else img.src = window.DEFAULT_ICON || 'assets/icons/Redstone_Ore_JE4_BE3.png';
+        const mid = el('div', 'mid');
+        mid.append(el('div', 'n', w.name), el('div', 's', [MODES[w.mode] || null, `played ${ago(w.last)}`].filter(Boolean).join(' · ')));
+        const play = el('button', 'si-play');
+        play.innerHTML = '<i class="material-icons">play_arrow</i>';
+        play.title = `Play ${w.name}`;
+        play.onclick = async (e) => {
+          e.stopPropagation();
+          const who = await ipcRenderer.invoke('get-selected-player').catch(() => null);
+          if (who == null) { if (window.openAccounts) window.openAccounts(true); return; }
+          ipcRenderer.send('launch-profile', { profileId: profile.id, playerId: who, quickPlay: { type: 'singleplayer', identifier: w.folder } });
+          if (window.notify) window.notify(`Starting ${w.name}…`, 'info');
+        };
+        row.append(img, mid, play);
+        row.onclick = () => go('worlds');
+        wl.appendChild(row);
+      }
+      wSec.appendChild(wl);
+    }
 
-    // Space.
-    const space = card('Space on disk', 'pie_chart');
-    space.append(el('div', 'sm-big', size(r.size) + (r.sizePartial ? '+' : '')), el('div', 'sm-sub', 'the whole instance'));
-    const COLORS = { mods: '#6aa9ff', saves: '#4fd66a', resourcepacks: '#ffb347', shaderpacks: '#c77dff', screenshots: '#ff6b8a', config: '#9aa0a6', logs: '#5c6370' };
+    // Quieter: the space it takes, and how it is set up.
+    const two = el('div', 'si-two');
+    root.appendChild(two);
+    const space = el('section', 'si-sec');
+    space.append(Object.assign(el('div', 'si-h'), {}));
+    space.firstChild.append(el('h4', null, 'Space'), el('span', 'si-aside', size(r.size) + (r.sizePartial ? '+' : '')));
+    const COLORS = { saves: '#4fd66a', mods: '#6aa9ff', resourcepacks: '#ffb347', shaderpacks: '#c77dff', screenshots: '#ff6b8a', config: '#9aa0a6', logs: '#5c6370' };
     const NAMES = { mods: 'Mods', saves: 'Worlds', resourcepacks: 'Resource packs', shaderpacks: 'Shaders', screenshots: 'Screenshots', config: 'Config', logs: 'Logs' };
-    const bar = el('div', 'sm-bar'), legend = el('div', 'sm-legend');
+    const bar = el('div', 'sm-bar'), legend = el('div', 'si-legend');
     let counted = 0;
     for (const [k, v] of Object.entries(r.parts).sort((a, b) => b[1] - a[1])) {
       if (!v) continue;
       counted += v;
       const i = el('i'); i.style.width = `${Math.max(0.5, (v / Math.max(1, r.size)) * 100)}%`; i.style.background = COLORS[k]; i.title = `${NAMES[k]}: ${size(v)}`;
       bar.appendChild(i);
-      const l = el('span', null, `${NAMES[k]} ${size(v)}`); l.style.setProperty('--c', COLORS[k]);
-      legend.appendChild(l);
+      const row = el('div', 'row'); row.style.setProperty('--c', COLORS[k]);
+      row.append(el('span', 'k', NAMES[k]), el('span', 'v', size(v)));
+      legend.appendChild(row);
     }
-    if (r.size - counted > 0) { const l = el('span', null, `Other ${size(r.size - counted)}`); l.style.setProperty('--c', 'rgba(255,255,255,0.25)'); legend.appendChild(l); }
+    if (r.size - counted > 0) { const row = el('div', 'row'); row.style.setProperty('--c', 'rgba(255,255,255,0.25)'); row.append(el('span', 'k', 'Everything else'), el('span', 'v', size(r.size - counted))); legend.appendChild(row); }
     space.append(bar, legend);
-    grid.appendChild(space);
+    const setup = el('section', 'si-sec');
+    setup.appendChild(el('div', 'si-h')).appendChild(el('h4', null, 'How it is set up'));
+    const list = el('div', 'si-legend plain');
+    const line = (k, v, title) => { if (v == null || v === '') return; const row = el('div', 'row'); const vv = el('span', 'v', String(v)); if (title) vv.title = title; row.append(el('span', 'k', k), vv); list.appendChild(row); };
+    line('Memory', st.ramMax ? `${st.ramMin ? `${st.ramMin} – ` : 'up to '}${st.ramMax} MB` : 'Launcher default');
+    line('Java', st.javaPath ? st.javaPath.split(/[\\/]/).slice(-3).join('/') : 'Picked for the version', st.javaPath || '');
+    line('Arguments', st.launchArgs || 'None', st.launchArgs);
+    if (st.agents) line('Java agents', st.agents);
+    setup.appendChild(list);
+    two.append(space, setup);
 
-    // How it is set up.
-    const st = r.setup;
-    const setup = card('Setup', 'tune');
-    setup.appendChild(kv([
-      ['Loader', st.loader === 'vanilla' ? 'Vanilla' : `${cap(st.loader)}${st.loaderVersion ? ' ' + st.loaderVersion : ''}`],
-      ['Memory', st.ramMax ? `${st.ramMin ? `${st.ramMin} – ` : 'up to '}${st.ramMax} MB` : 'Launcher default'],
-      ['Java', st.javaPath ? st.javaPath : 'Picked for the version', st.javaPath || ''],
-      ['Arguments', st.launchArgs ? Object.assign(el('code', null, st.launchArgs), {}) : null, st.launchArgs],
-      ['Made from', st.modpack ? `${st.modpack}${st.keepUpdated ? ' (kept up to date)' : ''}` : null],
-      ['Updates', st.unsup ? 'Itself, with unsup, each launch' : null],
-      ['Java agents', st.agents || null],
-    ]));
-    grid.appendChild(setup);
-
-    // Worlds.
-    const worlds = card('Latest worlds', 'public');
-    if (!r.worlds.length) worlds.appendChild(el('div', 'sm-empty', 'No worlds yet.'));
-    const wl = el('div', 'sm-list');
-    for (const w of r.worlds) {
-      const row = el('div', 'sm-row');
-      const mid = el('div', 'mid');
-      mid.append(el('div', 'n', w.name), el('div', 's', [MODES[w.mode] || null, `played ${ago(w.last)}`].filter(Boolean).join(' · ')));
-      const ic = el('i', 'material-icons', 'landscape'); ic.style.cssText = 'font-size:22px;opacity:0.7;';
-      row.append(ic, mid);
-      row.onclick = () => go('worlds');
-      wl.appendChild(row);
-    }
-    worlds.appendChild(wl);
-    grid.appendChild(worlds);
-
-    if (r.latestShot) {
-      const shot = card('Latest screenshot', 'photo_camera');
-      const img = el('img', 'sm-shot'); img.src = r.latestShot.url; img.alt = '';
-      img.style.cursor = 'pointer'; img.onclick = () => go('screenshots');
-      shot.append(img, el('div', 'sm-sub', ago(r.latestShot.at)));
-      shot.lastChild.style.marginTop = '6px';
-      grid.appendChild(shot);
-    }
     host.appendChild(root);
   }
 
@@ -483,16 +593,22 @@
         if (it.enchanted) c.classList.add('ench');
         const name = String(it.id).replace(/^minecraft:/, '').replace(/_/g, ' ');
         c.title = `${it.label ? it.label + ' — ' : ''}${name}${it.count > 1 ? ' ×' + it.count : ''}`;
-        const ph = el('span', 'ph', name);
+        // The item itself, drawn by the launcher's item renderer from the
+        // version's own models (the icon picker's). A soft pulse while it is
+        // drawn; its name only for something with no model to draw -- an
+        // item from a mod the server has and the game jar does not.
+        const ph = el('span', 'wait');
         c.appendChild(ph);
         if (it.count > 1) c.appendChild(el('span', 'c', String(it.count)));
+        const named = () => { if (ph.isConnected) ph.replaceWith(el('span', 'ph', name)); };
         if (window.ModelPicker && window.ModelPicker.iconOf && window.BlockRender) {
           window.ModelPicker.iconOf(it.id, ctx).then((u) => {
-            if (!u || !c.isConnected) return;
+            if (!c.isConnected) return;
+            if (!u) return named();
             const img = el('img'); img.src = u; img.alt = '';
             ph.replaceWith(img);
-          }).catch(() => { });
-        }
+          }).catch(named);
+        } else named();
         return c;
       };
       const inv = el('div', 'smp-inv');
