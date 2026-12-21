@@ -2392,16 +2392,29 @@
         const wrap = document.getElementById('relay-backend-wrap');
         const state = document.getElementById('relay-backend-state');
         if (!wrap) return;
-        let admin = false;
-        try {
-          const accs = await ipcRenderer.invoke('relay:accounts');
-          for (const a of (accs || [])) {
-            const info = await ipcRenderer.invoke('relay:adminInfo', { accountId: a.id });
-            if (info && info.isAdmin) { admin = true; break; }
-          }
-        } catch { /* not an admin, then */ }
-        if (!admin) return;
+        const checkAdmin = async () => {
+          try {
+            const accs = await ipcRenderer.invoke('relay:accounts');
+            for (const a of (accs || [])) {
+              const info = await ipcRenderer.invoke('relay:adminInfo', { accountId: a.id });
+              if (info && info.isAdmin) return true;
+            }
+          } catch { /* not an admin, then */ }
+          return false;
+        };
+        // Finding out takes a round trip per account, and the two admin parts
+        // of this panel used to appear a moment after it opened, pushing
+        // everything under them down. The last answer is shown at once and
+        // the page only changes if the fresh one differs.
+        let wired = false;
+        const adminWrap0 = document.getElementById('admin-open-wrap');
+        window.KnownState.follow('relayAdmin', checkAdmin, (on) => {
+          wrap.style.display = on ? '' : 'none';
+          if (adminWrap0) adminWrap0.style.display = on ? '' : 'none';
+          if (on && !wired) { wired = true; wireAdmin(); }
+        }, false);
 
+        async function wireAdmin() {
         // The admin panel's way in, for the same people.
         const adminWrap = document.getElementById('admin-open-wrap');
         const adminForm = document.getElementById('admin-open-form');
@@ -2433,9 +2446,10 @@
             ? `Using ${r.inUse === 'e4mc' ? "e4mc's relays" : "the launcher's own relay"} right now.`
             : "The e4mc helper is not installed in this copy, so the launcher's own relay is being used.";
         };
-        let now = { setting: 'auto', inUse: 'own', e4mcAvailable: false };
-        try { now = await ipcRenderer.invoke('relay:backend'); } catch { /* defaults */ }
-        wrap.style.display = '';
+        // The relay in use, as last seen, then as it is.
+        let now = window.KnownState.get('relayBackend', { setting: 'auto', inUse: 'own', e4mcAvailable: false });
+        show(now);
+        try { now = await ipcRenderer.invoke('relay:backend'); window.KnownState.set('relayBackend', now); } catch { /* as last seen */ }
         show(now);
         const choices = [...wrap.querySelectorAll('input[name="relay-backend"]')];
         for (const el of choices) {
@@ -2448,6 +2462,7 @@
             const r = await ipcRenderer.invoke('relay:setBackend', { backend: el.value });
             if (r && r.success) show({ ...now, ...r, e4mcAvailable: now.e4mcAvailable });
           });
+        }
         }
       })();
 
@@ -3086,12 +3101,25 @@
         // while the page's first paint was still out came back to where it
         // had been when that older answer landed, and only flipped to where
         // it was put once the newer one did.
-        let paintSeq = 0;
+        //
+        // Asking Google takes a second, and the section sat on "Checking…"
+        // and then jumped to whatever the answer was every time the page
+        // opened. The last answer is drawn straight away; the fresh one
+        // redraws it only if anything in it changed.
+        let paintSeq = 0, lastDrawn = null;
         async function paint() {
           const mine = ++paintSeq;
           let r = null;
           try { r = await ipcRenderer.invoke('cloud:status'); } catch { r = null; }
           if (mine !== paintSeq) return;
+          if (r && r.ok !== false) window.KnownState.set('cloudStatus', r);
+          window.KnownState.set('cloudSignedIn', !!(r && r.ok && r.signedIn));
+          const key = JSON.stringify(r);
+          if (key === lastDrawn) return;
+          lastDrawn = key;
+          draw(r);
+        }
+        function draw(r) {
           if (checking) checking.style.display = 'none';
           if (checkingSpin) { try { checkingSpin.stop(); } catch { } checkingSpin = null; }
           const on = r && r.ok && r.signedIn;
@@ -3299,6 +3327,9 @@
             paint();
           });
         }
+        // What it was last time, at once; then what it is.
+        const known = window.KnownState.get('cloudStatus', null);
+        if (known) { lastDrawn = JSON.stringify(known); draw(known); }
         paint();
       })();
 

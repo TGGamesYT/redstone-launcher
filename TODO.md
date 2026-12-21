@@ -23,6 +23,12 @@ started.
       in cards on the right that scroll on their own, and a footer with the
       buttons that never scrolls away. The picker has a bar to jump between
       its sections, with blocks, items and mobs in their own column.
+- [x] **Things that took a moment to load changed the page under you.**
+      The instance menu grew its Drive and share items a second after it
+      opened; Settings showed "Checking…" for the Drive and then the
+      admin parts of Advanced appeared and pushed the page down. Each now
+      remembers the last answer (KnownState in defaults.js), is drawn from it
+      at once, and redraws only if the fresh answer is different.
 
 ---
 

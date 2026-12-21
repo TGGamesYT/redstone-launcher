@@ -3054,17 +3054,18 @@
         document.body.appendChild(menu);
         // The share-over-internet entry is only for relay admins (they can share a
         // not-yet-running instance and type in the port).
-        isAnyRelayAdmin().then(ok => { if (ok) { const si = menu.querySelector('[data-action="share"]'); if (si) si.style.display = ''; } });
         // And the cloud entries only once there is a cloud to save to. An
         // instance is sent one at a time, from here, because it is asked for
         // -- there is no switch anywhere that sends all of them.
-        ipcRenderer.invoke("cloud:status").then((r) => {
-          if (!r || !r.ok || !r.signedIn) return;
-          for (const act of ["cloud-save", "cloud-get"]) {
-            const el = menu.querySelector(`[data-action="${act}"]`);
-            if (el) el.style.display = '';
-          }
-        }).catch(() => { /* no cloud, no entries */ });
+        //
+        // Both take a second or two to find out, and the menu used to grow
+        // under the pointer when they came back. The last answer is drawn at
+        // once and the menu only changes if the fresh one is different.
+        const showItem = (act, on) => { const el = menu.querySelector(`[data-action="${act}"]`); if (el) el.style.display = on ? '' : 'none'; };
+        window.KnownState.follow('relayAdmin', () => isAnyRelayAdmin(), (ok) => showItem('share', !!ok), false);
+        window.KnownState.follow('cloudSignedIn',
+          () => ipcRenderer.invoke("cloud:status").then(r => !!(r && r.ok && r.signedIn)),
+          (on) => { showItem('cloud-save', !!on); showItem('cloud-get', !!on); }, false);
 
         let menuVisible = false;
         let ignoreNextClick = false;

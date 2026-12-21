@@ -54,3 +54,38 @@
       .catch(() => { /* the ore will do */ });
   };
 })();
+
+/**
+ * Things that take a while to find out -- whether a Google Drive is signed
+ * in, whether an account is a relay admin -- and decide what a menu or a
+ * section shows. Asked fresh every time, the menu was drawn without them and
+ * then changed under the pointer a second later when the answer came.
+ *
+ * So the last answer is kept, and drawn straight away; the fresh one is still
+ * asked for, and the thing is drawn again only if it changed.
+ *
+ *   KnownState.follow(key, ask, apply, fallback)
+ *     apply(lastKnown) now; then ask() and apply(fresh) if it differs.
+ */
+(function () {
+  if (window.KnownState) return;
+  const K = (key) => 'known:' + key;
+  const get = (key, fallback) => {
+    try { const v = localStorage.getItem(K(key)); return v == null ? fallback : JSON.parse(v); } catch { return fallback; }
+  };
+  const set = (key, v) => { try { localStorage.setItem(K(key), JSON.stringify(v)); } catch { /* kept for this page only */ } };
+  window.KnownState = {
+    get, set,
+    async follow(key, ask, apply, fallback) {
+      const was = get(key, fallback);
+      try { apply(was, true); } catch { /* a bad cached value is replaced below */ }
+      let now;
+      try { now = await ask(); } catch { return was; }
+      if (JSON.stringify(now) !== JSON.stringify(was)) {
+        set(key, now);
+        try { apply(now, false); } catch { }
+      }
+      return now;
+    },
+  };
+})();
