@@ -24,6 +24,9 @@ import fs from "fs";
 import path from "path";
 
 export const MOD_ID = "wildfire_gender";
+// Its id since 5.0 ("female_gender_mod"); the old one is still what earlier
+// versions are.
+export const MOD_IDS = ["wildfire_gender", "female_gender_mod"];
 export const CONFIG_DIRS = ["FemaleGenderMod", "WildfireGender"];
 
 const clamp = (v, lo, hi, dflt) => {
@@ -152,4 +155,4 @@ export function looksLikeGenderModJar(name) {
   return /\.jar$/i.test(name) && /(female[\s._-]*gender|wildfire[\s._-]*gender|wildfire_gender)/i.test(name);
 }
 
-export default { MOD_ID, CONFIG_DIRS, readGenderConfig, readInstanceConfigs, looksLikeGenderModJar };
+export default { MOD_ID, MOD_IDS, CONFIG_DIRS, readGenderConfig, readInstanceConfigs, looksLikeGenderModJar };

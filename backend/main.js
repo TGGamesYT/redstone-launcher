@@ -18453,6 +18453,7 @@ const readJsonOr = (file, dflt) => { try { return JSON.parse(fs.readFileSync(fil
 let genderSeen = readJsonOr(genderSeenPath, {});      // instance id -> last seen running
 let genderLive = {};                                   // uuid -> { config, at, instanceId }
 let genderSig = null;
+let genderLiveLogged = null;
 const genderJarCache = new Map();                      // jar path -> { sig, is }
 
 function genderMode() {
@@ -18473,7 +18474,7 @@ function instanceHasGenderMod(id) {
     const was = genderJarCache.get(file);
     if (was && was.sig === sig) { if (was.is) return true; continue; }
     const info = readJarModInfo(file);
-    const is = !!(info && info.id === genderMod.MOD_ID);
+    const is = !!(info && genderMod.MOD_IDS.includes(info.id));
     genderJarCache.set(file, { sig, is });
     if (is) return true;
   }
@@ -18500,6 +18501,13 @@ function genderTick() {
     for (const [uuid, e] of Object.entries(found)) {
       if (!live[uuid] || live[uuid].at < e.at) live[uuid] = { config: e.config, at: e.at, instanceId: id };
     }
+  }
+  // Said when it changes, so a render that does not show it can be traced:
+  // which instances count, and whose settings were found in them.
+  const liveSig = JSON.stringify(Object.keys(live).sort());
+  if (liveSig !== genderLiveLogged) {
+    genderLiveLogged = liveSig;
+    devtoolsLog(`[gender] mode ${genderMode()}; instances seen running: ${Object.keys(genderSeen).join(", ") || "none"}; with the mod: ${Object.keys(genderSeen).filter(i => instanceHasGenderMod(i)).join(", ") || "none"}; settings found for: ${Object.keys(live).join(", ") || "nobody"}`);
   }
   genderLive = live;
   // What was seen is kept, so "keep it on" has something to show once the
@@ -18563,9 +18571,17 @@ function genderConfigFor(who) {
   return null;
 }
 
+let genderAskLogged = "";
 ipcMain.handle("gender:get", (event, who = {}) => {
-  try { const c = genderConfigFor(who); return { config: c && c.shows ? c : null }; }
-  catch { return { config: null }; }
+  try {
+    const c = genderConfigFor(who);
+    // Once per different answer: who was asked for, as which ids, and what
+    // came of it.
+    const line = `[gender] asked for ${JSON.stringify(who)} as ${genderUuidsFor(who).join(", ") || "no ids"}: ${c ? (c.shows ? "shown" : `found, but ${c.gender} shows nothing`) : `nothing (mode ${genderMode()}, saved for ${Object.keys(readJsonOr(genderSavedPath, {})).join(", ") || "nobody"})`}`;
+    if (line !== genderAskLogged) { genderAskLogged = line; devtoolsLog(line); }
+    return { config: c && c.shows ? c : null };
+  }
+  catch (e) { devtoolsLog("[gender] the lookup failed:", e && e.message); return { config: null }; }
 });
 ipcMain.handle("gender:status", () => genderStatus());
 ipcMain.handle("gender:setMode", (event, { mode } = {}) => {
