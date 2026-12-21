@@ -11,7 +11,7 @@ STUB = STUB.replace("if (document.readyState === 'loading') document.addEventLis
 const b = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium", args: ["--no-sandbox"] });
 const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } });
 const errs = [];
-const P = [{ id: "a", name: "Old one", version: "1.20.1", loader: "fabric", created: 1, lastUsed: 1 }];
+const P = [1, 2, 3].map(n => ({ id: "a" + n, name: n === 1 ? "Old one" : "Other " + n, version: "1.20.1", loader: "fabric", created: n, lastUsed: 10 - n }));
 // The main process's copy of the draft, kept across page loads.
 let stored = null;
 await ctx.exposeFunction("__draftSet", (d) => { stored = d; });
@@ -48,8 +48,9 @@ await page.goto(url, { waitUntil: "load" });
 await page.waitForTimeout(1500);
 check("and on coming back it is first in the list, see-through",
   await page.$$eval("#profiles-list > li", ls => ls.map(l => [l.classList.contains("draft-ghost"), l.querySelector(".profile-name").textContent, Number(getComputedStyle(l).opacity) < 1])),
-  [[true, "New instance", true], [false, "Old one", false]]);
-check("and in the sidebar", await page.$$eval("#instances li.draft-ghost", x => x.length), 1);
+  [[true, "New instance", true], [false, "Old one", false], [false, "Other 2", false], [false, "Other 3", false]]);
+check("and in the sidebar, as one of its three places rather than a fourth",
+  await page.$$eval("#instances li:not(#sidebar-add-instance)", ls => ls.filter(l => l.querySelector("a")).map(l => l.classList.contains("draft-ghost"))), [true, false, false]);
 // The last page, as if a version and a loader had been picked.
 stored = { target: "instance", prefill: {}, at: { version: "1.21.4", loader: "fabric", carry: { name: "Half made", icon: null, extras: [] } } };
 await page.goto(url, { waitUntil: "load" });

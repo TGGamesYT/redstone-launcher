@@ -38,6 +38,14 @@ await p.waitForTimeout(1200);
 const marked = () => p.$$eval(".theme-btn.selected", bs => bs.map(x => x.dataset.themeKey));
 check("the theme in use is marked", await marked(), ["saved:t1"]);
 check("with no icon name written over it", await p.$eval('.theme-btn.selected', b => getComputedStyle(b, '::after').content), "none");
+const look = (sel) => p.$eval(sel, b => [getComputedStyle(b).borderTopColor, getComputedStyle(b).backgroundColor, getComputedStyle(b, '::before').content]);
+await p.hover('.theme-btn[data-theme-key="builtin:lapis"]');
+const other = await look('.theme-btn[data-theme-key="builtin:lapis"]');
+await p.hover('.theme-btn.selected');
+await p.waitForTimeout(250);
+const sel = await look('.theme-btn.selected');
+check("hovered, the theme in use still looks different from another hovered one, and says it is in use",
+  [sel[0] !== other[0], sel[1] !== other[1], sel[2]], [true, true, '"In use"']);
 const incs = () => p.evaluate(() => ["background", "wallpaper", "layout", "blur"].map(k => document.getElementById("theme-inc-" + k).checked));
 check("the carries switches show what the theme in use carries", await incs(), [false, false, true, true]);
 await p.click('.theme-btn[data-theme-key="saved:t1"]');

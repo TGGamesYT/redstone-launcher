@@ -582,7 +582,10 @@ function renderInstances(instances) {
   const draftCarry = draftAt ? (draftAt.carry || {}) : null;
   const draftName = sidebarDraft ? ((draftCarry.name || (sidebarDraft.prefill || {}).name || "").trim()
     || (draftAt.version ? `${draftAt.loader || "New"} ${draftAt.version}` : "New instance")) : null;
-  const want = JSON.stringify([draftName, draftAt && draftAt.version, draftCarry && draftCarry.icon ? 1 : 0].concat((instances || []).slice(0, 3)
+  // Three places, and a draft takes one of them: it was put above the three
+  // as a fourth.
+  const room = sidebarDraft ? 2 : 3;
+  const want = JSON.stringify([draftName, draftAt && draftAt.version, draftCarry && draftCarry.icon ? 1 : 0].concat((instances || []).slice(0, room)
     .map(p => [p.id, p.name, p.icon || null, p.version || null, p.loader || null])));
   if (ul.dataset.renderedFor === want) return;
   ul.dataset.renderedFor = want;
@@ -616,7 +619,7 @@ function renderInstances(instances) {
 
   // Add each instance
   (instances || []).forEach(instance => {
-    if (num < 3) {
+    if (num < room) {
       const li = document.createElement("li");
 
       // clickable icon + link

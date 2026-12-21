@@ -182,6 +182,27 @@
       box-shadow: 0 0 10px var(--third-color);
     }
 
+    /* The theme in use stays marked under the pointer too: the hover above
+       came after it and replaced its border and ring, so hovering it made it
+       look like every other theme. Its own background and a tag as well, so
+       it does not rest on the border alone. */
+    .theme-btn.selected,
+    .theme-btn.selected:hover {
+      border-color: var(--text-color);
+      background: color-mix(in srgb, var(--secondary-color) 38%, var(--base-color));
+    }
+    .theme-btn.selected:hover {
+      box-shadow: 0 0 0 2px var(--secondary-color), 0 0 14px var(--third-color);
+    }
+    .theme-btn.selected::before {
+      content: 'In use';
+      position: absolute; top: -9px; left: 50%; transform: translateX(-50%);
+      padding: 1px 8px; border-radius: 999px;
+      background: var(--text-color); color: var(--base-color);
+      font-family: var(--text-font), sans-serif; font-size: 10px; letter-spacing: 0.04em; white-space: nowrap;
+      pointer-events: none;
+    }
+
     .theme-btn span {
       display: block;
       font-weight: bold;
