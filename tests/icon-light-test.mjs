@@ -2,7 +2,8 @@
 //
 // - A rendered block can be lit three ways: Bright (every face at full
 //   brightness), Game (the game's own shading), Dramatic (the sides fall
-//   away). And it can stand on the ground with a shadow under it.
+//   away). And it can stand on the ground with a shadow: Cast, a real one
+//   from a light in the 3D render, or Soft, a round patch painted under it.
 // - The cropper can put a colour under the icon, and the corner rounding
 //   rounds that colour too; with one, the picture can be made smaller than
 //   the square.
@@ -97,11 +98,32 @@ check("Dramatic: the shaded faces darker than the game makes them",
   strong.faces[strong.faces.length - 1] < game.faces[game.faces.length - 1] - 16, true);
 check("no shadow until one is asked for", [game.shadowPx, strong.shadowPx], [0, 0]);
 
+// The shade a shadow leaves: dark, part see-through, and how much of it
+// there is on either side of the middle.
+const shade = () => p.evaluate(async () => {
+  await new Promise(r => setTimeout(r, 900));
+  const im = document.getElementById("ipAdjImg");
+  const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight;
+  const x = c.getContext("2d"); x.drawImage(im, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height).data;
+  let n = 0, right = 0, edge = 0;
+  for (let y = 0; y < c.height; y++) for (let xx = 0; xx < c.width; xx++) {
+    const i = (y * c.width + xx) * 4;
+    if (d[i + 3] > 10 && d[i + 3] < 250 && d[i] < 30 && d[i + 1] < 30 && d[i + 2] < 30) { n++; if (xx > c.width / 2) right++; }
+    if ((y === c.height - 1 || xx === c.width - 1 || xx === 0) && d[i + 3] > 8) edge++;
+  }
+  return { n, rightShare: n ? right / n : 0, edge };
+});
+check("the shadow is Cast unless Soft is picked", await p.$eval("#ipAdjShadowKind .on", e => e.dataset.kind), "cast");
 await p.evaluate(() => { const s = document.getElementById("ipAdjShadow"); s.value = "80"; s.dispatchEvent(new Event("input")); });
+const cast = await shade();
+check("Cast: a real shadow on the ground, thrown off to the side by the light, and framed in whole",
+  [cast.n > 300, cast.rightShare > 0.7, cast.edge, await p.$eval("#ipAdjShadowLabel", e => e.textContent)], [true, true, 0, "80%"]);
+await p.evaluate(() => document.querySelector('#ipAdjShadowKind button[data-kind="soft"]').click());
 const shad = await look();
-check("a shadow on the ground under it, with the cube lifted to stand on it",
-  [shad.shadowPx > 200, shad.bottom < game.bottom - 0.04, await p.$eval("#ipAdjShadowLabel", e => e.textContent)], [true, true, "80%"]);
-check("and the choice is remembered for the next icon", await p.evaluate(() => JSON.parse(localStorage.getItem("iconRenderLight"))), { light: "strong", shadow: 80 });
+check("Soft: a round patch under it, with the cube lifted to stand on it",
+  [shad.shadowPx > 200, shad.bottom < game.bottom - 0.04], [true, true]);
+check("and the choice is remembered for the next icon", await p.evaluate(() => JSON.parse(localStorage.getItem("iconRenderLight"))), { light: "strong", shadow: 80, kind: "soft" });
 await p.click("#ipAdjCancel");
 await p.waitForTimeout(300);
 

@@ -21,6 +21,12 @@ started.
       picture and rounded by the Corners slider; choosing one brings a
       little rounding if there was none, and lets the picture be zoomed
       smaller than the square.
+- [x] **The ground shadow was a painted blob, not a real shadow.** Kept as
+      "Soft", and "Cast" is added (the default): the 3D render gets a light
+      above and behind the model and an invisible floor under it, so the
+      shadow is cast by the model's actual shape (through a cutout's holes
+      too) and the picture is framed to take it in. A flat item has no shape
+      to cast, so it gets Soft.
 - [x] **Servers did not have what instances have.** Compared the two:
       - New server was a plain list of three rows. It is now cards like New
         instance: Modded, Custom, Import (mods, plugins and worlds from this

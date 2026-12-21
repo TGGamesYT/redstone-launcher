@@ -420,8 +420,13 @@
         <button type="button" data-light="game" title="Lit the way the game lights a block">Game</button>
         <button type="button" data-light="strong" title="The sides fall away into shadow">Dramatic</button>
       </div>
+      <div class="ip-section-title">Shadow on the ground</div>
+      <div class="ip-seg" id="ipAdjShadowKind" role="radiogroup">
+        <button type="button" data-kind="cast" title="Cast by a light from the shape itself, onto the ground under it">Cast</button>
+        <button type="button" data-kind="soft" title="A soft round patch of shade under it">Soft</button>
+      </div>
       <div class="ip-circle-row" style="margin-top:8px;">
-        <span style="min-width:120px;">Shadow on the ground</span>
+        <span style="min-width:120px;">How dark</span>
         <input type="range" id="ipAdjShadow" min="0" max="100" step="5" value="0" style="flex:1;">
         <span id="ipAdjShadowLabel" style="font-size:11px;opacity:0.75;min-width:52px;text-align:right;"></span>
       </div>
@@ -816,18 +821,36 @@
     const lightBox = ov.querySelector('#ipAdjLight');
     const shadowEl = ov.querySelector('#ipAdjShadow');
     const shadowLabel = ov.querySelector('#ipAdjShadowLabel');
+    const kindBox = ov.querySelector('#ipAdjShadowKind');
     let light = 'game';
+    // Cast: a real shadow, from a light, in the 3D render. Soft: a round
+    // patch of shade painted under the picture -- which is also what a flat
+    // item gets, having no shape in 3D to cast one.
+    let shadowKind = 'cast';
     try {
       const saved = JSON.parse(localStorage.getItem('iconRenderLight') || 'null');
       if (saved && ['flat', 'game', 'strong'].includes(saved.light)) light = saved.light;
       if (saved && Number.isFinite(saved.shadow)) shadowEl.value = String(saved.shadow);
+      if (saved && ['cast', 'soft'].includes(saved.kind)) shadowKind = saved.kind;
     } catch { /* the defaults */ }
     const remember = () => {
-      try { localStorage.setItem('iconRenderLight', JSON.stringify({ light, shadow: +shadowEl.value })); } catch { }
+      try { localStorage.setItem('iconRenderLight', JSON.stringify({ light, shadow: +shadowEl.value, kind: shadowKind })); } catch { }
+    };
+    kindBox.onclick = (e) => {
+      const b = e.target.closest('button[data-kind]');
+      if (!b) return;
+      shadowKind = b.dataset.kind;
+      if (!+shadowEl.value) shadowEl.value = '60';
+      remember(); paintLight(); redraw();
     };
     const paintLight = () => {
       for (const b of lightBox.querySelectorAll('button')) {
         const on = b.dataset.light === light;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+      }
+      for (const b of kindBox.querySelectorAll('button')) {
+        const on = b.dataset.kind === shadowKind;
         b.classList.toggle('on', on);
         b.setAttribute('aria-checked', on ? 'true' : 'false');
       }
@@ -851,6 +874,7 @@
       const shown = off.size
         ? { ...desc, elements: desc.elements.filter(el => !off.has(el.group || '')) }
         : desc;
+      const cast = shadowKind === 'cast' && desc.kind !== 'layers' && +shadowEl.value > 0;
       const job = window.BlockRender.render(shown, {
         size,
         // The model's own x rotation is the game's, about the world axis; the
@@ -865,7 +889,8 @@
         tint: tintOn.checked,
         tintColor: tintOn.checked && tintEl.dataset.touched ? hex2rgb(tintEl.value) : null,
         light,
-      }).then(u => (u && +shadowEl.value ? groundShadow(u, +shadowEl.value / 100) : u));
+        castShadow: cast ? +shadowEl.value / 100 : 0,
+      }).then(u => (u && +shadowEl.value && !cast ? groundShadow(u, +shadowEl.value / 100) : u));
       drawing = job;
       const out = await job;
       if (drawing !== job || !ov.isConnected) return;     // a later change won

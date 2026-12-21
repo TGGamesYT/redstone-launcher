@@ -534,6 +534,71 @@
     // right.
     const box = new THREE.Box3().setFromObject(root);
     const centre = box.getCenter(new THREE.Vector3());
+
+    // A real shadow, cast onto the ground it stands on: a light above and a
+    // little behind, the model's own shape in its shadow map, and a floor
+    // that is invisible except where the shadow falls on it. `castShadow` is
+    // how dark, 0..1. The picture is framed to what is drawn (below), so the
+    // shadow is framed in with it.
+    const castShadow = Math.max(0, Math.min(1, Number(opts.castShadow) || 0));
+    // What the picture is framed to: the model, and its shadow when it has one.
+    const frameBox = box.clone();
+    if (castShadow > 0) {
+      renderer.shadowMap.enabled = true;
+      // PCF rather than PCF-soft: it honours `radius`, which is the blur
+      // at the shadow's edge.
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+      const sz = box.getSize(new THREE.Vector3());
+      const reach = Math.max(sz.x, sz.y, sz.z, 8);
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        // A cutout casts the shape of its pixels, not of its box: a leaf
+        // block's shadow is dappled and a flower's is a flower. Only where the
+        // element wears one texture all round -- the depth pass has one
+        // material per mesh.
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        const maps = [...new Set(mats.filter(m => m && m.visible !== false).map(m => m.map).filter(Boolean))];
+        if (maps.length === 1) {
+          const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: maps[0], alphaTest: 0.5,
+            side: THREE.DoubleSide });
+          o.customDepthMaterial = dm;
+          disposables.push(dm);
+        }
+      });
+      const floorGeo = new THREE.PlaneGeometry(reach * 8, reach * 8);
+      const floorMat = new THREE.ShadowMaterial({ opacity: 0.25 + castShadow * 0.6 });
+      disposables.push(floorGeo, floorMat);
+      const floor = new THREE.Mesh(floorGeo, floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.set(centre.x, box.min.y - 0.01, centre.z);
+      floor.receiveShadow = true;
+      scene.add(floor);
+      // From above, and from behind the model as you look at it, so the
+      // shadow falls forward and to the side, where it can be seen.
+      const sun = new THREE.DirectionalLight(0xffffff, 1);
+      const from = new THREE.Vector3(-0.55, 1.5, -0.2).normalize();
+      // Where the shadow lands: each corner of the model, slid down the
+      // light's direction to the floor.
+      const floorY = box.min.y;
+      for (let i = 0; i < 8; i++) {
+        const c = new THREE.Vector3((i & 1) ? box.max.x : box.min.x, (i & 2) ? box.max.y : box.min.y, (i & 4) ? box.max.z : box.min.z);
+        const t = (c.y - floorY) / from.y;
+        frameBox.expandByPoint(c.sub(from.clone().multiplyScalar(t)));
+      }
+      sun.position.copy(centre).add(from.clone().multiplyScalar(reach * 4));
+      sun.target.position.copy(centre);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.bias = -0.0004;
+      sun.shadow.normalBias = 0.02;
+      sun.shadow.radius = 3;
+      const sc = sun.shadow.camera;
+      sc.left = -reach * 2.5; sc.right = reach * 2.5; sc.top = reach * 2.5; sc.bottom = -reach * 2.5;
+      sc.near = 0.1; sc.far = reach * 10;
+      sc.updateProjectionMatrix();
+      scene.add(sun, sun.target);
+    }
     // Far enough out to be outside the model, whatever size it is. A fixed 40
     // units is comfortably outside a 16-unit block and comfortably INSIDE the
     // ender dragon, which is 256 across — the camera ended up in its head, and
@@ -573,7 +638,7 @@
     // is as big as it can be without touching the edge, whatever shape it is.
     const half = (() => {
       const inv = camera.matrixWorldInverse;
-      const min = box.min, max = box.max;
+      const min = frameBox.min, max = frameBox.max;
       let w = 0, h = 0;
       for (let i = 0; i < 8; i++) {
         const p = new THREE.Vector3(
