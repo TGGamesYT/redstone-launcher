@@ -1825,6 +1825,21 @@
         } });
       }
 
+      // A pack kept up to date by unsup (a Prism instance that runs it): the
+      // launcher attaches the agent and unsup does the updating, at every
+      // start of the game, from where the pack is published.
+      if (profile.unsup && profile.unsup.source) {
+        extraTabs.push({ id: 'unsup', label: 'Updates', build: (el) => {
+          const f = form(el);
+          f.appendChild(hint(`This pack updates itself every time it is started: unsup, a Java agent that runs with the game, brings its mods and configs up to date from ${profile.unsup.source}${profile.unsup.format ? ` (${profile.unsup.format})` : ''}. The launcher does not install them itself, so there is nothing to update here by hand — start the game and unsup does it.`));
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'plain';
+          b.innerHTML = '<i class="material-icons" style="vertical-align:middle;font-size:18px;">open_in_new</i> Open where the pack is published';
+          b.onclick = () => { if (/^https:\/\//i.test(profile.unsup.source)) require('electron').shell.openExternal(profile.unsup.source); };
+          f.appendChild(b);
+        } });
+      }
       // A Modrinth pack can be moved to a newer .mrpack, its changes reviewed
       // first. A CurseForge pack left nothing to compare against.
       if (profile.modpack && profile.packSource !== 'curseforge') {

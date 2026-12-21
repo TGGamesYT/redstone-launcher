@@ -9,6 +9,26 @@ started.
 
 ---
 
+## 0. Round 102
+
+- [x] **Import as its own option when creating an instance.** An "Import"
+      card beside Preset / Modded / Custom: a pack or instance file, or an
+      instance from another launcher. It was two small buttons on Modded.
+- [x] **Prism / MultiMC instance zips, and packs run by unsup (ModFest 26).**
+      The zip is read as Prism does: instance.cfg (name, icon), mmc-pack.json
+      (game, loader), patches' "+agents", and the game folder copied as it
+      is. Nothing is installed on unsup's behalf: its Java agent is fetched
+      from its Maven repository (checked against the repository's SHA-1) and
+      attached at launch with -javaagent, so unsup installs and updates the
+      mods itself at every start, as under Prism. The same for a Prism
+      instance picked from another launcher. Not run end to end here (no
+      game can be started in this environment). Not done: when the pack
+      moves to a new Minecraft or Fabric version, unsup changes Prism's
+      mmc-pack.json, which this launcher does not have, so the instance's
+      version would need changing by hand.
+
+---
+
 ## 0. Round 101
 
 - [x] **The GUI colour pack did not look like the launcher.** It tinted every

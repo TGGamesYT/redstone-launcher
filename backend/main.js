@@ -3781,10 +3781,120 @@ ipcMain.handle("import-curseforge-zip", async () => {
 
 // One import entry point: accepts a Modrinth .mrpack or a CurseForge .zip and
 // dispatches by extension, emitting import-progress to the renderer.
+// ── A Prism Launcher / MultiMC instance, zipped ────────────────────────────
+//
+// instance.cfg (its name and icon), mmc-pack.json (the game and the loader),
+// patches/*.json (anything added to the launch -- notably "+agents", Java
+// agents), and the game folder itself as .minecraft/ or minecraft/.
+//
+// What is in the game folder is copied as it is and nothing is installed on
+// its behalf. A pack like ModFest's is a handful of files: unsup.ini says
+// where its packwiz pack lives, and the unsup agent, run with the game,
+// installs and updates the mods itself at every start. So the agent is what
+// is kept (profile.agents) and attached at launch (javaAgentArgs), the same
+// as Prism does -- the mods are left for it to manage its own way.
+function isMmcInstanceZip(zip) {
+  return zip.getEntries().some(e => /(^|\/)(instance\.cfg|mmc-pack\.json)$/.test(e.entryName));
+}
+function iniValues(text) {
+  const out = {};
+  for (const line of String(text || "").split(/\r?\n/)) {
+    const m = /^\s*([^=#;\[]+?)\s*=\s*(.*)$/.exec(line);
+    if (m && !(m[1] in out)) out[m[1]] = m[2];
+  }
+  return out;
+}
+async function importMmcZip(zipPath, onProgress) {
+  const zip = new AdmZip(zipPath);
+  const entries = zip.getEntries();
+  // Prism zips the instance either at the top or inside a folder of its name.
+  const cfgEntry = entries.find(e => /(^|\/)mmc-pack\.json$/.test(e.entryName)) || entries.find(e => /(^|\/)instance\.cfg$/.test(e.entryName));
+  const root = cfgEntry.entryName.replace(/[^/]*$/, "");
+  const read = (rel) => { const e = zip.getEntry(root + rel); return e ? e.getData() : null; };
+  const cfg = iniValues((read("instance.cfg") || "").toString("utf8"));
+  let pack = {};
+  try { pack = JSON.parse((read("mmc-pack.json") || "{}").toString("utf8")); } catch { pack = {}; }
+  const comps = Array.isArray(pack.components) ? pack.components : [];
+  const comp = (uid) => comps.find(c => c && c.uid === uid);
+  const mc = comp("net.minecraft");
+  if (!mc || !mc.version) return { success: false, error: "The instance does not say which Minecraft version it is (mmc-pack.json)" };
+  const LOADERS = [["net.fabricmc.fabric-loader", "fabric"], ["org.quiltmc.quilt-loader", "quilt"], ["net.neoforged", "neoforge"], ["net.minecraftforge", "forge"]];
+  let loader = "vanilla", loaderVersion = "";
+  for (const [uid, id] of LOADERS) { const c = comp(uid); if (c) { loader = id; loaderVersion = c.version || ""; break; } }
+  // The Java agents its patches add.
+  const agents = [];
+  for (const e of entries) {
+    if (!e.entryName.startsWith(root + "patches/") || !e.entryName.endsWith(".json")) continue;
+    try {
+      const j = JSON.parse(e.getData().toString("utf8"));
+      for (const a of (j["+agents"] || [])) if (a && a.name) agents.push({ name: String(a.name), url: String(a.url || "https://repo1.maven.org/maven2") , from: j.name || j.uid || null });
+    } catch { /* not a patch we can read */ }
+  }
+  // Its game folder.
+  const gameRoot = [".minecraft/", "minecraft/"].map(d => root + d).find(d => entries.some(e => e.entryName.startsWith(d))) || null;
+  const unsup = gameRoot && zip.getEntry(gameRoot + "unsup.ini") ? iniValues(zip.getEntry(gameRoot + "unsup.ini").getData().toString("utf8")) : null;
+  const name = (cfg.name || (unsup && unsup.modpack_name) || path.basename(zipPath).replace(/\.zip$/i, "") || "Imported instance").trim();
+  const iconBuf = cfg.iconKey ? (read(`${cfg.iconKey}.png`) || null) : null;
+  const icon = iconBuf ? "data:image/png;base64," + iconBuf.toString("base64") : null;
+
+  const profileId = getUniqueFolderName(name);
+  const profileFolder = path.join(dataDir, "client", profileId);
+  fs.mkdirSync(profileFolder, { recursive: true });
+  const files = gameRoot ? entries.filter(e => !e.isDirectory && e.entryName.startsWith(gameRoot)) : [];
+  let done = 0;
+  for (const e of files) {
+    const dest = safeInstancePath(profileFolder, e.entryName.slice(gameRoot.length));
+    if (dest) { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, e.getData()); }
+    if (onProgress) onProgress(++done, files.length, e.entryName.slice(gameRoot.length));
+  }
+  const profile = {
+    id: profileId, name, version: mc.version, loader, loaderVersion, icon,
+    modpackIcon: icon, modpackName: (unsup && unsup.modpack_name) || name,
+    agents: agents.length ? agents : undefined,
+    // What keeps it up to date, so the instance can say so.
+    unsup: unsup && unsup.source ? { source: unsup.source, format: unsup.source_format || null } : undefined,
+    importedFrom: "prism",
+    created: Date.now(), lastUsed: Date.now(),
+  };
+  const profiles = await loadProfiles();
+  profiles.push(profile);
+  saveProfiles(profiles);
+  return { success: true, profile };
+}
+
+// A Java agent named by Maven coordinates (group:artifact:version), fetched
+// from its repository once and kept, checked against the repository's own
+// SHA-1. Answers the -javaagent arguments for an instance's agents.
+async function javaAgentArgs(profile, log) {
+  const out = [];
+  for (const a of (profile && profile.agents) || []) {
+    try {
+      const [group, artifact, version] = String(a.name).split(":");
+      if (!group || !artifact || !version || /[\\/]|\.\./.test(artifact + version)) throw new Error(`"${a.name}" is not a Maven name`);
+      const rel = `${group.replace(/\./g, "/")}/${artifact}/${version}/${artifact}-${version}.jar`;
+      const dest = path.join(dataDir, "agents", ...rel.split("/"));
+      if (!fs.existsSync(dest)) {
+        const base = String(a.url || "").replace(/\/+$/, "");
+        if (!/^https:\/\//i.test(base)) throw new Error(`${a.name}: its repository is not an https address`);
+        log && log(`[INFO] Fetching the Java agent ${a.name} from ${base}`);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        const tmp = dest + ".part";
+        await downloadFile(`${base}/${rel}`, tmp);
+        let want = null;
+        try { const r = await fetch(`${base}/${rel}.sha1`); if (r.ok) want = (await r.text()).trim().split(/\s+/)[0].toLowerCase(); } catch { /* the repository has none */ }
+        if (want && computeSHA1(tmp) !== want) { fs.rmSync(tmp, { force: true }); throw new Error(`${a.name} did not match its repository's checksum`); }
+        fs.renameSync(tmp, dest);
+      }
+      out.push(`-javaagent:${dest}`);
+    } catch (e) { log && log(`[WARN] The Java agent ${a.name} could not be used: ${e.message}`); }
+  }
+  return out;
+}
+
 ipcMain.handle("import-pack", async (event) => {
   try {
     const { canceled, filePaths } = await dialog.showOpenDialog({
-      title: "Select a modpack (.mrpack or CurseForge .zip)",
+      title: "A modpack (.mrpack, CurseForge .zip) or a Prism / MultiMC instance (.zip)",
       filters: [{ name: "Modpack", extensions: ["mrpack", "zip"] }],
       properties: ["openFile"]
     });
@@ -3798,7 +3908,8 @@ ipcMain.handle("import-pack", async (event) => {
     onProgress(0, 1, "Reading pack…");
     const res = p.toLowerCase().endsWith(".mrpack")
       ? await mrpack(p, onProgress)
-      : await curseforgeImport(p, onProgress);
+      : isMmcInstanceZip(new AdmZip(p)) ? await importMmcZip(p, onProgress)
+        : await curseforgeImport(p, onProgress);
     try { event.sender.send("import-progress", { done: 1, total: 1, finished: true }); } catch { /* ignore */ }
     broadcastProgress("import", { done: true, label: "Imported" });
     return res;
@@ -4403,6 +4514,12 @@ async function launchProfileCore({ profileId, playerId, quickplaybool, quickplay
     const extraArgs = [(profileForRam.launchArgs || ""), (shortcutArgs || "")]
       .join(" ").trim();
     const customArgs = extraArgs ? extraArgs.split(/\s+/).filter(Boolean) : [];
+    // Java agents the instance came with (a Prism instance's "+agents" --
+    // unsup, which installs and updates the pack's mods as the game starts).
+    if (profile.agents && profile.agents.length) {
+      broadcastProgress(profileId, { label: "Getting the instance's Java agents" });
+      customArgs.unshift(...await javaAgentArgs(profile, (m) => broadcastLog(profileId, m, run)));
+    }
     // Legacy (pre-1.20) server join: pass the classic game args directly.
     let customLaunchArgs = [];
     if (legacyServer) {
@@ -12739,6 +12856,28 @@ ipcMain.handle("import:instance", async (event, { entry }) => {
       }
     }
 
+    // A Prism / MultiMC instance's Java agents (its patches' "+agents") and
+    // unsup's source, as for an instance imported from a zip: unsup keeps
+    // the pack up to date itself when the game starts.
+    const agents = [];
+    if (entry.dir && (entry.kind === "prism" || entry.kind === "multimc")) {
+      try {
+        const pd = path.join(entry.dir, "patches");
+        for (const f of fs.existsSync(pd) ? fs.readdirSync(pd) : []) {
+          if (!f.endsWith(".json")) continue;
+          try {
+            const j = JSON.parse(fs.readFileSync(path.join(pd, f), "utf8"));
+            for (const a of (j["+agents"] || [])) if (a && a.name) agents.push({ name: String(a.name), url: String(a.url || "https://repo1.maven.org/maven2"), from: j.name || j.uid || null });
+          } catch { /* not a patch we can read */ }
+        }
+      } catch { /* no patches */ }
+    }
+    let unsup = null;
+    try {
+      const ini = path.join(dest, "unsup.ini");
+      if (fs.existsSync(ini)) { const v = iniValues(fs.readFileSync(ini, "utf8")); if (v.source) unsup = { source: v.source, format: v.source_format || null }; }
+    } catch { /* none */ }
+
     const profiles = await loadProfiles();
     profiles.push({
       id: profileId,
@@ -12747,6 +12886,8 @@ ipcMain.handle("import:instance", async (event, { entry }) => {
       loader: entry.loader || "vanilla",
       loaderVersion: entry.loaderVersion || "",
       icon,
+      ...(agents.length ? { agents } : {}),
+      ...(unsup ? { unsup } : {}),
       importedFrom: entry.kind,
       created: Date.now(),
       lastUsed: Date.now(),

@@ -111,19 +111,31 @@ await p.evaluate(() => {
 });
 await p.waitForTimeout(400);
 const kinds = await p.$$eval(".ni-overlay:not([data-rlm-closing]) .ni-tile .n", els => els.map(e => e.textContent));
-check("a new instance starts with the four kinds, as cards", kinds, ["Preset", "Modded", "Custom", "Dev"]);
+check("a new instance starts with its kinds, as cards, Import among them", kinds, ["Preset", "Modded", "Custom", "Import", "Dev"]);
 await p.screenshot({ path: path.join(OUT, "kinds.png") });
 
 const clickTile = (name) => p.evaluate((n) => {
   [...document.querySelectorAll(".ni-overlay:not([data-rlm-closing]) .ni-tile")].find(t => t.querySelector(".n").textContent === n).click();
 }, name);
 
-// ── Modded: the search, with the file import and other launchers beside it ──
+// ── Modded is the search alone; importing is a card of its own ──
 await clickTile("Modded");
 await p.waitForTimeout(500);
 const moddedButtons = await p.$$eval(".ni-overlay:not([data-rlm-closing]) .ni-actions button", bs => bs.map(b => b.textContent.trim()));
-check("Modded is the search, with Import a file and another launcher beside it",
-  [moddedButtons.some(t => /Import a file/.test(t)), moddedButtons.some(t => /another launcher/.test(t))], [true, true]);
+check("Modded is the search, without the import buttons it used to have",
+  [moddedButtons.some(t => /Import a file/.test(t)), moddedButtons.some(t => /another launcher/.test(t))], [false, false]);
+await p.evaluate(() => window.NewInstance.closeAll());
+await p.evaluate(() => window.NewInstance.choose({ target: "instance", onCreate() {}, onCustom() {} }));
+await p.waitForTimeout(400);
+await clickTile("Import");
+await p.waitForTimeout(500);
+check("Import offers a file (packs and Prism instances) and another launcher",
+  await p.$$eval(".ni-overlay:not([data-rlm-closing]) .ni-row", rs => rs.map(r => r.textContent.includes("Prism Launcher / MultiMC instance") || r.textContent.includes("From another launcher"))), [true, true]);
+await p.evaluate(() => [...document.querySelectorAll(".ni-overlay:not([data-rlm-closing]) .ni-row")].find(r => /another launcher/.test(r.textContent)).click());
+await p.waitForTimeout(300);
+await p.evaluate(() => window.__importBack());
+await p.waitForTimeout(600);
+check("Back from another launcher returns to Import", await p.$eval(".ni-overlay:not([data-rlm-closing]) h2", e => e.textContent), "Import");
 
 // ── Preset ──
 await p.evaluate(() => window.NewInstance.closeAll());
@@ -235,12 +247,6 @@ check("the search is one list, most downloaded first, a mod above a pack with fe
   searchRows, ["JEI", "Sodium", "Fabulously Optimized"]);
 const tags = await p.$$eval(".ni-overlay:not([data-rlm-closing]) .ni-row .tag", ts => ts.map(t => t.textContent));
 check("and a mod on both sites under one name is one row", tags[1], "mod · Modrinth + CurseForge");
-// From another launcher, then Back: back to Modded, not the four cards.
-await p.evaluate(() => [...document.querySelectorAll(".ni-overlay:not([data-rlm-closing]) .ni-actions button")].find(b => /another launcher/.test(b.textContent)).click());
-await p.waitForTimeout(300);
-await p.evaluate(() => window.__importBack());
-await p.waitForTimeout(600);
-check("Back from another launcher returns to Modded", await title(), "Find a modpack or mod");
 
 // ── the last page: newest-release toggle and an install section ──
 await p.evaluate(() => window.NewInstance.closeAll());

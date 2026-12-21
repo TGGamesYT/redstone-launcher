@@ -755,7 +755,7 @@
         go: () => { close(); openPresets(opts, reopen); },
       },
       {
-        name: 'Modded', sub: 'A modpack or a mod from Modrinth or CurseForge, a pack file, or another launcher.',
+        name: 'Modded', sub: 'A modpack or a mod from Modrinth or CurseForge.',
         icon: 'assets/loaders/fabric.png',
         go: () => { close(); openModded(); },
       },
@@ -764,17 +764,30 @@
         icon: 'assets/icons/Java_Edition_icon.png',
         go: () => { close(); buildFlow(opts, reopen, null); },
       },
+      {
+        name: 'Import', sub: 'A pack or an instance file, or an instance from another launcher.',
+        icon: 'assets/icons/Chest_(S)_JE2.png',
+        go: () => { close(); openImportKinds(); },
+      },
     ];
-    // Modded, and the way back INTO it: importing a file or picking an
-    // instance from another launcher are steps off this page, so their Back
-    // returns here, not to the four cards before it.
-    function openModded() {
-      openSearch({
-        ...opts, onBack: reopen,
-        extraActions: [
-          { icon: 'folder_zip', label: 'Import a file…', onClick: (c) => { c(); opts.onImportFile && opts.onImportFile(openModded); } },
-          { icon: 'move_to_inbox', label: 'From another launcher…', onClick: (c) => fromAnotherLauncher(c, openModded) },
-        ],
+    function openModded() { openSearch({ ...opts, onBack: reopen }); }
+    // Import: a file -- a .mrpack, a CurseForge pack, or a Prism / MultiMC
+    // instance (one that runs unsup is kept up to date by unsup itself at
+    // every launch) -- or an instance from another launcher on this
+    // computer. It was two small buttons on the Modded page.
+    function openImportKinds() {
+      const { list, close } = shell('Import', 'Bring in a pack or an instance you already have.', { onBack: reopen });
+      row(list, {
+        icon: 'folder_zip',
+        title: 'A pack or an instance file',
+        desc: 'A Modrinth .mrpack, a CurseForge .zip, or a Prism Launcher / MultiMC instance .zip — including packs that update themselves with unsup.',
+        onClick: () => { close(); opts.onImportFile && opts.onImportFile(openImportKinds); },
+      });
+      row(list, {
+        icon: 'move_to_inbox',
+        title: 'From another launcher',
+        desc: 'An instance from Prism, MultiMC, the Modrinth app, CurseForge, the Minecraft Launcher or Lunar on this computer.',
+        onClick: () => fromAnotherLauncher(close, openImportKinds),
       });
     }
     const draw = () => {
