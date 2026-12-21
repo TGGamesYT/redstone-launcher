@@ -14,14 +14,16 @@ started.
 - [x] **The account drop-down still led to the accounts page.** It had a
       link to "all accounts and more ways to sign in", when the point was
       to be rid of the page. The page is gone. The drop-down lists every
-      account in a part that scrolls, and one "Add account" opens every way
-      the page had, in place: Microsoft in a window, Microsoft with a code
-      (QR, link and code shown there; closing gives it up), from another
-      launcher (only accounts not added yet), and offline where allowed.
-      "Sign in" elsewhere (Play with no account, joining a server, the
-      tour's sign-in) opens it on those ways; a friend clicked on Home opens
-      the friends drop-down on them. Lost with the page: a friend's own
-      page with their skin, and dragging accounts into an order.
+      account in a part that scrolls, with one "Add account".
+- [x] **Add account opens the accounts page's own dialog, on any page.**
+      (First done as choices inside the drop-down, which was not what was
+      asked.) The page's dialog now lives in the shell (add-account.js), over
+      whatever page is showing: accounts signed in to other launchers first,
+      then Premium (QR code and code, or Browser) or Offline. "Sign in"
+      anywhere (Play with no account, joining a server, the tour) opens it;
+      a friend clicked on Home opens the friends drop-down on them. Lost
+      with the page: a friend's own page with their skin, and dragging
+      accounts into an order.
 
 ---
 

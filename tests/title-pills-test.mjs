@@ -43,37 +43,40 @@ check("the account panel lists the accounts, the one in use marked",
 check("and one button to add one, nothing leading to a page", await p.$$eval("#account-pill .tp-act", s => s.map(x => x.textContent.trim())), ["person_addAdd account"]);
 check("the accounts are in a part of their own that scrolls", await p.$eval("#account-pill .tp-scroll", e => [getComputedStyle(e).overflowY, getComputedStyle(e).maxHeight, e.querySelectorAll(".tp-row").length]), ["auto", "236px", 2]);
 await p.click("#account-pill .tp-add");
-await p.waitForTimeout(200);
-check("Add account opens every way there is to add one, in the drop-down",
-  await p.$$eval("#account-pill .tp-act span span", s => s.map(x => x.textContent)), ["Microsoft", "Microsoft, with a code", "From another launcher", "Offline account"]);
-await p.evaluate(() => [...document.querySelectorAll("#account-pill .tp-act")][1].click());
-await p.waitForTimeout(100);
+await p.waitForTimeout(400);
+check("Add account opens the accounts page's dialog over the page, offering the account found in another launcher first",
+  await p.evaluate(() => [document.getElementById("account-pill").classList.contains("open"), document.getElementById("importPlayerModal").classList.contains("show"),
+    [...document.querySelectorAll("#importPlayerList .ip-card")].map(c => [c.querySelector(".ip-name").textContent, c.querySelector(".ip-from").textContent])]),
+  [false, true, [["Herobrine", "Prism Launcher"]]]);
+await p.click("#importPlayerOther");
+await p.waitForTimeout(300);
 await p.evaluate(() => (window.__h["qr-login-update"] || []).forEach(f => f({}, { status: "pending", qr: "data:image/gif;base64,R0lGODlhAQABAAAAACw=", verificationUri: "https://microsoft.com/link", link: "https://microsoft.com/link?otc=AB12CD34", userCode: "AB12CD34" })));
 await p.waitForTimeout(100);
-check("signing in with a code shows the code and where to enter it",
-  [await p.evaluate(() => window.__sent.some(s => s[0] === "login-microsoft-qr")), await p.$eval("#account-pill .tp-qr-code", e => e.textContent), await p.$eval("#account-pill .tp-qr-link", e => e.textContent), await p.$$eval("#account-pill .tp-qr img", i => i.length)],
-  [true, "AB12CD34", "https://microsoft.com/link", 1]);
-await p.mouse.click(5, 400);
-await p.waitForTimeout(200);
-check("and closing the drop-down gives that sign-in up", await p.evaluate(() => window.__sent.some(s => s[0] === "cancel-qr-login")), true);
+check("Use another account: the sign-in, with the code to enter and the offline choice",
+  await p.evaluate(() => [document.getElementById("playerModal").classList.contains("show"), window.__sent.some(s => s[0] === "login-microsoft-qr"),
+    document.getElementById("qrCode").textContent, document.getElementById("qrLink").textContent, getComputedStyle(document.getElementById("offlineOption")).display !== "none"]),
+  [true, true, "AB12CD34", "https://microsoft.com/link", true]);
+await p.click("#offlineOption");
+await p.fill("#crackedNameInput", "Alex_2");
+await p.click("#submitPlayerBtn");
+await p.waitForTimeout(100);
+check("an offline account is added from it, the code sign-in given up",
+  await p.evaluate(() => [window.__sent.filter(s => s[0] === "create-cracked-player").map(s => s[1]), window.__sent.some(s => s[0] === "cancel-qr-login"), document.getElementById("playerModal").classList.contains("show")]),
+  [["Alex_2"], true, false]);
 await p.click("#account-pill .ib-pill");
 await p.waitForTimeout(200);
-check("opened again, it is back on the list", await p.$$eval("#account-pill .tp-row", r => r.length), 2);
 await p.click("#account-pill .tp-add");
-await p.evaluate(() => [...document.querySelectorAll("#account-pill .tp-act")][2].click());
-await p.waitForTimeout(300);
-check("from another launcher: only the ones not added yet, with where they were found",
-  await p.$$eval("#account-pill .tp-row", rs => rs.map(r => [r.querySelector(".n").textContent, r.querySelector(".s").textContent])), [["Herobrine", "Prism Launcher · Microsoft"]]);
-await p.evaluate(() => document.querySelector("#account-pill .tp-row").click());
+await p.waitForTimeout(400);
+await p.click("#importPlayerList .ip-card");
 await p.waitForTimeout(200);
-check("and clicking one adds it", await p.evaluate(() => window.__imported), [{ accounts: [{ username: "Herobrine", uuid: "ff", source: "Prism Launcher" }] }]);
-check("a page in the frame opens it on the ways to add one", await p.evaluate(async () => {
+check("and an account found elsewhere is added by clicking it", await p.evaluate(() => window.__imported), [{ accounts: [{ username: "Herobrine", uuid: "ff", source: "Prism Launcher" }] }]);
+check("a page in the frame asking to sign in opens the same dialog", await p.evaluate(async () => {
   window.postMessage({ rsAccounts: "add" }, "*");
-  await new Promise(r => setTimeout(r, 100));
-  return [document.getElementById("account-pill").classList.contains("open"), [...document.querySelectorAll("#account-pill .tp-act span span")].length];
-}), [true, 4]);
-await p.mouse.click(5, 400);
-await p.waitForTimeout(100);
+  await new Promise(r => setTimeout(r, 300));
+  const on = document.getElementById("importPlayerModal").classList.contains("show");
+  document.getElementById("importPlayerCancel").click();
+  return on;
+}), true);
 await p.click("#account-pill .ib-pill");
 await p.waitForTimeout(200);
 await p.evaluate(() => [...document.querySelectorAll("#account-pill .tp-row")][1].click());
