@@ -463,5 +463,21 @@
     document.head.appendChild(s);
   }
 
-  window.ModelPicker = { mount, ensureStyle, draw, keyOf };
+  // One item's icon by its id, for showing a thing rather than choosing
+  // one -- a player's inventory on a server's Summary. From the disk cache
+  // when it has been drawn before, drawn (and cached) when not.
+  async function iconOf(id, ctx = {}) {
+    if (!ipcRenderer || !id) return null;
+    const it = { kind: 'item', id: String(id).includes(':') ? String(id) : 'minecraft:' + id };
+    const c = { instanceId: ctx.instanceId ?? null, version: ctx.version || null };
+    const key = keyOf(it, '', c);
+    if (memo.has(key)) return memo.get(key);
+    try {
+      const got = await ipcRenderer.invoke('model:thumbs', { keys: [key] });
+      if (got && got[key]) { memo.set(key, Promise.resolve(got[key])); return got[key]; }
+    } catch { /* drawn below */ }
+    return draw(it, c, '');
+  }
+
+  window.ModelPicker = { mount, ensureStyle, draw, keyOf, iconOf };
 })();

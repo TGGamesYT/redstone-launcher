@@ -538,6 +538,7 @@ function startServer(name, settings, javaPath) {
     : spawn(java, jvmArgs, { cwd: server.dir });
 
   server.status = "running";
+  server.startedAt = Date.now();
   if (detach) {
     try { proc.unref(); } catch { /* fine */ }
     server.process = null;
@@ -842,6 +843,14 @@ function deleteFile(name, rel) {
 }
 
 // Single-server info incl. live status.
+// The running process, for the summary: which pid to measure, and since when.
+function runtimeOf(name) {
+  const server = servers.get(name);
+  if (!server || server.status !== "running") return { running: false };
+  const pid = (server.process && server.process.pid) || server.detachedPid || null;
+  return { running: true, pid, startedAt: server.startedAt || null };
+}
+
 function getServerInfo(name) {
   const server = servers.get(name);
   const dir = path.join(serversDir, name);
@@ -872,6 +881,7 @@ export default {
   saveServerProperties,
   getServerPort,
   getServerInfo,
+  runtimeOf,
   listFiles,
   readFile,
   writeFile,

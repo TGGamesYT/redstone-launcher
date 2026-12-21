@@ -18124,6 +18124,280 @@ ipcMain.handle("server:fromInstance", async (event, { fromId, to: serverName, ke
   } catch (e) { return { success: false, error: String(e && e.message || e) }; }
 });
 
+// ── Summary tabs ──────────────────────────────────────────────────────────
+//
+// What the Summary tab of an instance or a server shows: the things that are
+// not in its header and are otherwise spread over half a dozen tabs, or not
+// shown anywhere at all. Read from disk each time it is opened; nothing here
+// is kept.
+
+// How big a folder is, without blocking the process on a huge one: walked
+// with a yield every so often and given up past a file limit.
+async function folderBytes(dir, limit = 200000) {
+  let total = 0, seen = 0;
+  const stack = [dir];
+  while (stack.length) {
+    const d = stack.pop();
+    let ents = [];
+    try { ents = await fs.promises.readdir(d, { withFileTypes: true }); } catch { continue; }
+    for (const e of ents) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) stack.push(full);
+      else if (e.isFile()) { try { total += (await fs.promises.stat(full)).size; } catch { } }
+      if (++seen > limit) return { bytes: total, partial: true };
+    }
+  }
+  return { bytes: total, partial: false };
+}
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
+async function readNbtFile(file) {
+  const buf = await fs.promises.readFile(file);
+  const { parsed } = await nbt.parse(buf);
+  return nbt.simplify(parsed);
+}
+
+ipcMain.handle("instance:summary", async (event, { profileId } = {}) => {
+  try {
+    const profiles = await loadProfiles();
+    const p = profiles.find(x => String(x.id) === String(profileId));
+    if (!p) return { success: false, error: "No such instance" };
+    const root = instanceRoot(p.id);
+    const ls = (d) => { try { return fs.readdirSync(path.join(root, d), { withFileTypes: true }); } catch { return []; } };
+    const jars = ls("mods").filter(e => e.isFile());
+    const content = {
+      mods: jars.filter(e => /\.jar$/i.test(e.name)).length,
+      modsOff: jars.filter(e => /\.jar\.disabled$/i.test(e.name)).length,
+      waiting: jars.filter(e => /\.toupdate$/i.test(e.name)).length + ls("resourcepacks").filter(e => /\.toupdate$/i.test(e.name)).length,
+      resourcepacks: ls("resourcepacks").filter(e => e.isDirectory() || /\.zip$/i.test(e.name)).length,
+      shaderpacks: ls("shaderpacks").filter(e => e.isDirectory() || /\.zip$/i.test(e.name)).length,
+      worlds: ls("saves").filter(e => e.isDirectory()).length,
+      screenshots: ls("screenshots").filter(e => /\.(png|jpe?g)$/i.test(e.name)).length,
+      schematics: ls("schematics").filter(e => e.isFile()).length,
+    };
+    // Where the space goes.
+    const parts = {};
+    for (const d of ["mods", "saves", "resourcepacks", "shaderpacks", "screenshots", "config", "logs"]) {
+      parts[d] = (await folderBytes(path.join(root, d))).bytes;
+    }
+    const all = await folderBytes(root);
+    // The worlds played most recently.
+    const worlds = [];
+    for (const e of ls("saves").filter(x => x.isDirectory())) {
+      let name = e.name, last = 0, mode = null;
+      try {
+        const d = (await readNbtFile(path.join(root, "saves", e.name, "level.dat"))).Data || {};
+        name = d.LevelName || e.name; last = nbtLongToNumber(d.LastPlayed); mode = d.GameType;
+      } catch { try { last = fs.statSync(path.join(root, "saves", e.name)).mtimeMs; } catch { } }
+      worlds.push({ folder: e.name, name, last, mode });
+    }
+    worlds.sort((a, b) => b.last - a.last);
+    let latestShot = null;
+    try {
+      const shots = ls("screenshots").filter(e => /\.(png|jpe?g)$/i.test(e.name))
+        .map(e => ({ f: path.join(root, "screenshots", e.name), t: fs.statSync(path.join(root, "screenshots", e.name)).mtimeMs }))
+        .sort((a, b) => b.t - a.t);
+      if (shots[0]) latestShot = { url: pathToFileURL(shots[0].f).href, at: shots[0].t };
+    } catch { }
+    const play = loadPlaytime()[String(p.id)] || { total: 0, sessions: 0, last: null };
+    return {
+      success: true,
+      content, size: all.bytes, sizePartial: all.partial, parts,
+      worlds: worlds.slice(0, 3), latestShot,
+      play: { total: play.total || 0, sessions: play.sessions || 0, last: play.last || p.lastUsed || null },
+      setup: {
+        loader: p.loader || "vanilla", loaderVersion: p.loaderVersion || null, version: p.version,
+        ramMin: p.ramMin || null, ramMax: p.ramMax || null, launchArgs: p.launchArgs || "", javaPath: p.javaPath || null,
+        modpack: p.modpackName || (p.project && p.project.name) || null, keepUpdated: !!(p.packProject || p.keepProjectUpdated),
+        agents: Array.isArray(p.agents) ? p.agents.length : 0, unsup: !!p.unsup, copiedFrom: p.copiedFrom || null,
+      },
+    };
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
+
+// A server, as a host's panel shows one: whether it is up and for how long,
+// what it is using, its world, its settings, and its players -- everybody
+// who has joined, who is on now, who is an operator, whitelisted or banned.
+const parseProps = (text) => {
+  const out = {};
+  for (const line of String(text || "").split(/\r?\n/)) {
+    if (!line || line.startsWith("#")) continue;
+    const at = line.indexOf("=");
+    if (at > 0) out[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+  }
+  return out;
+};
+const dashed = (u) => { const s = String(u || "").replace(/-/g, "").toLowerCase(); return s.length === 32 ? `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20)}` : String(u || ""); };
+// Who is on, from the log of this run: each "joined the game" and "left the
+// game" in order.
+function onlineFromLog(root) {
+  const online = new Map();
+  let text = "";
+  try { text = fs.readFileSync(path.join(root, "logs", "latest.log"), "utf8"); } catch { return online; }
+  for (const line of text.split(/\r?\n/)) {
+    let m = /\]: (?:\[[^\]]*\] )?([A-Za-z0-9_]{1,16}) joined the game/.exec(line);
+    if (m) { const t = (/^\[(\d\d:\d\d:\d\d)\]/.exec(line) || [])[1] || null; online.set(m[1].toLowerCase(), { name: m[1], since: t }); continue; }
+    m = /\]: (?:\[[^\]]*\] )?([A-Za-z0-9_]{1,16}) left the game/.exec(line);
+    if (m) online.delete(m[1].toLowerCase());
+  }
+  return online;
+}
+async function processMemory(pid) {
+  if (!pid) return null;
+  try {
+    if (process.platform === "linux") {
+      const st = fs.readFileSync(`/proc/${pid}/status`, "utf8");
+      const kb = Number((/VmRSS:\s+(\d+)/.exec(st) || [])[1]);
+      return kb ? kb * 1024 : null;
+    }
+    const { execFile } = await import("child_process");
+    const run = (cmd, args) => new Promise((res) => execFile(cmd, args, { timeout: 3000, windowsHide: true }, (e, out) => res(e ? "" : String(out))));
+    if (process.platform === "win32") {
+      const out = await run("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"]);
+      const kb = Number(((out.split(",")[4] || "").replace(/[^\d]/g, "")));
+      return kb ? kb * 1024 : null;
+    }
+    const kb = Number((await run("ps", ["-o", "rss=", "-p", String(pid)])).trim());
+    return kb ? kb * 1024 : null;
+  } catch { return null; }
+}
+
+ipcMain.handle("server:summary", async (event, { name: serverName } = {}) => {
+  try {
+    const root = serverRoot(serverName);
+    if (!serverName || !fs.existsSync(path.join(root, "serverinfo.json"))) return { success: false, error: "No such server" };
+    const info = readJson(path.join(root, "serverinfo.json"), {});
+    let propsText = ""; try { propsText = fs.readFileSync(path.join(root, "server.properties"), "utf8"); } catch { }
+    const props = parseProps(propsText);
+    const level = props["level-name"] || "world";
+    const rt = serverManager.runtimeOf(serverName);
+    const online = rt.running ? onlineFromLog(root) : new Map();
+    // Everybody the server has seen: the name cache, and whoever has a
+    // player file in the world.
+    const people = new Map();
+    for (const u of readJson(path.join(root, "usercache.json"), [])) if (u && u.uuid) people.set(dashed(u.uuid), { uuid: dashed(u.uuid), name: u.name });
+    let datFiles = [];
+    try { datFiles = fs.readdirSync(path.join(root, level, "playerdata")).filter(f => /^[0-9a-f-]{36}\.dat$/i.test(f)); } catch { }
+    for (const f of datFiles) {
+      const uuid = dashed(f.replace(/\.dat$/i, ""));
+      const was = people.get(uuid) || { uuid, name: null };
+      let seen = 0; try { seen = fs.statSync(path.join(root, level, "playerdata", f)).mtimeMs; } catch { }
+      people.set(uuid, { ...was, hasData: true, seen });
+    }
+    const ops = readJson(path.join(root, "ops.json"), []);
+    const white = readJson(path.join(root, "whitelist.json"), []);
+    const banned = readJson(path.join(root, "banned-players.json"), []);
+    const has = (list, p) => list.some(x => x && (dashed(x.uuid) === p.uuid || (p.name && String(x.name).toLowerCase() === p.name.toLowerCase())));
+    // Somebody on now who is not in the cache yet still counts.
+    for (const o of online.values()) {
+      if (![...people.values()].some(p => p.name && p.name.toLowerCase() === o.name.toLowerCase())) people.set("name:" + o.name, { uuid: null, name: o.name });
+    }
+    const players = [];
+    for (const p of people.values()) {
+      let playTime = null, deaths = null;
+      if (p.uuid) {
+        const st = readJson(path.join(root, level, "stats", `${p.uuid}.json`), null);
+        const c = st && st.stats && st.stats["minecraft:custom"];
+        if (c) { playTime = c["minecraft:play_time"] ?? c["minecraft:play_one_minute"] ?? null; deaths = c["minecraft:deaths"] ?? 0; }
+      }
+      const on = p.name ? online.get(p.name.toLowerCase()) : null;
+      players.push({
+        uuid: p.uuid, name: p.name || (p.uuid || "").slice(0, 8), online: !!on, onlineSince: on ? on.since : null,
+        op: has(ops, p), whitelisted: has(white, p), banned: has(banned, p), hasData: !!p.hasData,
+        lastSeen: p.seen || null, playTicks: playTime, deaths,
+      });
+    }
+    players.sort((a, b) => (b.online - a.online) || ((b.lastSeen || 0) - (a.lastSeen || 0)) || String(a.name).localeCompare(String(b.name)));
+    // The world.
+    let world = { name: level, exists: fs.existsSync(path.join(root, level, "level.dat")) };
+    if (world.exists) {
+      try {
+        const d = (await readNbtFile(path.join(root, level, "level.dat"))).Data || {};
+        const seed = d.WorldGenSettings && d.WorldGenSettings.seed != null ? d.WorldGenSettings.seed : d.RandomSeed;
+        world = {
+          ...world, levelName: d.LevelName || level, version: (d.Version && d.Version.Name) || null,
+          seed: seed != null ? String(Array.isArray(seed) ? BigInt.asIntN(64, (BigInt(seed[0]) << 32n) | BigInt(seed[1] >>> 0)) : seed) : null,
+          ticks: nbtLongToNumber(d.Time), hardcore: !!d.hardcore, difficulty: d.Difficulty, gameType: d.GameType,
+          spawn: [d.SpawnX, d.SpawnY, d.SpawnZ].every(v => v != null) ? [d.SpawnX, d.SpawnY, d.SpawnZ] : null,
+        };
+      } catch { }
+      let bytes = 0;
+      for (const dir of [level, `${level}_nether`, `${level}_the_end`]) bytes += (await folderBytes(path.join(root, dir))).bytes;
+      world.bytes = bytes;
+    }
+    const jarCount = (d) => { try { return fs.readdirSync(path.join(root, d)).filter(f => /\.jar$/i.test(f)).length; } catch { return 0; } };
+    const xmx = (/-Xmx(\d+)([mMgG])/.exec(info.launchArgs || "") || []);
+    return {
+      success: true,
+      name: serverName, type: info.type, version: info.version, icon: info.icon || "",
+      running: !!rt.running, startedAt: rt.startedAt || null,
+      memory: rt.running ? await processMemory(rt.pid) : null,
+      memoryMax: xmx[1] ? Number(xmx[1]) * (/g/i.test(xmx[2]) ? 1073741824 : 1048576) : null,
+      port: Number(props["server-port"]) || 25565,
+      props: {
+        motd: props.motd || "", maxPlayers: Number(props["max-players"]) || 20, onlineMode: props["online-mode"] !== "false",
+        whitelist: props["white-list"] === "true", pvp: props.pvp !== "false", difficulty: props.difficulty || null,
+        gamemode: props.gamemode || null, viewDistance: Number(props["view-distance"]) || null, hardcore: props.hardcore === "true",
+      },
+      world, players, onlineCount: [...online.values()].length,
+      content: { mods: jarCount("mods"), plugins: jarCount("plugins"), resourcepacks: (() => { try { return fs.readdirSync(packDir(serverName)).filter(f => /\.zip$/i.test(f)).length; } catch { return 0; } })() },
+      size: (await folderBytes(root)).bytes,
+    };
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
+
+// One player, from their file in the world: health, food, experience, where
+// they are, and what they carry -- inventory, armour, off hand, ender chest.
+// Item stacks are given as the game writes them (id and count), whichever
+// of the old or new formats the world is in.
+ipcMain.handle("server:player", async (event, { name: serverName, uuid } = {}) => {
+  try {
+    const root = serverRoot(serverName);
+    const props = parseProps((() => { try { return fs.readFileSync(path.join(root, "server.properties"), "utf8"); } catch { return ""; } })());
+    const level = props["level-name"] || "world";
+    const id = dashed(uuid);
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return { success: false, error: "No such player" };
+    const file = path.join(root, level, "playerdata", `${id}.dat`);
+    if (!fs.existsSync(file)) return { success: false, error: "This player has no file in the world yet" };
+    const d = await readNbtFile(file);
+    const stack = (it) => {
+      if (!it || !it.id) return null;
+      const comp = it.components || {};
+      const tag = it.tag || {};
+      const custom = comp["minecraft:custom_name"] || (tag.display && tag.display.Name) || null;
+      let label = null;
+      if (custom) { try { const j = JSON.parse(custom); label = typeof j === "string" ? j : (j.text || null); } catch { label = String(custom); } }
+      const ench = comp["minecraft:enchantments"] || tag.Enchantments || tag.StoredEnchantments || comp["minecraft:stored_enchantments"];
+      const enchanted = !!(ench && ((ench.levels && Object.keys(ench.levels).length) || (Array.isArray(ench) && ench.length) || (typeof ench === "object" && !ench.levels && Object.keys(ench).length)));
+      return { id: String(it.id), count: Number(it.count ?? it.Count ?? 1) || 1, label, enchanted };
+    };
+    const slots = {};
+    for (const it of Array.isArray(d.Inventory) ? d.Inventory : []) {
+      const s = stack(it);
+      if (s) slots[Number(it.Slot)] = s;
+    }
+    // 1.21.5 moved armour and the off hand out of the inventory list.
+    const eq = d.equipment || {};
+    const armor = {
+      head: stack(eq.head) || slots[103] || null, chest: stack(eq.chest) || slots[102] || null,
+      legs: stack(eq.legs) || slots[101] || null, feet: stack(eq.feet) || slots[100] || null,
+    };
+    const offhand = stack(eq.offhand) || slots[-106] || null;
+    const main = Array.from({ length: 36 }, (_, i) => slots[i] || null);
+    const ender = Array.from({ length: 27 }, () => null);
+    for (const it of Array.isArray(d.EnderItems) ? d.EnderItems : []) { const s = stack(it); if (s && it.Slot >= 0 && it.Slot < 27) ender[it.Slot] = s; }
+    const pos = Array.isArray(d.Pos) ? d.Pos.map(v => Math.round(v * 10) / 10) : null;
+    const dim = String(d.Dimension ?? "minecraft:overworld").replace(/^minecraft:/, "");
+    return {
+      success: true,
+      health: d.Health ?? null, food: d.foodLevel ?? null, saturation: d.foodSaturationLevel ?? null,
+      xpLevel: d.XpLevel ?? 0, xpProgress: d.XpP ?? 0, gameMode: d.playerGameType ?? null,
+      pos, dimension: dim === "0" ? "overworld" : dim === "-1" ? "the_nether" : dim === "1" ? "the_end" : dim,
+      selected: d.SelectedItemSlot ?? 0, main, armor, offhand, ender,
+      version: d.DataVersion ?? null,
+    };
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
+
 // A server, zipped: its folder less the logs and the old run's leftovers.
 ipcMain.handle("server:export", async (event, { name: serverName } = {}) => {
   try {

@@ -266,11 +266,17 @@
         <button id="relayStop" style="padding:4px 10px;">Stop</button>
       </div>
       <div class="srv-tabs tabstrip">
+        <button class="srv-tab" data-tab="summary">Summary</button>
         <button class="srv-tab active" data-tab="console">Console</button>
         <button class="srv-tab" data-tab="join">Join</button>
         <button class="srv-tab" data-tab="files">Files</button>
         <button class="srv-tab" data-tab="mods" id="srvModsTab" style="display:none;">Mods</button>
         <button class="srv-tab" data-tab="resourcepacks">Resource Packs</button>
+      </div>
+      <!-- The host's panel: status, players and what they carry, the world,
+           the settings. Drawn by frontend/summary.js. -->
+      <div class="srv-panel" data-panel="summary">
+        <div id="srvSummary" style="flex:1; min-height:0; overflow-y:auto; padding-right:4px;"></div>
       </div>
       <div class="srv-panel active" data-panel="console">
         <div id="console"></div>
@@ -751,6 +757,19 @@
       if (name === 'mods') loadServerMods();
       if (name === 'resourcepacks') loadServerPacks();
       if (name === 'join' && selectedServer && window.ServerJoin) window.ServerJoin.render(selectedServer.name, $('joinBody'));
+      if (name === 'summary' && selectedServer) {
+        const srvName = selectedServer.name;
+        const draw = () => {
+          if (!window.Summary || !selectedServer || selectedServer.name !== srvName) return;
+          window.Summary.server($('srvSummary'), srvName, {
+            goTab: (t) => selectTab(t, true),
+            editProperties: () => { selectTab('files', true); openFile('server.properties', 'server.properties'); },
+          });
+        };
+        // Opened from the address, this runs before summary.js (further down
+        // the page) has loaded.
+        if (window.Summary || document.readyState === 'complete') draw(); else window.addEventListener('load', draw, { once: true });
+      }
       if (push && selectedServer) {
         const u = location.pathname + '?srv=' + encodeURIComponent(selectedServer.name) + '&tab=' + encodeURIComponent(name);
         history.pushState({ srvDetail: selectedServer.name, tab: name }, '', u);
@@ -2055,6 +2074,7 @@
   <script src="remod.js"></script>
   <script src="updateall.js"></script>
   <script src="iconpicker.js"></script>
+  <script src="summary.js"></script>
   <script src="fitheight.js"></script>
   <script src="modpack-install.js"></script>
   <script src="plugins.js"></script>

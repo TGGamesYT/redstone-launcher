@@ -3223,7 +3223,7 @@
         // ninth. Asked of the main process rather than guessed from a .git
         // folder, because a project can sit anywhere inside a repository
         // and only git knows where the top of one is.
-        const tabs = ["Logs", "Resourcepacks", "Mods", "Shaderpacks", "Schematics", "Worlds", "Servers", "Screenshots", "Files"];
+        const tabs = ["Summary", "Logs", "Resourcepacks", "Mods", "Shaderpacks", "Schematics", "Worlds", "Servers", "Screenshots", "Files"];
         // Shaders and Schematics are each only shown with the mod that uses
         // them, or the folder it reads (backend/helper-mods.js): a Shaders tab
         // on an instance that cannot load a shader pack offered nothing that
@@ -5529,7 +5529,7 @@
           const isModded = (profile.loader || "vanilla").toLowerCase() !== "vanilla";
           // Git is only in the list at all when the project really is a
           // clone, so by the time it is here the question has been answered.
-          let alwaysVisible = ["logs", "servers", "worlds", "files", "resourcepacks", "git"].includes(tName)
+          let alwaysVisible = ["summary", "logs", "servers", "worlds", "files", "resourcepacks", "git"].includes(tName)
             || (tName === "mods" && isModded);
           let exists = alwaysVisible ? true
             : tName === "shaderpacks" ? !!(features.shaderMod || features.shaderpacks)
@@ -5586,7 +5586,17 @@
             if (!refreshing) tabContent.innerHTML = "Loading...";
             logsEl.style.display = "none";
 
-            if (tab.toLowerCase() === "logs") {
+            if (tabName === "summary") {
+              // What is in it, how much it has been played, where the space
+              // goes, how it is set up (frontend/summary.js).
+              if (window.Summary) {
+                const into = document.createElement("div");
+                await window.Summary.instance(into, profile, { goTab: (t) => tabButtons[t] && tabButtons[t].click() });
+                if (!ensureStillActive()) return;
+                tabContent.innerHTML = "";
+                tabContent.appendChild(into);
+              }
+            } else if (tab.toLowerCase() === "logs") {
               tabContent.classList.add("logs-active");
               logsEl.style.display = "block";
               tabContent.innerHTML = "";
@@ -7033,6 +7043,7 @@
   <script src="onboarding.js"></script>
   <script src="notifications.js"></script>
   <script src="iconpicker.js"></script>
+  <script src="summary.js"></script>
   <script src="skinstill.js"></script>
 </body>
 

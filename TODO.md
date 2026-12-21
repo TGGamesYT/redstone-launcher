@@ -46,6 +46,22 @@ started.
       far along, and the list of what it is working through, each marked
       done, under way, waiting or failed. Reported to the main process
       (activity:report), so it carries on across pages.
+- [x] **Summary tabs.** First of each instance's and server's tabs (the
+      default tab is still Logs / Console).
+      - A server's is a host's panel: up or not and for how long, the address
+        to copy, players on of the max, memory in use of what it may use, the
+        MOTD; every player who has joined (online first, with OP, whitelist
+        and ban marks, play time and deaths from the world's stats, filters
+        for each); the world (name, seed to copy, age, difficulty, spawn,
+        size); its settings; its content. A player opens to their health,
+        food, level, game mode, where they are, and what they carry --
+        armour, off hand, inventory with the held slot, ender chest, each
+        item drawn from its model, enchanted ones glowing -- with kick, op,
+        whitelist, ban and game mode sent as commands while it is up.
+      - An instance's: what is in it (each opens its tab), mods waiting for a
+        build, play time and sessions, where its disk space goes, its setup
+        (loader version, memory, Java, arguments, the pack it came from),
+        its latest worlds and screenshot.
 
 ---
 
