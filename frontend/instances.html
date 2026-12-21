@@ -2190,8 +2190,21 @@
         (async () => {
           let done = 0;
           const missed = [];
-          for (const x of extrasFrom) {
-            try {
+          // Shown in the title bar's pill while it goes on, whatever page
+          // you are on by then.
+          const key = `add:${newProfile.id}`;
+          const items = extrasFrom.map(x => ({ title: x.title, state: 'waiting' }));
+          const tell = (i, extra) => ipcRenderer.send('activity:report', {
+            key, kind: 'instance', id: String(newProfile.id), title: 'Adding what you picked',
+            label: i < extrasFrom.length ? extrasFrom[i].title : 'Finishing', current: i, total: extrasFrom.length, items, ...(extra || {}),
+          });
+          for (const [i, x] of extrasFrom.entries()) {
+            items[i].state = 'now';
+            tell(i);
+            const before = done;
+            // Once round: a `continue` inside ends this, not the loop, so
+            // the line after still says how it went.
+            do try {
               // A schematic was downloaded already, into a folder of its
               // own until there was an instance to put it in.
               if (x.type === 'schematic') {
@@ -2209,8 +2222,10 @@
                 : await ipcRenderer.invoke('mod-download', { server: false, id: newProfile.id, fileUrl: got.url, projectType: x.type });
               if (r && r.success === false) { missed.push(x.title); continue; }
               done++;
-            } catch { missed.push(x.title); }
+            } catch { missed.push(x.title); } while (false);
+            items[i].state = done > before ? 'done' : 'failed';
           }
+          ipcRenderer.send('activity:report', { key, done: true });
           if (window.notify) {
             if (done) window.notify(`Added ${done} item${done === 1 ? '' : 's'} to the new instance`, 'success');
             if (missed.length) window.notify(`Not added (no build for this version, or the download failed): ${missed.join(', ')}`, 'error');

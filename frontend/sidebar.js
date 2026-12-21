@@ -1173,6 +1173,18 @@ function instanceBarStyle() {
         overflow:hidden; display:none; }
       .ib-bar.on { display:block; }
       .ib-bar > i { display:block; height:100%; background:var(--base-color); transition:width 0.2s ease; }
+      /* What an install is working through, under its row: each thing with
+         whether it is done, under way, waiting or failed. */
+      .ib-items { display:none; margin:6px 0 0; padding:0; list-style:none; font-size:11px; max-height:132px; overflow-y:auto; }
+      .ib-items.on { display:block; }
+      .ib-items li { display:flex; align-items:center; gap:6px; padding:1px 0; opacity:0.7; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      .ib-items li .material-icons { font-size:13px; flex:0 0 13px; }
+      .ib-items li.now { opacity:1; font-weight:600; }
+      .ib-items li.now .material-icons { animation:ib-spin 1s linear infinite; }
+      .ib-items li.done { opacity:0.55; }
+      .ib-items li.failed { color:#ff8a8a; opacity:0.9; }
+      @keyframes ib-spin { to { transform:rotate(360deg); } }
+      .ib-row.act { align-items:flex-start; }
       .ib-act { flex:0 0 auto; border:none; background:rgba(255,0,0,0.55); color:var(--text-color);
         border-radius:var(--border-radius); padding:5px 8px; cursor:pointer; font:inherit; font-size:11px;
         user-select:none; white-space:nowrap; transition:background 0.15s ease; }
@@ -1236,7 +1248,8 @@ async function createInstanceInfoBar(container) {
     document.addEventListener("mousedown", (e) => { if (open && !wrap.contains(e.target)) setOpen(false); });
     document.addEventListener("keydown", (e) => { if (open && e.key === "Escape") setOpen(false); });
 
-    async function nameOf(id) {
+    async function nameOf(id, kind) {
+        if (kind === "server") return id;
         if (names.has(id)) return names.get(id);
         let n = null;
         try { const p = await ipcRenderer.invoke("get-profile-by-id", id); n = p && p.name; } catch { /* gone */ }
@@ -1252,6 +1265,10 @@ async function createInstanceInfoBar(container) {
         return (n / 1048576).toFixed(1) + " MB";
     };
     function statusOf(e) {
+        if (e.activity) {
+            const n = Number.isFinite(e.current) && Number.isFinite(e.total) && e.total > 0 ? ` (${Math.min(e.current + 1, e.total)} of ${e.total})` : "";
+            return `${e.title}${n}${e.label ? ` — ${e.label}` : ""}`;
+        }
         if (!e.starting) return "Running";
         const { label, current, total, bytes } = e;
         if (Number.isFinite(current) && Number.isFinite(total) && total > 0) {
@@ -1259,13 +1276,17 @@ async function createInstanceInfoBar(container) {
         }
         return label || "Getting ready";
     }
-    const fractionOf = (e) => (e.starting && Number.isFinite(e.current) && Number.isFinite(e.total) && e.total > 0
+    const fractionOf = (e) => ((e.starting || e.activity) && Number.isFinite(e.current) && Number.isFinite(e.total) && e.total > 0
         ? Math.max(0, Math.min(1, e.current / e.total)) : null);
 
     // Read both lists and fold them into one. An instance that is starting AND
     // already has a process is running: the starting entry is dropped the
     // moment the game is up, but the two calls are not atomic.
+    // What is being installed (activity:report in the main process): kept
+    // here as it arrives, so a frame of progress is not a round trip.
+    let acts = null;
     async function read() {
+        if (acts == null) { try { acts = await ipcRenderer.invoke("activity:list") || []; } catch { acts = []; } }
         let running = [], starting = [];
         try { running = await ipcRenderer.invoke("get-running-instances") || []; } catch { /* ignore */ }
         try { starting = await ipcRenderer.invoke("get-launching-instances") || []; } catch { /* older build */ }
@@ -1278,17 +1299,24 @@ async function createInstanceInfoBar(container) {
                 label: s.label, current: s.current, total: s.total, bytes: s.bytes,
             });
         }
+        for (const a of acts || []) {
+            out.push({
+                id: String(a.id), pid: null, starting: false, activity: true, key: a.key, kind: a.kind || "instance",
+                title: a.title || "Installing", label: a.label || "", current: a.current, total: a.total, items: a.items || [],
+            });
+        }
         return out;
     }
+    ipcRenderer.on("activity", (_e, list) => { acts = Array.isArray(list) ? list : []; refreshInstances(true); });
 
     // What makes a row its own row: one per process, and one for a launch that
     // has no process yet.
-    const rowKey = (e) => `${e.id}#${e.pid == null ? "starting" : e.pid}`;
+    const rowKey = (e) => (e.activity ? `act#${e.key}` : `${e.id}#${e.pid == null ? "starting" : e.pid}`);
 
     // Make a row, once. Everything after that is setRow().
-    function makeRow(id) {
+    function makeRow(id, kind, isActivity) {
         const row = document.createElement("div");
-        row.className = "ib-row";
+        row.className = "ib-row" + (isActivity ? " act" : "");
         const img = document.createElement("img");
         img.alt = "";
         const mid = document.createElement("div");
@@ -1301,21 +1329,48 @@ async function createInstanceInfoBar(container) {
         bar.className = "ib-bar";
         const fill = document.createElement("i");
         bar.appendChild(fill);
-        mid.append(n, st, bar);
+        const items = document.createElement("ul");
+        items.className = "ib-items";
+        mid.append(n, st, bar, items);
         const act = document.createElement("div");   // see the pill above
         act.className = "ib-act";
         act.setAttribute("role", "button");
         act.tabIndex = 0;
-        row.append(img, mid, act);
+        row.append(img, mid);
+        if (!isActivity) row.appendChild(act);
         row.onclick = () => {
             setOpen(false);
-            goToPage(`instances.html?i=${encodeURIComponent(id)}`);
+            goToPage(kind === "server" ? `server.html?srv=${encodeURIComponent(id)}` : `instances.html?i=${encodeURIComponent(id)}`);
         };
-        ipcRenderer.invoke("get-profile-by-id", id).then(p => {
+        (kind === "server" ? ipcRenderer.invoke("get-server-info", id) : ipcRenderer.invoke("get-profile-by-id", id)).then(p => {
             if (p && window.instanceIconInto) window.instanceIconInto(img, p);
             else img.style.visibility = "hidden";
         }).catch(() => { img.style.visibility = "hidden"; });
-        return { row, n, st, bar, fill, act };
+        return { row, n, st, bar, fill, act, items };
+    }
+
+    const ITEM_ICON = { done: "check", now: "autorenew", failed: "close", waiting: "schedule", skipped: "remove" };
+    function setItems(r, e) {
+        const list = e.activity ? (e.items || []) : [];
+        r.items.classList.toggle("on", list.length > 0);
+        const key = JSON.stringify(list);
+        if (r.items.dataset.was === key) return;
+        r.items.dataset.was = key;
+        r.items.innerHTML = "";
+        for (const it of list) {
+            const li = document.createElement("li");
+            li.className = it.state || "waiting";
+            const ic = document.createElement("i");
+            ic.className = "material-icons";
+            ic.textContent = ITEM_ICON[it.state] || "schedule";
+            const t = document.createElement("span");
+            t.textContent = it.title;
+            li.append(ic, t);
+            r.items.appendChild(li);
+        }
+        // The one under way in view.
+        const now = r.items.querySelector("li.now");
+        if (now) now.scrollIntoView({ block: "nearest" });
     }
 
     function setRow(r, e, name) {
@@ -1325,6 +1380,8 @@ async function createInstanceInfoBar(container) {
         const frac = fractionOf(e);
         r.bar.classList.toggle("on", frac != null);
         if (frac != null) r.fill.style.width = (frac * 100).toFixed(1) + "%";
+        setItems(r, e);
+        if (e.activity) return;              // nothing to stop: it finishes by itself
         const label = e.starting ? "Cancel" : "Stop";
         if (r.act.textContent !== label) r.act.textContent = label;
         r.act.onclick = async (ev) => {
@@ -1350,12 +1407,13 @@ async function createInstanceInfoBar(container) {
         // ── the pill ──
         const any = entries.length > 0;
         pill.classList.toggle("flat", !any);
-        dot.className = any ? ("ib-dot" + (entries.some(e => e.starting) ? " busy" : "")) : "";
+        dot.className = any ? ("ib-dot" + (entries.some(e => e.starting || e.activity) ? " busy" : "")) : "";
         dot.style.display = any ? "" : "none";
         caret.style.display = any ? "" : "none";
+        const games = entries.filter(e => !e.activity).length, installing = entries.length - games;
         const text = !any ? "No running instances"
-            : entries.length === 1 ? await nameOf(entries[0].id)
-                : `${entries.length} instances`;
+            : entries.length === 1 ? await nameOf(entries[0].id, entries[0].kind)
+                : [games ? `${games} instance${games === 1 ? "" : "s"}` : null, installing ? `${installing} installing` : null].filter(Boolean).join(" · ");
         if (pillText.textContent !== text) pillText.textContent = text;
         pill.title = entries.length === 1 ? statusOf(entries[0]) : "";
         if (!any) setOpen(false);
@@ -1363,7 +1421,7 @@ async function createInstanceInfoBar(container) {
         // One bar for everything starting at once: the furthest along, since
         // that is the one about to finish. No text -- the pop-down says what
         // each of them is doing.
-        const busy = entries.filter(e => e.starting);
+        const busy = entries.filter(e => e.starting || e.activity);
         const fracs = busy.map(fractionOf).filter(f => f != null);
         progress.classList.toggle("on", busy.length > 0);
         progress.classList.toggle("guess", busy.length > 0 && !fracs.length);
@@ -1382,16 +1440,16 @@ async function createInstanceInfoBar(container) {
         // Two of the same instance need telling apart, so they are numbered in
         // the order they were started. One on its own is just its name.
         const seen = new Map();
-        for (const e of entries) seen.set(e.id, (seen.get(e.id) || 0) + 1);
+        for (const e of entries) if (!e.activity) seen.set(e.id, (seen.get(e.id) || 0) + 1);
         const nth = new Map();
 
         let prev = null;
         for (const e of entries) {
             const key = rowKey(e);
             let r = rows.get(key);
-            if (!r) { r = makeRow(e.id); rows.set(key, r); }
-            let name = await nameOf(e.id);
-            if (seen.get(e.id) > 1) {
+            if (!r) { r = makeRow(e.id, e.kind, !!e.activity); rows.set(key, r); }
+            let name = await nameOf(e.id, e.kind);
+            if (!e.activity && seen.get(e.id) > 1) {
                 const n = (nth.get(e.id) || 0) + 1;
                 nth.set(e.id, n);
                 name = `${name} (${n})`;
@@ -1407,7 +1465,8 @@ async function createInstanceInfoBar(container) {
 
     const same = (a, b) => a.length === b.length && a.every((x, i) =>
         x.id === b[i].id && x.pid === b[i].pid && x.starting === b[i].starting
-        && x.label === b[i].label && x.current === b[i].current && x.total === b[i].total);
+        && x.label === b[i].label && x.current === b[i].current && x.total === b[i].total
+        && x.key === b[i].key && JSON.stringify(x.items || null) === JSON.stringify(b[i].items || null));
 
     async function refreshInstances(force) {
         const next = await read();

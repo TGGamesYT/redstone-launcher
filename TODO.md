@@ -37,6 +37,15 @@ started.
       each can be left out. Made, the kept ones come across with the mods'
       config (and defaultconfigs, kubejs, scripts), the first world kept is
       the one it runs, and the packs go on the list it hands to players.
+- [x] **The running pill did not show installs.** It now shows what is
+      being installed beside what is running: what was picked for a new
+      instance being downloaded, a new server being set up (its jar, what
+      came across, each thing added), and an instance's mods being moved
+      after a version change (from the migration itself). The pill says
+      "N installing" with its progress bar; opened, each has its step, how
+      far along, and the list of what it is working through, each marked
+      done, under way, waiting or failed. Reported to the main process
+      (activity:report), so it carries on across pages.
 
 ---
 

@@ -1735,6 +1735,21 @@
           const all = (carried && Array.isArray(carried.extras)) ? carried.extras : [];
           const copyOf = carried && carried.copyOf ? carried.copyOf : null;
           const fromInst = carried && carried.fromInstance ? carried.fromInstance : null;
+          // Shown in the title bar's pill while it is made: the jar, what
+          // comes across, and each thing added, wherever you are by then.
+          const actKey = `add:server:${name}`;
+          const toAdd = all.filter(x => !x.copy && !x.local);
+          const actItems = [
+            { title: 'The server itself', state: 'now' },
+            ...((copyOf || fromInst) ? [{ title: copyOf ? `From ${copyOf.name}` : `From ${fromInst.name}`, state: 'waiting' }] : []),
+            ...toAdd.map(x => ({ title: x.title, state: 'waiting' })),
+          ];
+          const tellAct = (label, at) => ipcRenderer.send('activity:report', {
+            key: actKey, kind: 'server', id: name, title: 'Setting the server up', label,
+            current: at, total: actItems.length, items: actItems,
+          });
+          const mark = (title, state) => { const it = actItems.find(i => i.title === title && i.state !== 'done' && i.state !== 'failed'); if (it) it.state = state; };
+          tellAct(`Downloading ${typeLabel} ${profile.version}`, 0);
           try {
             const r = await ipcRenderer.invoke('make-server', {
               name, version: profile.version, type,
@@ -1743,6 +1758,8 @@
               jarPath: profile.jarPath || undefined,
             });
             if (r && r.error) throw new Error(r.error);
+            mark('The server itself', 'done');
+            if (copyOf || fromInst) { mark(copyOf ? `From ${copyOf.name}` : `From ${fromInst.name}`, 'now'); tellAct('Bringing its files across', 1); }
             // Started from a plugin or a mod: put it in, which is the whole
             // reason that project was picked.
             // Plugin updaters switched on on the last page.
@@ -1796,10 +1813,15 @@
             // And what was added on the last page, one after another so a
             // miss names the one that missed.
             const added = [], missed = [];
-            for (const x of all.filter(x => !x.copy && !x.local)) {
+            if (copyOf || fromInst) mark(copyOf ? `From ${copyOf.name}` : `From ${fromInst.name}`, 'done');
+            for (const [i, x] of toAdd.entries()) {
+              mark(x.title, 'now');
+              tellAct(x.title, actItems.length - toAdd.length + i);
               const got = await installCarried(name, type, profile.version, { source: x.source, projectId: x.id, projectTitle: x.title });
               (got ? added : missed).push(x.title);
+              mark(x.title, got ? 'done' : 'failed');
             }
+            ipcRenderer.send('activity:report', { key: actKey, done: true });
             await loadServers();
             const made = (await ipcRenderer.invoke('list-servers') || []).find(x => x.name === name);
             if (made) openDetail(made);
@@ -1807,6 +1829,7 @@
             if (window.notify) notify(withWhat ? `"${name}" is ready, with ${withWhat}.` : `"${name}" is ready.`, 'success');
             if (missed.length && window.notify) notify(`No build for this server: ${missed.join(', ')}`, 'error');
           } catch (e) {
+            ipcRenderer.send('activity:report', { key: actKey, done: true });
             // What goes wrong here is a version a server kind has no build
             // for, which is worth saying rather than dropping the whole flow.
             const why = e.message || String(e);

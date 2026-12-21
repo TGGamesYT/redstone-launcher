@@ -1967,6 +1967,47 @@ ipcMain.handle("get-selected-player", () => storage.get("selectedPlayerId", null
 // told to every page so the instances list and the sidebar can show it.
 // A server left half-way through its creator, kept apart from an
 // instance's: the two are shown on their own pages and can both be waiting.
+// ── What is being installed, for the running-instances pill ──────────────
+//
+// Downloading what was picked for a new instance or server, moving an
+// instance's mods to the version it was changed to: work that goes on after
+// the page that started it is left, with nowhere to see it. Each is an
+// activity -- whose it is, what it is doing, how far along, and the list of
+// what it is working through -- reported here and handed to every window,
+// where the title bar's pill shows it the way it shows a game starting.
+const activities = new Map();
+const tellActivities = () => { try { sendEverywhere("activity", [...activities.values()]); } catch { } };
+function reportActivity(a) {
+  if (!a || !a.key) return;
+  if (a.done) activities.delete(String(a.key));
+  else activities.set(String(a.key), { ...(activities.get(String(a.key)) || {}), ...a, key: String(a.key), at: Date.now() });
+  tellActivities();
+}
+ipcMain.on("activity:report", (event, a) => reportActivity(a));
+ipcMain.handle("activity:list", () => [...activities.values()]);
+// A version change, as the migration reports it.
+function noteMigrate(m) {
+  if (!m || m.profileId == null) return;
+  const key = `migrate:${m.profileId}`;
+  if (m.done) return reportActivity({ key, done: true });
+  const was = activities.get(key) || { items: [] };
+  const items = (was.items || []).slice();
+  if (m.file) {
+    const at = items.findIndex(i => i.title === m.file);
+    const state = m.state === "checking" ? "now" : m.state === "downloading" ? "now"
+      : m.state === "updated" ? "done" : m.state === "failed" ? "failed" : m.state === "deferred" ? "waiting" : "skipped";
+    if (at >= 0) items[at] = { ...items[at], state }; else items.push({ title: m.file, state });
+    for (const i of items) if (i.state === "now" && i.title !== m.file) i.state = "skipped";
+  }
+  reportActivity({
+    key, kind: "instance", id: String(m.profileId),
+    title: `Moving its mods to ${m.version}`,
+    label: m.file ? `${m.state === "downloading" ? "Downloading" : m.state === "checking" ? "Checking" : "Done"} ${m.file}` : "Looking at its mods",
+    current: Number.isFinite(m.n) ? m.n : was.current, total: Number.isFinite(m.total) ? m.total : was.total,
+    items: items.slice(-40),
+  });
+}
+
 ipcMain.handle("serverDraft:get", () => storage.get("serverDraft", null));
 ipcMain.handle("serverDraft:set", (event, draft) => {
   if (draft && typeof draft === "object") storage.set("serverDraft", draft);
@@ -17468,7 +17509,13 @@ async function requiredDepsSatisfiable(dependencies, gameVersion, loader, requir
 // are set aside as ".toupdate".
 async function migrateContentToVersion(profileId, gameVersion, loader, onStep) {
   const report = { updated: [], deferred: [], unchanged: [] };
-  const step = (m) => { try { if (onStep) onStep(m); } catch { } };
+  // How many there are to look at, so whatever shows this can say how far
+  // along it is.
+  let total = 0, n = 0;
+  for (const tab of VERSIONED_TABS) {
+    try { total += fs.readdirSync(path.join(instanceRoot(profileId), tab)).filter(f => !f.endsWith(TOUPDATE_SUFFIX) && /\.jar(\.disabled)?$/i.test(f)).length; } catch { }
+  }
+  const step = (m) => { try { if (m && m.state === "checking") n++; if (onStep) onStep({ ...m, n, total }); } catch { } };
   for (const tab of VERSIONED_TABS) {
     const dir = path.join(instanceRoot(profileId), tab);
     if (!fs.existsSync(dir)) continue;
@@ -17766,7 +17813,7 @@ async function changeInstanceVersion(profileId, newVersion, { background = false
     saveProfiles(raw);
     // The instance says its new version straight away.
     broadcastProfiles(await loadProfiles());
-    const tell = (m) => { try { sendEverywhere("instance-migrate", { profileId, version: newVersion, ...m }); } catch { } };
+    const tell = (m) => { try { const x = { profileId, version: newVersion, ...m }; sendEverywhere("instance-migrate", x); noteMigrate(x); } catch { } };
     const migrate = async () => {
       tell({ start: true });
       let report = null;
@@ -18154,7 +18201,7 @@ ipcMain.handle("instance:copyFrom", async (event, { fromId, toId, keep } = {}) =
     }
     const moved = src.version !== dst.version || (src.loader || "vanilla") !== (dst.loader || "vanilla");
     if (moved) {
-      const tell = (m) => { try { sendEverywhere("instance-migrate", { profileId: dst.id, version: dst.version, ...m }); } catch { } };
+      const tell = (m) => { try { const x = { profileId: dst.id, version: dst.version, ...m }; sendEverywhere("instance-migrate", x); noteMigrate(x); } catch { } };
       (async () => {
         tell({ start: true });
         let report = null;
