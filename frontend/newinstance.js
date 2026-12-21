@@ -1562,9 +1562,14 @@
     const loaderName = LOADER_NAMES[loader] || loader;
     const autoName = pre.name || `${loaderName} ${version}`;
 
+    // A copy of an instance (its menu's "Copy instance…") is this same page,
+    // filled in from the original: its mods are the list, each can be left
+    // out, and the version and loader can be changed like any other.
+    const copyOf = pre.copyOf || null;
     const { card, list } = shell(
-      'Ready to make it',
-      'Give it a name and an icon, or leave them and they will be filled in.',
+      copyOf ? `A copy of ${copyOf.name}` : 'Ready to make it',
+      copyOf ? 'Everything in it comes across -- worlds, configs, settings. Leave out what you do not want, add more, or change the version or loader.'
+        : 'Give it a name and an icon, or leave them and they will be filled in.',
       { onBack: opts.onBack, wide: true }
     );
     list.className = 'ni-fin';
@@ -1945,7 +1950,7 @@
     // ── the buttons ──
     const actions = card.querySelector('.ni-actions');
     const make = document.createElement('button');
-    make.textContent = opts.pack ? 'Install it' : 'Create';
+    make.textContent = opts.pack ? 'Install it' : copyOf ? 'Make the copy' : 'Create';
     make.style.background = 'var(--base-color)';
     make.onclick = async () => {
       if (opts.server && loader === 'custom' && !jarPath) {

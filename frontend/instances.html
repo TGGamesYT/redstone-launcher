@@ -1469,8 +1469,12 @@
             // A dev mod chosen in the Developer creator goes in once the
             // instance exists, the same moment the mod above would.
             modalCreateBtn._prefillDevMod = (from && from.devMod) || null;
-            // Mods, resource packs and shaders added on the last page.
-            modalCreateBtn._prefillExtras = (from && Array.isArray(from.extras)) ? from.extras : null;
+            // Mods, resource packs and shaders added on the last page. A
+            // copy's own files are copied rather than downloaded.
+            const allExtras = (from && Array.isArray(from.extras)) ? from.extras : [];
+            modalCreateBtn._prefillExtras = allExtras.filter(x => !x.copy);
+            modalCreateBtn._prefillCopy = from && from.copyOf
+              ? { from: from.copyOf.id, keep: allExtras.filter(x => x.copy).map(x => x.file) } : null;
             ipcRenderer.send('create-profile', profile);
           },
           onImportFile: (onBack) => {
@@ -1483,6 +1487,31 @@
           },
         };
     }
+    // "Copy instance…": the new-instance flow's last page, filled in from
+    // this one -- its mods, resource packs and shader packs listed, each of
+    // which can be left out, and the version and loader changeable there as
+    // for any new instance. instance:copyFrom does the copying once it is made.
+    async function copyInstance(profile) {
+      if (!window.NewInstance || !window.NewInstance.build) return;
+      const KIND = { mods: 'mod', resourcepacks: 'resourcepack', shaderpacks: 'shader' };
+      const extras = [];
+      for (const tab of Object.keys(KIND)) {
+        let items = [];
+        try { items = (await ipcRenderer.invoke('get-instance-mods', { profileId: profile.id, tab })) || []; } catch { items = []; }
+        for (const it of items) {
+          if (!it || !it.filename) continue;
+          extras.push({ source: 'copy', id: `${tab}/${it.filename}`, file: `${tab}/${it.filename}`, copy: true,
+            type: KIND[tab], title: it.name || it.filename, icon: typeof it.icon === 'string' ? it.icon : null });
+        }
+      }
+      const name = `${profile.name} (copy)`;
+      window.NewInstance.build(newInstanceOpts(), {
+        copyOf: { id: profile.id, name: profile.name },
+        name, icon: profile.icon || null,
+        __resume: { version: profile.version, loader: profile.loader || 'vanilla', carry: { name, icon: profile.icon || null, extras } },
+      });
+    }
+
     // A creator left half-way (see Draft in newinstance.js): shown pinned to
     // the top of the list, see-through, and opened again where it was left.
     let instanceDraft = null;
@@ -2136,6 +2165,14 @@
             if (window.notify) window.notify(b && b.success ? 'Built and swapped in.' : ('The build failed: ' + ((b && b.error) || '')), b && b.success ? 'success' : 'error');
           }).catch(() => {});
         } else if (window.notify) window.notify('Dev mod added to the new instance', 'success');
+      }
+      // A copy: the original's files first, less what was left out (and its
+      // mods moved to the new version or loader when either changed).
+      const copyFrom = modalCreateBtn._prefillCopy;
+      modalCreateBtn._prefillCopy = null;
+      if (copyFrom) {
+        const r = await ipcRenderer.invoke('instance:copyFrom', { fromId: copyFrom.from, toId: newProfile.id, keep: copyFrom.keep }).catch(e => ({ success: false, error: e.message }));
+        if (window.notify) window.notify(r && r.success ? `Copied${r.migrating ? ' -- its mods are being moved to the new version' : ''}` : `The copy was made, but not everything came across: ${(r && r.error) || 'unknown error'}`, r && r.success ? 'success' : 'error');
       }
       const extrasFrom = modalCreateBtn._prefillExtras;
       modalCreateBtn._prefillExtras = null;
@@ -2984,6 +3021,9 @@
         ipcRenderer.on('launch-progress', window.__inPageLaunchProgress);
 
         // CONTEXT MENU
+        // One: the menu goes on the page's body, and each drawing of an
+        // instance added another without taking the last away.
+        document.querySelectorAll(".instance-context").forEach(m => m.remove());
         const menu = document.createElement("div");
         menu.className = "instance-context hidden";
         menu.style.position = "absolute";
@@ -2997,6 +3037,7 @@
     <div class="menu-item" data-action="open">Open Folder</div>
     <div class="menu-item" data-action="shortcut">Desktop shortcut</div>
     <div class="menu-item" data-action="share" style="display:none;">Share over internet</div>
+    <div class="menu-item" data-action="copy">Copy instance…</div>
     <div class="menu-item" data-action="export">Export…</div>
     <div class="menu-item" data-action="cloud-save" style="display:none;">Save to cloud…</div>
     <div class="menu-item" data-action="cloud-get" style="display:none;">Get from cloud…</div>
@@ -3126,6 +3167,7 @@
             if (item.dataset.action === "shortcut") openShortcutModal(profile);
             if (item.dataset.action === "share") openInstanceShareModal({ localPort: 0, relayKey: `instance-${profile.id}`, defaultSub: (profile.name || "instance"), onShared: (address) => { if (window.notify) window.notify("Shared at " + address, "success"); } });
             if (item.dataset.action === "export") openExportModal(profile);
+            if (item.dataset.action === "copy") copyInstance(profile);
             if (item.dataset.action === "cloud-save") openCloudSaveModal(profile);
             if (item.dataset.action === "cloud-get") openCloudGetModal(profile);
 

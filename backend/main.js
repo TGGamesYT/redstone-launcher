@@ -17774,6 +17774,64 @@ async function changeInstanceVersion(profileId, newVersion, { background = false
     return { success: false, error: err.message };
   }
 }
+// "Copy instance…": the new instance has been made from the original's
+// last page (version, loader, name, icon as chosen there); this brings the
+// original's files across. Every file, less the shared caches -- but in the
+// mods, resource pack and shader pack folders only those still on the list
+// (`keep`, "mods/x.jar" and so on), so what was left out on the page stays
+// out. When the version or the loader was changed there, the mods are moved
+// to it the way a version change does it, in the background, each row of
+// the mods tab saying how it is going.
+ipcMain.handle("instance:copyFrom", async (event, { fromId, toId, keep } = {}) => {
+  try {
+    const profiles = await loadProfiles();
+    const src = profiles.find(p => String(p.id) === String(fromId));
+    const dst = profiles.find(p => String(p.id) === String(toId));
+    if (!src || !dst) return { success: false, error: "No such instance" };
+    const from = instanceRoot(src.id), to = instanceRoot(dst.id);
+    if (!fs.existsSync(from)) return { success: false, error: "The original instance's folder is gone" };
+    fs.mkdirSync(to, { recursive: true });
+    const LISTED = new Set(["mods", "resourcepacks", "shaderpacks"]);
+    const SKIP = new Set(["logs", "crash-reports", "versions", "libraries", "natives", ".fabric", "webcache", "webcache2"]);
+    const kept = new Set((Array.isArray(keep) ? keep : []).map(k => String(k).replace(/\\/g, "/")));
+    const copyDir = (a, b, rel) => {
+      for (const e of fs.readdirSync(a, { withFileTypes: true })) {
+        const r = rel ? `${rel}/${e.name}` : e.name;
+        const top = r.split("/")[0].toLowerCase();
+        if (!rel && SKIP.has(top)) continue;
+        const sa = path.join(a, e.name), sb = path.join(b, e.name);
+        if (e.isDirectory()) { fs.mkdirSync(sb, { recursive: true }); copyDir(sa, sb, r); }
+        else if (e.isFile()) {
+          // A file straight in a listed folder only if it was kept.
+          if (LISTED.has(top) && r.split("/").length === 2 && !kept.has(r)) continue;
+          try { fs.copyFileSync(sa, sb); } catch { /* a locked file is skipped */ }
+        }
+      }
+    };
+    copyDir(from, to, "");
+    // What the page does not set, from the original.
+    const fresh = await loadProfiles();
+    const d = fresh.find(p => String(p.id) === String(dst.id));
+    if (d) {
+      for (const k of ["ramMin", "ramMax", "launchArgs", "agents", "unsup", "modpackIcon", "modpackName"]) if (src[k] != null && d[k] == null) d[k] = src[k];
+      if (src.loader === d.loader && src.version === d.version && src.loaderVersion && !d.loaderVersion) d.loaderVersion = src.loaderVersion;
+      d.copiedFrom = src.id;
+      saveProfiles(fresh);
+      broadcastProfiles(await loadProfiles());
+    }
+    const moved = src.version !== dst.version || (src.loader || "vanilla") !== (dst.loader || "vanilla");
+    if (moved) {
+      const tell = (m) => { try { sendEverywhere("instance-migrate", { profileId: dst.id, version: dst.version, ...m }); } catch { } };
+      (async () => {
+        tell({ start: true });
+        let report = null;
+        try { report = await migrateContentToVersion(dst.id, dst.version, dst.loader || "vanilla", tell); }
+        finally { tell({ done: true, report }); sendEverywhere("mods-changed", { type: "instance", id: dst.id }); }
+      })().catch(() => { });
+    } else sendEverywhere("mods-changed", { type: "instance", id: dst.id });
+    return { success: true, migrating: moved };
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
 ipcMain.handle("change-instance-version", (event, { profileId, newVersion }) => changeInstanceVersion(profileId, newVersion, { background: true }));
 
 // Scan an instance's ".toupdate" files for newly-available compatible versions.

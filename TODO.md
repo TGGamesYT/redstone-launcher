@@ -9,6 +9,23 @@ started.
 
 ---
 
+## 0. Round 103
+
+- [x] **The theme in use looked like the rest when hovered.** The hover rule
+      came after the selected one and replaced its border and ring. It keeps
+      its look on hover, with its own background and an "In use" tag.
+- [x] **The sidebar's draft was a fourth instance over the three.** It takes
+      one of the three places.
+- [x] **Copy instance.** In an instance's three-dot menu: the new-instance
+      flow's last page filled in from it -- its mods, resource packs and
+      shader packs listed, each removable, more addable, the version and
+      loader changeable. Everything else comes across as it is (worlds,
+      configs, settings); a changed version or loader moves the mods the
+      way a version change does. While testing it: the menu was added to
+      the page again on every drawing of an instance and never removed.
+
+---
+
 ## 0. Round 102
 
 - [x] **Import as its own option when creating an instance.** An "Import"
