@@ -21,10 +21,10 @@ check("a kept pixel keeps its own colour", [...d.slice(12, 16)], [0xc6, 0xc6, 0x
 const pal = launcherPalette({ base: "#b30c0c", secondary: "#ff4d4d" });
 check("the palette is the launcher's: third colour, and secondary half-way to black",
   [pal.hex.third, pal.ramp.find(r => r[0] === 139)[1], pal.ramp.find(r => r[0] === 55)[1]], ["#d92d2d", [128, 39, 39], [77, 23, 23]]);
-d = px([0xc6, 0xc6, 0xc6, 255], [0x8b, 0x8b, 0x8b, 255], [0xff, 0x00, 0x00, 255]);
-paletteRgba(d, 3, 1, { ramp: pal.ramp });
-check("panel grey becomes the launcher's panel colour, slot grey its button colour, a coloured pixel stays",
-  [[...d.slice(0, 3)], [...d.slice(4, 7)], [...d.slice(8, 11)]], [[0xd9, 0x2d, 0x2d], [128, 39, 39], [255, 0, 0]]);
+d = px([0xc6, 0xc6, 0xc6, 255], [0x8b, 0x8b, 0x8b, 255], [0xff, 0x80, 0x00, 255], [0xff, 0x80, 0x00, 255]);
+paletteRgba(d, 4, 1, { ramp: pal.ramp, keep: Uint8Array.from([0, 0, 0, 1]) });
+check("panel grey becomes the panel colour, slot grey the button colour; a coloured pixel is recoloured by its brightness unless the mask keeps it",
+  [[...d.slice(0, 3)], [...d.slice(4, 7)], [...d.slice(8, 11)], [...d.slice(12, 15)]], [[0xd9, 0x2d, 0x2d], [128, 39, 39], [123, 37, 37], [255, 128, 0]]);
 
 const tex = async (w, h) => sharp(Buffer.alloc(w * h * 4, 0xc6), { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
 const files = {

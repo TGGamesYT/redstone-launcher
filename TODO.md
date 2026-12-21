@@ -19,6 +19,9 @@ started.
       colour, slot grey to the button colour, shadows to the dark page
       colour, highlights lighter), with the theme's brightness applied.
       Packs that follow the theme are rebuilt on the next launch.
+      Coloured pixels are recoloured too, as in the GUI Tint tool: what keeps
+      its own colour (the furnace flame) is decided by the masks alone. A
+      rule that left anything colourful alone had been overriding them.
 
 ---
 

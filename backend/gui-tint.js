@@ -89,11 +89,11 @@ export function paletteRgba(data, w, h, { ramp, keep = null } = {}) {
   for (let i = 0; i < w * h; i++) {
     const o = i * 4;
     if (!data[o + 3] || (keep && keep[i] === 1)) continue;
-    const r = data[o], g = data[o + 1], b = data[o + 2];
-    // Only greys: vanilla's GUI is grey, and anything coloured in it (an
-    // arrow, a flame, an icon) is meant to stay that colour.
-    if (Math.max(r, g, b) - Math.min(r, g, b) > 24) continue;
-    const c = onRamp(ramp, (r + g + b) / 3);
+    // Every pixel by its brightness, as the GUI Tint tool does: what keeps
+    // its own colour (a furnace's flame) is what the masks say keeps it, not
+    // a guess from the pixel. A rule here that left anything colourful alone
+    // overrode the masks for every pixel they did not cover.
+    const c = onRamp(ramp, (data[o] + data[o + 1] + data[o + 2]) / 3);
     data[o] = Math.round(c[0]); data[o + 1] = Math.round(c[1]); data[o + 2] = Math.round(c[2]);
   }
   return data;
