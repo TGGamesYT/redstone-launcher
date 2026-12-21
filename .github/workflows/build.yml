@@ -162,23 +162,8 @@ jobs:
           name: redstone-launcher-msix
           path: dist/Redstone-Launcher.msix
 
-      # Submitted to Partner Center with Microsoft's own Store CLI, which
-      # creates a submission with the new package and sends it for
-      # certification. Only when everything it needs has been set.
-      - name: Set up the Microsoft Store CLI
-        if: env.MS_STORE_PRODUCT_ID != '' && env.MS_STORE_CLIENT_SECRET != '' && env.MS_STORE_IDENTITY_NAME != ''
-        uses: microsoft/setup-msstore-cli@v1
-
-      # A Store submission that fails -- before the first one was made by
-      # hand, or while one is still in certification -- must not fail the
-      # release: the installers are already built and uploaded.
-      - name: Submit to the Microsoft Store
-        if: env.MS_STORE_PRODUCT_ID != '' && env.MS_STORE_CLIENT_SECRET != '' && env.MS_STORE_IDENTITY_NAME != ''
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          msstore reconfigure --tenantId $env:MS_STORE_TENANT_ID --sellerId $env:MS_STORE_SELLER_ID --clientId $env:MS_STORE_CLIENT_ID --clientSecret $env:MS_STORE_CLIENT_SECRET
-          msstore publish "dist/Redstone-Launcher.msix" -id $env:MS_STORE_PRODUCT_ID
+      # The Store submission itself is the store job, after the release:
+      # it only needs this MSIX, and the release should not wait on it.
 
   build-linux:
     name: Build Linux
@@ -322,3 +307,46 @@ jobs:
             -f "inputs[tag]=$TAG" \
             -f "inputs[ref]=$GITHUB_SHA" \
             -f "inputs[attempt]=1"
+
+  # ── The Microsoft Store, once the release is out ─────────────────────────
+  #
+  # Submitted to Partner Center with Microsoft's own Store CLI, which creates
+  # a submission with the new package and sends it for certification. It
+  # used to be the last steps of the Windows build, so the release waited on
+  # a Store upload it does not need. It takes the MSIX that job uploaded.
+  store:
+    name: Submit to the Microsoft Store
+    runs-on: windows-latest
+    needs: [check, build-win, create-release]
+    if: >-
+      always() &&
+      needs.create-release.result == 'success'
+    env:
+      MS_STORE_IDENTITY_NAME: ${{ vars.MS_STORE_IDENTITY_NAME || secrets.MS_STORE_IDENTITY_NAME }}
+      MS_STORE_PRODUCT_ID: ${{ secrets.MS_STORE_PRODUCT_ID }}
+      MS_STORE_TENANT_ID: ${{ secrets.MS_STORE_TENANT_ID }}
+      MS_STORE_SELLER_ID: ${{ secrets.MS_STORE_SELLER_ID }}
+      MS_STORE_CLIENT_ID: ${{ secrets.MS_STORE_CLIENT_ID }}
+      MS_STORE_CLIENT_SECRET: ${{ secrets.MS_STORE_CLIENT_SECRET }}
+    steps:
+      - name: Download the MSIX
+        if: env.MS_STORE_PRODUCT_ID != '' && env.MS_STORE_CLIENT_SECRET != '' && env.MS_STORE_IDENTITY_NAME != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: redstone-launcher-msix
+          path: dist
+
+      - name: Set up the Microsoft Store CLI
+        if: env.MS_STORE_PRODUCT_ID != '' && env.MS_STORE_CLIENT_SECRET != '' && env.MS_STORE_IDENTITY_NAME != ''
+        uses: microsoft/setup-msstore-cli@v1
+
+      # A Store submission that fails -- before the first one was made by
+      # hand, or while one is still in certification -- must not fail the
+      # run: the release is already out.
+      - name: Submit to the Microsoft Store
+        if: env.MS_STORE_PRODUCT_ID != '' && env.MS_STORE_CLIENT_SECRET != '' && env.MS_STORE_IDENTITY_NAME != ''
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          msstore reconfigure --tenantId $env:MS_STORE_TENANT_ID --sellerId $env:MS_STORE_SELLER_ID --clientId $env:MS_STORE_CLIENT_ID --clientSecret $env:MS_STORE_CLIENT_SECRET
+          msstore publish "dist/Redstone-Launcher.msix" -id $env:MS_STORE_PRODUCT_ID
