@@ -9,6 +9,64 @@ started.
 
 ---
 
+## 0. Round 100
+
+- [x] **Detail tabs' search bar painted the background image.** The sticky
+      bar over an instance's or server's content tabs drew the app's
+      background picture again inside the framed page, out of line with the
+      window. It sits on the Files tab's flat colour now.
+- [ ] **Placing or breaking with a screen in hand instead of using it.** Not
+      in this repository (no Java mod code here), so nothing was changed.
+      (The chess board part was withdrawn.)
+- [x] **"CHECK CIRCLE" over the selected theme.** A `::after` with the icon's
+      name as text, drawn without the icon font; removed (the outline marks
+      it).
+- [x] **Clicking the theme already in use reset its edits; saving it did not
+      keep what it carried.** Picking it again re-applied it over the
+      changes; now it does nothing but say so. The "a saved theme also
+      carries" switches show what the theme in use carries, so a nameless
+      save keeps that.
+- [x] **Import window: skins, checkboxes, rows, group switches.** The skins
+      page's cards (still facing forward, spin, flick and spring back) moved
+      into skin-cards.js and are used there; rows are the launcher's list
+      rows with its own checkbox; every group (accounts, skins, each
+      launcher) has an "All" switch.
+- [x] **The account from the welcome screen not signed in.** Accounts brought
+      in with nobody selected were added but not selected; the first one is
+      the one in use now.
+- [x] **Lunar listed "vivecraft-1.19.2-jrbudda-VR-b8-forge".** With no version
+      folder in offline/, Lunar's entry fell back to the shared .minecraft's
+      log, whose `--version` is whatever the vanilla launcher ran last. Only
+      a plain version is accepted now, and Lunar's versions are read off
+      offline/multiver's jars (v1_21_4-...). Not checked against a real
+      Lunar install.
+- [x] **Blurry Fabric icon in the new instance modal.** Pixel art scaled with
+      smoothing; drawn pixelated now.
+- [x] **No Schematics on the "Add to" page of a new instance.** Left out
+      because there was no folder yet. Downloads wait in a drafts folder and
+      move into the instance once it is made.
+- [x] **A half-made instance lost on changing page.** Kept as a draft in the
+      main process, shown see-through and pinned first on the instances page
+      and in the sidebar, resumed where it was left; closing the creator or
+      making it throws it away.
+- [x] **Empty "Continue playing" was a small button.** The instances page's
+      empty state now, with "carry on" for a draft.
+- [x] **The tour highlighted nothing.** Since the shell, the sidebar is the
+      shell's and the page's own copy is not on screen, so every step fell
+      back to a centred card. The page hands the tour to the shell. Redone
+      to look better too (shaped spotlight, card with a pointer, icons,
+      progress, keys).
+- [x] **Version change not shown until a refresh.** The new version was only
+      announced after every mod had been migrated, and the settings dialog
+      waited on it. Announced at once now; mods migrate in the background
+      and each row on the mods tab says what is happening to it.
+- [x] **Launcher GUI colour resource pack.** In Resource pack tools, after
+      gui-tint-dev_7: the theme's secondary colour, its app icon as
+      pack.png, its name as the description. Textures come from the
+      instance's version's jar; only the texture list and masks ship.
+
+---
+
 ## 0. Round 99
 
 - [x] **Release without waiting for macOS; retry macOS until it gets a
