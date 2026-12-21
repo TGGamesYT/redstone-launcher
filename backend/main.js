@@ -17774,6 +17774,90 @@ async function changeInstanceVersion(profileId, newVersion, { background = false
     return { success: false, error: err.message };
   }
 }
+// ── Mods and packs from this computer, for an instance being made ─────────
+//
+// Picked in the system's own dialog, and told apart by what is in them: a
+// .jar is a mod (and its loader read from it); a .zip with pack.mcmeta and
+// assets/ is a resource pack, with data/ a data pack, with shaders/ a
+// shader pack, with level.dat a world; .litematic, .schem, .schematic and
+// .nbt are schematics. Only files that came through this dialog are ever
+// copied (localPicked): the paths come back from a page.
+const localPicked = new Set();
+const LOCAL_TABS = { mod: "mods", resourcepack: "resourcepacks", shader: "shaderpacks", datapack: "datapacks", schematic: "schematics" };
+function localKindOf(file) {
+  const ext = path.extname(file).toLowerCase();
+  if (ext === ".jar") {
+    const info = readJarModInfo(file);
+    return { type: "mod", loaders: (info && info.loaders) || null, modId: (info && info.id) || null };
+  }
+  if ([".litematic", ".schem", ".schematic", ".nbt"].includes(ext)) return { type: "schematic" };
+  if (ext !== ".zip") return null;
+  try {
+    const names = new AdmZip(file).getEntries().map(e => e.entryName.replace(/\\/g, "/"));
+    const top = (n) => names.some(e => e === n || e.startsWith(n + "/") || e.includes("/" + n + "/") || e.endsWith("/" + n));
+    if (top("level.dat")) return { type: "world" };
+    if (names.some(e => /^shaders\//.test(e))) return { type: "shader" };
+    if (names.includes("pack.mcmeta") && names.some(e => /^data\//.test(e))) return { type: "datapack" };
+    if (names.includes("pack.mcmeta")) return { type: "resourcepack" };
+  } catch { /* not a zip we can read */ }
+  return null;
+}
+ipcMain.handle("files:pickLocal", async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || undefined;
+  const r = await dialog.showOpenDialog(win, {
+    title: "Mods, resource packs, shader packs, data packs, worlds or schematics",
+    filters: [{ name: "Minecraft content", extensions: ["jar", "zip", "litematic", "schem", "schematic", "nbt"] }],
+    properties: ["openFile", "multiSelections"],
+  });
+  if (r.canceled || !r.filePaths || !r.filePaths.length) return { canceled: true };
+  const files = [], unknown = [];
+  for (const f of r.filePaths) {
+    const k = localKindOf(f);
+    if (!k) { unknown.push(path.basename(f)); continue; }
+    localPicked.add(path.resolve(f));
+    files.push({ path: f, name: path.basename(f), title: path.basename(f).replace(/\.(jar|zip)$/i, ""), ...k });
+  }
+  return { files, unknown };
+});
+// Into the instance that has now been made, each where its kind goes.
+ipcMain.handle("instance:addLocalFiles", async (event, { profileId, files } = {}) => {
+  const added = [], failed = [];
+  for (const f of Array.isArray(files) ? files : []) {
+    const src = path.resolve(String((f && f.path) || ""));
+    const name = path.basename(src);
+    try {
+      if (!localPicked.has(src) || !fs.existsSync(src)) throw new Error("not a file picked here");
+      const k = localKindOf(src);
+      if (!k) throw new Error("not something an instance can take");
+      if (k.type === "world") {
+        const saves = path.join(instanceRoot(profileId), "saves");
+        let world = name.replace(/\.zip$/i, ""), n = 1;
+        while (fs.existsSync(path.join(saves, world))) world = `${name.replace(/\.zip$/i, "")} (${++n})`;
+        const zip = new AdmZip(src);
+        // The world's own folder inside the zip, when it has one.
+        const lvl = zip.getEntries().map(e => e.entryName).find(e => /(^|\/)level\.dat$/.test(e)) || "level.dat";
+        const prefix = lvl.slice(0, lvl.length - "level.dat".length);
+        const dest = path.join(saves, world);
+        for (const e of zip.getEntries()) {
+          if (e.isDirectory || !e.entryName.startsWith(prefix)) continue;
+          const out = safeInstancePath(dest, e.entryName.slice(prefix.length));
+          if (!out) continue;
+          fs.mkdirSync(path.dirname(out), { recursive: true });
+          fs.writeFileSync(out, e.getData());
+        }
+      } else {
+        const dest = contentPath("instance", profileId, LOCAL_TABS[k.type], name);
+        if (!dest) throw new Error("no place for it");
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.copyFileSync(src, dest);
+      }
+      added.push(name);
+    } catch (e) { failed.push(`${name} (${e.message})`); }
+  }
+  sendEverywhere("mods-changed", { type: "instance", id: profileId });
+  return { success: !failed.length, added, failed };
+});
+
 // "Copy instance…": the new instance has been made from the original's
 // last page (version, loader, name, icon as chosen there); this brings the
 // original's files across. Every file, less the shared caches -- but in the

@@ -744,6 +744,18 @@
   // ── What kind of instance ─────────────────────────────────────────────────
   // Cards, the same as the version and loader pages: Preset, Modded, Custom,
   // and Dev for anybody with developer mode on.
+  // Files from this computer, picked in the system's dialog and told apart
+  // by the main process (files:pickLocal), as items for the list on the last
+  // page. `local` marks them: they are copied in, not downloaded.
+  async function pickLocalFiles() {
+    const r = await ipcRenderer.invoke('files:pickLocal').catch(() => null);
+    if (!r || r.canceled) return [];
+    if (r.unknown && r.unknown.length && window.notify) {
+      window.notify(`Not added -- not a mod, pack, world or schematic: ${r.unknown.join(', ')}`, 'error');
+    }
+    return (r.files || []).map(f => ({ source: 'local', id: f.path, file: f.path, local: true, type: f.type, title: f.title, loaders: f.loaders || null, icon: null }));
+  }
+
   // ── A page of cards, in even rows ────────────────────────────────────────
   // At most four across; past that the cards are shared out between rows as
   // evenly as they go (five is three and two, seven is four and three), and
@@ -811,6 +823,23 @@
     // computer. It was two small buttons on the Modded page.
     function openImportKinds() {
       const { list, close } = shell('Import', 'Bring in a pack or an instance you already have.', { onBack: reopen });
+      row(list, {
+        icon: 'folder_open',
+        title: 'Mods and packs from this computer',
+        desc: 'Mod jars, resource packs, shader packs, data packs, worlds or schematics: pick them, then the version and loader, and they are copied in.',
+        onClick: async () => {
+          const picked = await pickLocalFiles();
+          if (!picked.length) return;
+          close();
+          // Only the loaders every picked mod is for, when they say.
+          const sets = picked.filter(f => f.type === 'mod' && Array.isArray(f.loaders) && f.loaders.length).map(f => f.loaders);
+          const common = sets.length ? sets.reduce((a, b) => a.filter(x => b.includes(x))) : null;
+          buildFlow({ ...opts, target: 'instance' }, openImportKinds, {
+            extras: picked,
+            ...(common && common.length ? { supportedLoaders: common } : {}),
+          });
+        },
+      });
       row(list, {
         icon: 'folder_zip',
         title: 'A pack or an instance file',
@@ -1877,6 +1906,19 @@
         onChange: drawChosen,
       });
       contents.appendChild(addBtn);
+      // And files already on this computer: copied in once it is made.
+      if (!opts.server) {
+        const localBtn = document.createElement('button');
+        localBtn.type = 'button';
+        localBtn.className = 'ni-addbtn ni-addlocal';
+        localBtn.innerHTML = '<i class="material-icons">folder_open</i><span>From this computer…</span>';
+        localBtn.onclick = async () => {
+          const picked = await pickLocalFiles();
+          for (const f of picked) if (!extras.some(x => x.local && x.file === f.file)) extras.push(f);
+          if (picked.length) drawChosen();
+        };
+        contents.appendChild(localBtn);
+      }
     };
 
     if (opts.pack && opts.packUrl) {

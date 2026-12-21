@@ -129,8 +129,8 @@ await p.evaluate(() => window.NewInstance.choose({ target: "instance", onCreate(
 await p.waitForTimeout(400);
 await clickTile("Import");
 await p.waitForTimeout(500);
-check("Import offers a file (packs and Prism instances) and another launcher",
-  await p.$$eval(".ni-overlay:not([data-rlm-closing]) .ni-row", rs => rs.map(r => r.textContent.includes("Prism Launcher / MultiMC instance") || r.textContent.includes("From another launcher"))), [true, true]);
+check("Import offers files from this computer, a pack or instance file, and another launcher",
+  await p.$$eval(".ni-overlay:not([data-rlm-closing]) .ni-row", rs => rs.map(r => r.textContent.includes("from this computer") || r.textContent.includes("Prism Launcher / MultiMC instance") || r.textContent.includes("From another launcher"))), [true, true, true]);
 await p.evaluate(() => [...document.querySelectorAll(".ni-overlay:not([data-rlm-closing]) .ni-row")].find(r => /another launcher/.test(r.textContent)).click());
 await p.waitForTimeout(300);
 await p.evaluate(() => window.__importBack());

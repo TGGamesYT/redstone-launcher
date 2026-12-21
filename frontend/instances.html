@@ -1472,7 +1472,9 @@
             // Mods, resource packs and shaders added on the last page. A
             // copy's own files are copied rather than downloaded.
             const allExtras = (from && Array.isArray(from.extras)) ? from.extras : [];
-            modalCreateBtn._prefillExtras = allExtras.filter(x => !x.copy);
+            modalCreateBtn._prefillExtras = allExtras.filter(x => !x.copy && !x.local);
+            // From this computer: copied in, not downloaded.
+            modalCreateBtn._prefillLocal = allExtras.filter(x => x.local).map(x => ({ path: x.file, type: x.type }));
             modalCreateBtn._prefillCopy = from && from.copyOf
               ? { from: from.copyOf.id, keep: allExtras.filter(x => x.copy).map(x => x.file) } : null;
             ipcRenderer.send('create-profile', profile);
@@ -2173,6 +2175,15 @@
       if (copyFrom) {
         const r = await ipcRenderer.invoke('instance:copyFrom', { fromId: copyFrom.from, toId: newProfile.id, keep: copyFrom.keep }).catch(e => ({ success: false, error: e.message }));
         if (window.notify) window.notify(r && r.success ? `Copied${r.migrating ? ' -- its mods are being moved to the new version' : ''}` : `The copy was made, but not everything came across: ${(r && r.error) || 'unknown error'}`, r && r.success ? 'success' : 'error');
+      }
+      const localFrom = modalCreateBtn._prefillLocal;
+      modalCreateBtn._prefillLocal = null;
+      if (localFrom && localFrom.length) {
+        const r = await ipcRenderer.invoke('instance:addLocalFiles', { profileId: newProfile.id, files: localFrom }).catch(e => ({ success: false, failed: [e.message] }));
+        if (window.notify) {
+          if (r && r.added && r.added.length) window.notify(`Copied in from this computer: ${r.added.join(', ')}`, 'success');
+          if (r && r.failed && r.failed.length) window.notify(`Not copied in: ${r.failed.join(', ')}`, 'error');
+        }
       }
       const extrasFrom = modalCreateBtn._prefillExtras;
       modalCreateBtn._prefillExtras = null;

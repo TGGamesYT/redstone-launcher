@@ -28,6 +28,8 @@ await p.addInitScript(() => {
     if (c === "get-profiles-list") return [P];
     if (c === "get-instance-mods") return a.tab === "mods" ? [{ filename: "sodium.jar", name: "Sodium" }, { filename: "lithium.jar", name: "Lithium" }] : a.tab === "resourcepacks" ? [{ filename: "faithful.zip", name: "Faithful" }] : [];
     if (c === "instance:copyFrom") { window.__copy = a; return { success: true, migrating: false }; }
+    if (c === "files:pickLocal") return { files: [{ path: "/home/me/Downloads/iris.jar", name: "iris.jar", title: "iris", type: "mod", loaders: ["fabric"] }, { path: "/home/me/My World.zip", name: "My World.zip", title: "My World", type: "world" }], unknown: [] };
+    if (c === "instance:addLocalFiles") { window.__local = a; return { success: true, added: ["iris.jar", "My World.zip"], failed: [] }; }
     if (c === "icon:pickerVersions") return { releases: ["1.21.4"], snapshots: [], latest: { release: "1.21.4" } };
     return real(c, a);
   };
@@ -43,11 +45,16 @@ const listed = () => p.$$eval(".ni-overlay:last-of-type .ni-fin li .t", ls => ls
 check("with its mods and packs listed", await listed(), ["Sodium", "Lithium", "Faithful"]);
 await p.evaluate(() => [...document.querySelectorAll(".ni-overlay:last-of-type .ni-fin li")].find(l => l.textContent.includes("Lithium")).querySelector(".ni-x-small").click());
 check("one can be left out", await listed(), ["Sodium", "Faithful"]);
+await p.evaluate(() => document.querySelector(".ni-overlay:last-of-type .ni-addlocal").click());
+await p.waitForTimeout(400);
+check("files from this computer are added to the list", await listed(), ["Sodium", "Faithful", "iris", "My World"]);
 await p.evaluate(() => [...document.querySelectorAll(".ni-overlay:last-of-type .ni-actions button")].find(b => b.textContent === "Make the copy").click());
 await p.waitForTimeout(1500);
 const made = await p.evaluate(() => window.__sent.find(s => s[0] === "create-profile"));
 check("making it makes a new instance on the same version and loader", made && [made[1].name, made[1].version, made[1].loader], ["Inst (copy)", "1.21.4", "fabric"]);
 check("and copies the original's files, less what was left out", await p.evaluate(() => window.__copy), { fromId: "i", toId: "new", keep: ["mods/sodium.jar", "resourcepacks/faithful.zip"] });
+check("and they are copied in once it is made, not downloaded",
+  await p.evaluate(() => window.__local), { profileId: "new", files: [{ path: "/home/me/Downloads/iris.jar", type: "mod" }, { path: "/home/me/My World.zip", type: "world" }] });
 check("nothing it copies is downloaded instead", await p.evaluate(() => window.__sent.filter(s => s[0] === "mod-download").length), 0);
 check("no page errors", errs, []);
 await b.close();
