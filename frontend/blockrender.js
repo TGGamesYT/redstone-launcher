@@ -441,7 +441,13 @@
         // alone at the standing angle, where nothing points at the camera
         // (every face is 58% on, below its own table value), and lifts a face
         // only as it comes round to meet you.
-        const shade = shadeOff ? 1 : Math.max(table, facingCamera(THREE, dir, worldQuat));
+        let shade = shadeOff ? 1 : Math.max(table, facingCamera(THREE, dir, worldQuat));
+        // The lighting chosen for an icon: 'flat' is every face at full
+        // brightness (the texture as it is), 'strong' the game's shading
+        // pushed further, so the sides fall away into shadow. Anything else
+        // is the game's own.
+        if (opts.light === 'flat') shade = 1;
+        else if (opts.light === 'strong' && !shadeOff) shade = Math.max(0.2, 1 - (1 - shade) * 1.9);
         // The factor is stated in sRGB, not in three's linear working space.
         // `new Color(0.8, 0.8, 0.8)` means 0.8 of LINEAR white, which comes out
         // at 231/255 rather than the 204/255 that "80% brightness" means

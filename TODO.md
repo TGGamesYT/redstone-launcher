@@ -9,6 +9,21 @@ started.
 
 ---
 
+## 0. Round 106
+
+- [x] **Icon editor: lighting, a shadow on the ground, a colour under it.**
+      The render step (instance icons, the app icon) has Lighting: Bright
+      (every face at full brightness), Game (the game's shading, as before)
+      or Dramatic (the sides fall away), and "Shadow on the ground": the
+      render is lifted and a soft shadow laid at its foot. Remembered for
+      the next icon. The cropping step has Background: none, the theme's
+      colours, white, black or any colour, filling the square under the
+      picture and rounded by the Corners slider; choosing one brings a
+      little rounding if there was none, and lets the picture be zoomed
+      smaller than the square.
+
+---
+
 ## 0. Round 105
 
 - [x] **The account drop-down still led to the accounts page.** It had a

@@ -414,6 +414,17 @@
         <input type="range" id="ipAdjSize" min="0" max="3" step="1" value="1" style="flex:1;">
         <span id="ipAdjSizeLabel" style="font-size:11px;opacity:0.75;min-width:52px;text-align:right;"></span>
       </div>
+      <div class="ip-section-title">Lighting</div>
+      <div class="ip-seg" id="ipAdjLight" role="radiogroup">
+        <button type="button" data-light="flat" title="Every side at full brightness: the textures as they are">Bright</button>
+        <button type="button" data-light="game" title="Lit the way the game lights a block">Game</button>
+        <button type="button" data-light="strong" title="The sides fall away into shadow">Dramatic</button>
+      </div>
+      <div class="ip-circle-row" style="margin-top:8px;">
+        <span style="min-width:120px;">Shadow on the ground</span>
+        <input type="range" id="ipAdjShadow" min="0" max="100" step="5" value="0" style="flex:1;">
+        <span id="ipAdjShadowLabel" style="font-size:11px;opacity:0.75;min-width:52px;text-align:right;"></span>
+      </div>
       <div id="ipAdjVariantWrap" style="display:none;">
         <div class="ip-section-title">Variant</div>
         <select id="ipAdjVariant" style="width:100%;"></select>
@@ -800,6 +811,38 @@
 
     }
 
+    // Lighting and the shadow under it, remembered for the next icon: one
+    // look chosen for a set of instances is usually wanted on all of them.
+    const lightBox = ov.querySelector('#ipAdjLight');
+    const shadowEl = ov.querySelector('#ipAdjShadow');
+    const shadowLabel = ov.querySelector('#ipAdjShadowLabel');
+    let light = 'game';
+    try {
+      const saved = JSON.parse(localStorage.getItem('iconRenderLight') || 'null');
+      if (saved && ['flat', 'game', 'strong'].includes(saved.light)) light = saved.light;
+      if (saved && Number.isFinite(saved.shadow)) shadowEl.value = String(saved.shadow);
+    } catch { /* the defaults */ }
+    const remember = () => {
+      try { localStorage.setItem('iconRenderLight', JSON.stringify({ light, shadow: +shadowEl.value })); } catch { }
+    };
+    const paintLight = () => {
+      for (const b of lightBox.querySelectorAll('button')) {
+        const on = b.dataset.light === light;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+      }
+      const v = +shadowEl.value;
+      shadowLabel.textContent = v ? v + '%' : 'None';
+    };
+    lightBox.onclick = (e) => {
+      const b = e.target.closest('button[data-light]');
+      if (!b) return;
+      light = b.dataset.light;
+      remember(); paintLight(); redraw();
+    };
+    shadowEl.oninput = () => { remember(); paintLight(); redraw(); };
+    paintLight();
+
     let drawing = null;
     async function redraw() {
       if (!window.BlockRender || !desc) return;
@@ -821,7 +864,8 @@
         // The chosen colour, or none at all.
         tint: tintOn.checked,
         tintColor: tintOn.checked && tintEl.dataset.touched ? hex2rgb(tintEl.value) : null,
-      });
+        light,
+      }).then(u => (u && +shadowEl.value ? groundShadow(u, +shadowEl.value / 100) : u));
       drawing = job;
       const out = await job;
       if (drawing !== job || !ov.isConnected) return;     // a later change won
@@ -840,6 +884,77 @@
     loadStates();
     redraw();
   }
+  /**
+   * A render standing on the ground: a soft shadow under it, where the
+   * ground would be.
+   *
+   * The render is drawn to fill its square, so it is shrunk a little and
+   * lifted to leave room under it, and the shadow is laid at its foot: an
+   * ellipse as wide as the thing is, flattened the way a patch of floor seen
+   * from the render's angle is, darkest in the middle and fading out.
+   * `strength` is 0..1.
+   */
+  function groundShadow(src, strength) {
+    return new Promise((resolve) => {
+      const im = new Image();
+      im.onload = () => {
+        const W = im.naturalWidth, H = im.naturalHeight;
+        if (!W || !H) return resolve(src);
+        // Where the thing actually is in its square.
+        const probe = document.createElement('canvas');
+        probe.width = W; probe.height = H;
+        const pc = probe.getContext('2d');
+        pc.drawImage(im, 0, 0);
+        let data;
+        try { data = pc.getImageData(0, 0, W, H).data; } catch { return resolve(src); }
+        let x0 = W, x1 = -1, y0 = H, y1 = -1;
+        for (let y = 0; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            if (data[(y * W + x) * 4 + 3] > 24) {
+              if (x < x0) x0 = x; if (x > x1) x1 = x;
+              if (y < y0) y0 = y; if (y > y1) y1 = y;
+            }
+          }
+        }
+        if (x1 < 0) return resolve(src);
+        const out = document.createElement('canvas');
+        out.width = W; out.height = H;
+        const cx = out.getContext('2d');
+        cx.imageSmoothingEnabled = false;
+        // Shrunk about its middle so its foot clears the bottom by the depth
+        // of the shadow.
+        const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+        const room = H * 0.12;
+        const k = Math.min(1, (H - room * 1.6) / bh, (W * 0.96) / bw);
+        const dw = W * k, dh = H * k;
+        const dx = (W - dw) / 2;
+        const footNow = y1 + 1;
+        const dy = Math.min((H - dh) / 2, H - room - footNow * k);
+        const foot = dy + footNow * k;
+        const midX = dx + ((x0 + x1 + 1) / 2) * k;
+        const rx = Math.max(4, bw * k * 0.5 * 0.92);
+        const ry = Math.max(2, Math.min(room * 0.8, rx * 0.26));
+        cx.save();
+        cx.translate(midX, foot - ry * 0.35);
+        cx.scale(1, ry / rx);
+        const g = cx.createRadialGradient(0, 0, 0, 0, 0, rx);
+        const a = Math.max(0, Math.min(1, strength)) * 0.75;
+        g.addColorStop(0, `rgba(0,0,0,${a})`);
+        g.addColorStop(0.55, `rgba(0,0,0,${a * 0.55})`);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        cx.fillStyle = g;
+        cx.beginPath();
+        cx.arc(0, 0, rx, 0, Math.PI * 2);
+        cx.fill();
+        cx.restore();
+        cx.drawImage(im, 0, 0, W, H, Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
+        try { resolve(out.toDataURL('image/png')); } catch { resolve(src); }
+      };
+      im.onerror = () => resolve(src);
+      im.src = src;
+    });
+  }
+
   // The options the picker was opened with, so the adjust dialog can ask for
   // the same instance's models.
   let opts0 = {};
@@ -896,6 +1011,10 @@
           <input type="range" id="ipCropRound" min="0" max="50" value="0" style="flex:1;">
           <span id="ipCropRoundLabel" style="font-size:11px;opacity:0.75;min-width:52px;text-align:right;"></span>
         </div>
+        <!-- A colour under the picture, filling the square: a render or a
+             cut-out icon on a tile of its own, rounded with the corners. -->
+        <div class="ip-section-title" style="margin-top:8px;">Background</div>
+        <div class="ip-swatches" id="ipCropBack"></div>
       </div>
       <div class="modal-actions"><button id="ipCropOk">Use this</button><button id="ipCropCancel">Cancel</button></div>
     </div>`;
@@ -927,6 +1046,65 @@
       return Math.min(1, Math.min(w, h) / Math.max(w, h));
     };
 
+    // ── the colour under it ──
+    // None, the theme's own colours, black and white, or any colour. The
+    // rounding is the square's, so it rounds the colour too.
+    let backdrop = null;
+    const backBox = ov.querySelector('#ipCropBack');
+    const css = getComputedStyle(document.documentElement);
+    const asHex = (c) => {
+      const t = document.createElement('canvas').getContext('2d');
+      t.fillStyle = '#000'; t.fillStyle = String(c || '').trim() || '#000';
+      const v = t.fillStyle;
+      return /^#[0-9a-f]{6}$/i.test(v) ? v : '#000000';
+    };
+    const SWATCHES = [
+      ['None', null],
+      ['Theme colour', asHex(css.getPropertyValue('--base-color'))],
+      ['Theme second colour', asHex(css.getPropertyValue('--secondary-color'))],
+      ['Theme third colour', asHex(css.getPropertyValue('--third-color'))],
+      ['White', '#ffffff'],
+      ['Black', '#000000'],
+      ['Theme dark', asHex(css.getPropertyValue('--very-dark') || '#1d1d21')],
+    ].filter(([, c], i, all) => c === null || all.findIndex(([, d]) => d === c) === i);
+    const custom = document.createElement('input');
+    custom.type = 'color';
+    custom.title = 'Any colour';
+    custom.style.cssText = 'width:34px; height:24px; padding:0; margin:0; border:1px solid var(--border-dark); background:none; cursor:pointer;';
+    const paintBack = () => {
+      for (const b of backBox.querySelectorAll('button')) {
+        b.classList.toggle('on', (b.dataset.c || null) === backdrop);
+      }
+      custom.style.outline = backdrop && !SWATCHES.some(([, c]) => c === backdrop) ? '2px solid var(--text-color)' : '';
+    };
+    const setBack = (c) => {
+      const was = backdrop;
+      backdrop = c;
+      // Behind a picture with nothing round it, a colour reads as a tile --
+      // and a tile with square corners is rarely what is wanted, so the
+      // first colour brings a little rounding with it if there was none.
+      if (c && !was && (Number(roundEl.value) || 0) === 0) roundEl.value = '11';
+      // With something to show round it, the picture may be made smaller
+      // than the square.
+      minZoom = c ? Math.min(fitZoom(), 0.3) : fitZoom();
+      zoomEl.min = String(Math.floor(minZoom * 100));
+      zoom = Math.max(minZoom, zoom);
+      zoomEl.value = String(Math.round(zoom * 100));
+      paintBack();
+      draw();
+    };
+    for (const [name, c] of SWATCHES) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.title = name;
+      if (c) { b.dataset.c = c; b.style.background = c; } else b.className = 'none';
+      b.onclick = () => setBack(c);
+      backBox.appendChild(b);
+    }
+    custom.oninput = () => setBack(custom.value);
+    backBox.appendChild(custom);
+    paintBack();
+
     const draw = () => {
       cx.clearRect(0, 0, OUT, OUT);
       // Pixel art stays pixel art. The cropper's output is 256 across, so a
@@ -954,6 +1132,7 @@
         }
         cx.clip();
       }
+      if (backdrop) { cx.fillStyle = backdrop; cx.fillRect(0, 0, OUT, OUT); }
       // Cover the square, then apply zoom and the dragged offset.
       const base = Math.max(OUT / im.naturalWidth, OUT / im.naturalHeight);
       const s = base * zoom;
@@ -1002,8 +1181,8 @@
       // An image with no transparency of its own has nothing to lose from
       // rounding, and usually wants it; one that is already a cut-out shape
       // would just have its corners eaten.
-      roundEl.value = isFullyOpaque(im) ? '50' : '0';
-      minZoom = fitZoom();
+      roundEl.value = isFullyOpaque(im) ? '50' : (backdrop ? '11' : '0');
+      minZoom = backdrop ? Math.min(fitZoom(), 0.3) : fitZoom();
       zoomEl.min = String(Math.floor(minZoom * 100));
       draw();
     };
@@ -1097,6 +1276,15 @@
       /* A banner or panorama is wide; give it two columns so it reads as one. */
       .ip-cell.ip-wide { width:auto; grid-column:span 2; }
       .ip-circle-row { display:flex; align-items:center; gap:10px; margin:4px 0 0; font-size:12px; }
+      .ip-seg { display:flex; gap:4px; padding:3px; border-radius:var(--border-radius); background:var(--menu-bg); border:1px solid var(--border-dark); }
+      .ip-seg button { flex:1; margin:0; padding:6px 4px; font-size:12px; border:none; border-radius:calc(var(--border-radius) - 2px);
+        background:transparent; color:var(--text-color); cursor:pointer; box-shadow:none; text-transform:none; }
+      .ip-seg button:hover { background:rgba(255,255,255,0.07); }
+      .ip-seg button.on { background:var(--base-color); }
+      .ip-swatches { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
+      .ip-swatches button { width:22px; height:22px; margin:0; padding:0; border-radius:5px; border:1px solid var(--border-dark); cursor:pointer; box-shadow:none; }
+      .ip-swatches button.on { outline:2px solid var(--text-color); outline-offset:1px; }
+      .ip-swatches button.none { background:repeating-conic-gradient(#888 0 25%, #ccc 0 50%) 50% / 10px 10px; }
       .ip-circle-row input[type=range] { margin:0; }
       /* One dropdown per block-state property, side by side while there is room. */
       .ip-states { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:6px 10px; }
