@@ -9,6 +9,23 @@ started.
 
 ---
 
+## 0. Round 107
+
+- [x] **The cast shadow's direction could not be changed, and the faces
+      ignored it.** A sun pad under the shadow: drag it round for the side
+      the light comes from, out to the rim for a low sun and a long shadow.
+      The same light now lights the faces: with a cast shadow on, a face is
+      bright as it faces the light and darker as it turns away (Game keeps
+      half the game's own shading, Dramatic is the light alone).
+- [x] **The icon editor looked dated, and its three windows looked like
+      three different tools.** Choose, Adjust and Frame now share one layout:
+      a step bar, the picture large on the left on a checkerboard, settings
+      in cards on the right that scroll on their own, and a footer with the
+      buttons that never scrolls away. The picker has a bar to jump between
+      its sections, with blocks, items and mobs in their own column.
+
+---
+
 ## 0. Round 106
 
 - [x] **Icon editor: lighting, a shadow on the ground, a colour under it.**

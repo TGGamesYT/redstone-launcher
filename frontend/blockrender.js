@@ -285,6 +285,19 @@
       root.quaternion.premultiply(q);
     }
 
+    // Where the light comes from, as a direction in the model's world: the
+    // same for the shadow it casts and for how its faces are lit, so a face
+    // turned away from it is the dark side of the shadow it throws.
+    // `lightFrom` is [x, y, z]; by default above and behind the model as it
+    // is looked at, so the shadow falls forward where it can be seen.
+    const castK = Math.max(0, Math.min(1, Number(opts.castShadow) || 0));
+    const lightFrom = (() => {
+      const v = Array.isArray(opts.lightFrom) && opts.lightFrom.length === 3 ? opts.lightFrom : [-0.55, 1.5, -0.2];
+      const t = new THREE.Vector3(+v[0] || 0, +v[1] || 0, +v[2] || 0);
+      if (t.y < 0.05) t.y = 0.05;            // never from under the floor
+      return t.normalize();
+    })();
+
     const texCache = new Map();
     const disposables = [];
     // Things a mob only wears sometimes -- an iron golem's cracks, a
@@ -448,6 +461,19 @@
         // is the game's own.
         if (opts.light === 'flat') shade = 1;
         else if (opts.light === 'strong' && !shadeOff) shade = Math.max(0.2, 1 - (1 - shade) * 1.9);
+        // With a shadow cast, the faces are lit by the light that casts it:
+        // bright where they face it, darker the further they turn away, and
+        // darker overall the darker the shadow. Game lighting keeps half of
+        // the game's own shading in it; Dramatic is the light alone.
+        if (castK > 0 && opts.light !== 'flat' && !shadeOff) {
+          const nv = DIR_NORMAL[dir];
+          const n = new THREE.Vector3(nv[0], nv[1], nv[2]).applyQuaternion(worldQuat);
+          const lam = Math.max(0, n.dot(lightFrom));
+          const strong = opts.light === 'strong';
+          const amb = 1 - (strong ? 0.8 : 0.6) * castK;
+          const lit = amb + (1 - amb) * lam;
+          shade = strong ? lit : (shade + lit) / 2;
+        }
         // The factor is stated in sRGB, not in three's linear working space.
         // `new Color(0.8, 0.8, 0.8)` means 0.8 of LINEAR white, which comes out
         // at 231/255 rather than the 204/255 that "80% brightness" means
@@ -540,7 +566,7 @@
     // that is invisible except where the shadow falls on it. `castShadow` is
     // how dark, 0..1. The picture is framed to what is drawn (below), so the
     // shadow is framed in with it.
-    const castShadow = Math.max(0, Math.min(1, Number(opts.castShadow) || 0));
+    const castShadow = castK;
     // What the picture is framed to: the model, and its shadow when it has one.
     const frameBox = box.clone();
     if (castShadow > 0) {
@@ -577,7 +603,7 @@
       // From above, and from behind the model as you look at it, so the
       // shadow falls forward and to the side, where it can be seen.
       const sun = new THREE.DirectionalLight(0xffffff, 1);
-      const from = new THREE.Vector3(-0.55, 1.5, -0.2).normalize();
+      const from = lightFrom.clone();
       // Where the shadow lands: each corner of the model, slid down the
       // light's direction to the floor.
       const floorY = box.min.y;

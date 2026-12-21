@@ -123,7 +123,32 @@ await p.evaluate(() => document.querySelector('#ipAdjShadowKind button[data-kind
 const shad = await look();
 check("Soft: a round patch under it, with the cube lifted to stand on it",
   [shad.shadowPx > 200, shad.bottom < game.bottom - 0.04], [true, true]);
-check("and the choice is remembered for the next icon", await p.evaluate(() => JSON.parse(localStorage.getItem("iconRenderLight"))), { light: "strong", shadow: 80, kind: "soft" });
+check("and the choice is remembered for the next icon", await p.evaluate(() => JSON.parse(localStorage.getItem("iconRenderLight"))), { light: "strong", shadow: 80, kind: "soft", sun: { x: -0.25, y: 0.45 } });
+check("the sun only matters to a cast shadow", await p.$eval("#ipAdjLightWrap", e => e.classList.contains("off")), true);
+
+// ── Where the light comes from ──
+await p.evaluate(() => document.querySelector('#ipAdjShadowKind button[data-kind="cast"]').click());
+await press("game");
+const drag = async (fx, fy) => {
+  const r = await p.$eval("#ipAdjLightPad", e => { const b2 = e.getBoundingClientRect(); return { x: b2.x, y: b2.y, w: b2.width, h: b2.height }; });
+  await p.mouse.move(r.x + r.w / 2, r.y + r.h / 2);
+  await p.mouse.down();
+  await p.mouse.move(r.x + r.w * fx, r.y + r.h * fy, { steps: 4 });
+  await p.mouse.up();
+};
+check("with a cast shadow the sun can be moved", await p.$eval("#ipAdjLightWrap", e => e.classList.contains("off")), false);
+await drag(0.1, 0.5);           // low, on the left
+const left = await shade();
+const leftFaces = await look();
+check("a low sun on the left throws the shadow out to the right, and says where it is",
+  [left.rightShare > 0.65, await p.$eval("#ipAdjLightLabel", e => e.textContent)], [true, "Low, left"]);
+await drag(0.9, 0.5);           // low, on the right
+const right = await shade();
+const rightFaces = await look();
+check("moved to the right, the shadow goes to the left", right.rightShare < 0.35, true);
+check("and the faces are lit by it: the side that faced the light goes dark when it moves across",
+  JSON.stringify(leftFaces.faces) !== JSON.stringify(rightFaces.faces), true);
+check("and the sun is remembered", await p.evaluate(() => { const s2 = JSON.parse(localStorage.getItem("iconRenderLight")).sun; return s2.x > 0.7 && Math.abs(s2.y) < 0.15; }), true);
 await p.click("#ipAdjCancel");
 await p.waitForTimeout(300);
 

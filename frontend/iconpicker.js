@@ -378,6 +378,13 @@
     }).catch((e) => fail('Could not load the 3D view: ' + (e && e.message)));
   }
 
+  // Where you are in making an icon: Choose, (Adjust, for a render,) Frame.
+  // The same bar on all three windows, so they read as one tool.
+  function stepsHtml(steps, at) {
+    return `<ol class="ipx-steps">${steps.map((t, i) =>
+      `<li class="${i < at ? 'done' : i === at ? 'on' : ''}">${i < at ? '<i class="material-icons">check</i>' : `<b>${i + 1}</b>`}${t}</li>`).join('')}</ol>`;
+  }
+
   /**
    * Turning, sizing and part-switching a rendered model, before it is cropped.
    *
@@ -396,67 +403,74 @@
     const ov = document.createElement('div');
     ov.className = 'modal-overlay active';
     ov.style.zIndex = 6150;
-    ov.innerHTML = `<div class="modal-content ip-modal ip-adjust" style="max-width:520px;">
-      <div class="modal-header"><h2>Adjust the render</h2><button class="modal-close" id="ipAdjX">✕</button></div>
-      <div class="ip-scroll">
-      <div id="ipAdjStage" style="display:flex; justify-content:center; align-items:center; min-height:220px;
-        background:var(--menu-bg); border:1px solid var(--border-dark); border-radius:var(--border-radius);">
-        <img id="ipAdjImg" alt="" style="width:200px; height:200px; object-fit:contain; image-rendering:pixelated;">
-      </div>
-      <div id="ipAdjTurnWrap">
-        <div class="ip-section-title">Turn</div>
-        <input type="range" id="ipAdjYaw" min="-180" max="180" step="5" value="0" style="width:100%;">
-        <div class="ip-section-title">Tilt</div>
-        <input type="range" id="ipAdjPitch" min="-180" max="180" step="5" value="0" style="width:100%;">
-      </div>
-      <div class="ip-section-title">Detail</div>
-      <div class="ip-circle-row">
-        <input type="range" id="ipAdjSize" min="0" max="3" step="1" value="1" style="flex:1;">
-        <span id="ipAdjSizeLabel" style="font-size:11px;opacity:0.75;min-width:52px;text-align:right;"></span>
-      </div>
-      <div class="ip-section-title">Lighting</div>
-      <div class="ip-seg" id="ipAdjLight" role="radiogroup">
-        <button type="button" data-light="flat" title="Every side at full brightness: the textures as they are">Bright</button>
-        <button type="button" data-light="game" title="Lit the way the game lights a block">Game</button>
-        <button type="button" data-light="strong" title="The sides fall away into shadow">Dramatic</button>
-      </div>
-      <div class="ip-section-title">Shadow on the ground</div>
-      <div class="ip-seg" id="ipAdjShadowKind" role="radiogroup">
-        <button type="button" data-kind="cast" title="Cast by a light from the shape itself, onto the ground under it">Cast</button>
-        <button type="button" data-kind="soft" title="A soft round patch of shade under it">Soft</button>
-      </div>
-      <div class="ip-circle-row" style="margin-top:8px;">
-        <span style="min-width:120px;">How dark</span>
-        <input type="range" id="ipAdjShadow" min="0" max="100" step="5" value="0" style="flex:1;">
-        <span id="ipAdjShadowLabel" style="font-size:11px;opacity:0.75;min-width:52px;text-align:right;"></span>
-      </div>
-      <div id="ipAdjVariantWrap" style="display:none;">
-        <div class="ip-section-title">Variant</div>
-        <select id="ipAdjVariant" style="width:100%;"></select>
-      </div>
-      <div id="ipAdjStateWrap" style="display:none;">
-        <div class="ip-section-title">Block state</div>
-        <div id="ipAdjStates" class="ip-states"></div>
-      </div>
-      <div id="ipAdjPartsWrap" style="display:none;">
-        <div class="ip-section-title">Parts</div>
-        <div id="ipAdjParts" style="display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12px;"></div>
-      </div>
-      <div id="ipAdjTintWrap" style="display:none;">
-        <div class="ip-section-title">Colour</div>
-        <div class="ip-circle-row">
-          <label style="display:flex; align-items:center; gap:5px; font-size:12px; cursor:pointer;">
-            <input type="checkbox" id="ipAdjTintOn" checked> Coloured
-          </label>
-          <input type="color" id="ipAdjTint" style="width:44px; height:26px; padding:0; border:1px solid var(--border-dark); background:none; cursor:pointer;">
-          <button type="button" id="ipAdjTintReset" style="font-size:11px; padding:3px 8px;">Default</button>
+    ov.innerHTML = `<div class="modal-content ipx ip-adjust">
+      <div class="ipx-head"><h2>Adjust the render</h2>${stepsHtml(['Choose', 'Adjust', 'Frame'], 1)}<button class="modal-close" id="ipAdjX">✕</button></div>
+      <div class="ipx-body">
+        <div class="ipx-stage" id="ipAdjStage">
+          <img id="ipAdjImg" alt="" class="ipx-preview">
+          <div class="ipx-busy" id="ipAdjBusy"></div>
         </div>
-        <div id="ipAdjDyes" style="display:flex; flex-wrap:wrap; gap:4px; margin-top:6px;"></div>
+        <div class="ipx-panel ip-scroll">
+          <section class="ipx-card">
+            <h3><i class="material-icons">3d_rotation</i>View</h3>
+            <div id="ipAdjTurnWrap">
+              <div class="ipx-row"><span class="lbl">Turn</span><input type="range" id="ipAdjYaw" min="-180" max="180" step="5" value="0"></div>
+              <div class="ipx-row"><span class="lbl">Tilt</span><input type="range" id="ipAdjPitch" min="-180" max="180" step="5" value="0"></div>
+            </div>
+            <div class="ipx-row"><span class="lbl">Detail</span><input type="range" id="ipAdjSize" min="0" max="3" step="1" value="1"><span class="val" id="ipAdjSizeLabel"></span></div>
+          </section>
+          <section class="ipx-card">
+            <h3><i class="material-icons">light_mode</i>Light</h3>
+            <div class="ip-seg" id="ipAdjLight" role="radiogroup">
+              <button type="button" data-light="flat" title="Every side at full brightness: the textures as they are">Bright</button>
+              <button type="button" data-light="game" title="Lit the way the game lights a block">Game</button>
+              <button type="button" data-light="strong" title="The sides fall away into shadow">Dramatic</button>
+            </div>
+          </section>
+          <section class="ipx-card">
+            <h3><i class="material-icons">contrast</i>Shadow on the ground</h3>
+            <div class="ip-seg" id="ipAdjShadowKind" role="radiogroup">
+              <button type="button" data-kind="cast" title="Cast by a light from the shape itself, onto the ground under it">Cast</button>
+              <button type="button" data-kind="soft" title="A soft round patch of shade under it">Soft</button>
+            </div>
+            <div class="ipx-row" style="margin-top:10px;"><span class="lbl">How dark</span><input type="range" id="ipAdjShadow" min="0" max="100" step="5" value="0"><span class="val" id="ipAdjShadowLabel"></span></div>
+            <div class="ipx-lightrow" id="ipAdjLightWrap">
+              <div class="ipx-pad" id="ipAdjLightPad" title="Drag the sun: where the light comes from"><span class="dot"></span></div>
+              <div class="ipx-padnote">
+                <b>Light from</b>
+                <span id="ipAdjLightLabel"></span>
+                <small>Drag the sun. The middle is straight above; the edge is low, for a long shadow. The sides it lights and the shadow it casts follow it.</small>
+              </div>
+            </div>
+          </section>
+          <section class="ipx-card" id="ipAdjVariantWrap" style="display:none;">
+            <h3><i class="material-icons">style</i>Variant</h3>
+            <select id="ipAdjVariant" style="width:100%;"></select>
+          </section>
+          <section class="ipx-card" id="ipAdjStateWrap" style="display:none;">
+            <h3><i class="material-icons">tune</i>Block state</h3>
+            <div id="ipAdjStates" class="ip-states"></div>
+          </section>
+          <section class="ipx-card" id="ipAdjPartsWrap" style="display:none;">
+            <h3><i class="material-icons">category</i>Parts</h3>
+            <div id="ipAdjParts" class="ipx-checks"></div>
+          </section>
+          <section class="ipx-card" id="ipAdjTintWrap" style="display:none;">
+            <h3><i class="material-icons">palette</i>Colour</h3>
+            <div class="ipx-row">
+              <label style="display:flex; align-items:center; gap:5px; cursor:pointer;">
+                <input type="checkbox" id="ipAdjTintOn" checked> Coloured
+              </label>
+              <input type="color" id="ipAdjTint" class="ipx-color">
+              <button type="button" id="ipAdjTintReset" class="ipx-ghost">Default</button>
+            </div>
+            <div id="ipAdjDyes" class="ip-swatches" style="margin-top:8px;"></div>
+          </section>
+        </div>
       </div>
-      </div>
-      <!-- Outside the scrolling part, like the heading: the two buttons stay
-           where they are however long the list of parts or variants gets. -->
-      <div class="modal-actions"><button id="ipAdjOk">Continue to cropping</button><button id="ipAdjCancel">Cancel</button></div>
+      <!-- Outside the scrolling part: the buttons stay where they are however
+           long the list of parts or variants gets. -->
+      <div class="ipx-foot modal-actions"><span class="ipx-hint">Next: frame it in the square.</span><button id="ipAdjCancel" class="ipx-ghost">Cancel</button><button id="ipAdjOk" class="ipx-primary">Continue</button></div>
     </div>`;
     document.body.appendChild(ov);
 
@@ -834,8 +848,69 @@
       if (saved && ['cast', 'soft'].includes(saved.kind)) shadowKind = saved.kind;
     } catch { /* the defaults */ }
     const remember = () => {
-      try { localStorage.setItem('iconRenderLight', JSON.stringify({ light, shadow: +shadowEl.value, kind: shadowKind })); } catch { }
+      try { localStorage.setItem('iconRenderLight', JSON.stringify({ light, shadow: +shadowEl.value, kind: shadowKind, sun })); } catch { }
     };
+    // ── where the light comes from ──
+    // A pad seen from above the model as you look at it: up is away from
+    // you, right is right. The middle is straight overhead and the rim is
+    // low in the sky, for a long shadow. Turned into a direction in the
+    // model's world, which the renderer uses for the shadow AND for how
+    // each face is lit.
+    const pad = ov.querySelector('#ipAdjLightPad');
+    const sunDot = pad.querySelector('.dot');
+    const lightWrap = ov.querySelector('#ipAdjLightWrap');
+    const lightLabel = ov.querySelector('#ipAdjLightLabel');
+    let sun = { x: -0.25, y: 0.45 };
+    try {
+      const saved = JSON.parse(localStorage.getItem('iconRenderLight') || 'null');
+      if (saved && saved.sun && Number.isFinite(saved.sun.x) && Number.isFinite(saved.sun.y)) sun = saved.sun;
+    } catch { }
+    const lightFromSun = () => {
+      const r = Math.min(1, Math.hypot(sun.x, sun.y));
+      const el = (85 - r * 70) * Math.PI / 180;
+      const R = Math.SQRT1_2;
+      // Screen right is (1, 0, -1), away from you is (-1, 0, -1): the camera
+      // looks down the (1, 1, 1) diagonal.
+      let hx = sun.x * R - sun.y * R, hz = -sun.x * R - sun.y * R;
+      const hl = Math.hypot(hx, hz);
+      if (hl < 1e-6) return [0, 1, 0];
+      hx /= hl; hz /= hl;
+      return [hx * Math.cos(el), Math.sin(el), hz * Math.cos(el)];
+    };
+    const sunWords = () => {
+      const r = Math.hypot(sun.x, sun.y);
+      if (r < 0.08) return 'Straight above';
+      const side = [sun.y > 0.35 * r ? 'behind' : sun.y < -0.35 * r ? 'in front' : '', sun.x < -0.35 * r ? 'left' : sun.x > 0.35 * r ? 'right' : '']
+        .filter(Boolean).join(', ');
+      return `${r < 0.4 ? 'High' : r < 0.75 ? 'Halfway up' : 'Low'}${side ? ', ' + side : ''}`;
+    };
+    const paintSun = () => {
+      sunDot.style.left = `${50 + sun.x * 50}%`;
+      sunDot.style.top = `${50 - sun.y * 50}%`;
+      lightLabel.textContent = sunWords();
+    };
+    let sunRaf = 0;
+    const sunAt = (e) => {
+      const r = pad.getBoundingClientRect();
+      let x = ((e.clientX - r.left) / r.width) * 2 - 1, y = -(((e.clientY - r.top) / r.height) * 2 - 1);
+      const d = Math.hypot(x, y);
+      if (d > 1) { x /= d; y /= d; }
+      sun = { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 };
+      paintSun();
+      if (!sunRaf) sunRaf = requestAnimationFrame(() => { sunRaf = 0; redraw(); });
+    };
+    pad.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      try { pad.setPointerCapture(e.pointerId); } catch { }
+      pad.classList.add('dragging');
+      sunAt(e);
+    });
+    pad.addEventListener('pointermove', (e) => { if (pad.classList.contains('dragging')) sunAt(e); });
+    const sunUp = () => { if (!pad.classList.contains('dragging')) return; pad.classList.remove('dragging'); remember(); };
+    pad.addEventListener('pointerup', sunUp);
+    pad.addEventListener('pointercancel', sunUp);
+    paintSun();
+
     kindBox.onclick = (e) => {
       const b = e.target.closest('button[data-kind]');
       if (!b) return;
@@ -856,6 +931,8 @@
       }
       const v = +shadowEl.value;
       shadowLabel.textContent = v ? v + '%' : 'None';
+      // The sun only matters to a shadow it casts.
+      if (lightWrap) lightWrap.classList.toggle('off', !(shadowKind === 'cast' && v > 0 && !(desc && desc.kind === 'layers')));
     };
     lightBox.onclick = (e) => {
       const b = e.target.closest('button[data-light]');
@@ -890,10 +967,15 @@
         tintColor: tintOn.checked && tintEl.dataset.touched ? hex2rgb(tintEl.value) : null,
         light,
         castShadow: cast ? +shadowEl.value / 100 : 0,
+        lightFrom: lightFromSun(),
       }).then(u => (u && +shadowEl.value && !cast ? groundShadow(u, +shadowEl.value / 100) : u));
       drawing = job;
+      const busy = ov.querySelector('#ipAdjBusy');
+      const slow = setTimeout(() => { if (drawing === job && busy) busy.classList.add('on'); }, 150);
       const out = await job;
+      clearTimeout(slow);
       if (drawing !== job || !ov.isConnected) return;     // a later change won
+      if (busy) busy.classList.remove('on');
       if (out) { url = out; img.src = out; }
     }
     yaw.oninput = redraw;
@@ -986,7 +1068,7 @@
 
   // Crop + optional circle mask. Everything reaching this is already a data:
   // URL, so the canvas is never tainted and toDataURL always works.
-  function openCropper(src, onDone) {
+  function openCropper(src, onDone, opts) {
     // The cropper can be opened on its own -- the settings page frames the
     // launcher's background with it without ever opening the picker -- and
     // it was the one entry point that did not put the stylesheet in first.
@@ -1010,38 +1092,38 @@
     // allowed to shrink -- `44vh` rather than the full width -- which makes
     // the dialog fit a short window outright instead of fitting it by being
     // scrolled.
-    ov.innerHTML = `<div class="modal-content ip-crop" style="max-width:460px;">
-      <div class="modal-header"><h2>Adjust icon</h2><button class="modal-close" id="ipCropX">✕</button></div>
-      <div class="ip-crop-body">
-        <div id="ipCropStage" style="position:relative; width:100%; max-width:min(400px, 44vh); margin:0 auto;
-          aspect-ratio:1/1; background:var(--menu-bg);
-          border:1px solid var(--border-dark); border-radius:var(--border-radius); overflow:hidden; touch-action:none; cursor:grab;">
-          <canvas id="ipCropCv" style="width:100%; height:100%; display:block; pointer-events:none;"></canvas>
+    ov.innerHTML = `<div class="modal-content ipx ip-crop">
+      <div class="ipx-head"><h2>${(opts && opts.title) || 'Frame the icon'}</h2>${opts && opts.steps ? stepsHtml(opts.steps, opts.steps.length - 1) : ''}<button class="modal-close" id="ipCropX">✕</button></div>
+      <div class="ipx-body ip-crop-body">
+        <div class="ipx-stage ipx-stage-crop">
+          <!-- Square, and as big as the room allows: it shrinks with the
+               window rather than pushing the buttons off it. -->
+          <div id="ipCropStage" class="ipx-square" style="touch-action:none; cursor:grab;">
+            <canvas id="ipCropCv" style="width:100%; height:100%; display:block; pointer-events:none;"></canvas>
+          </div>
+          <p id="ipCropHint" class="ipx-stagehint">Drag to choose what's in frame · scroll to zoom</p>
         </div>
-        <p id="ipCropHint" style="margin:8px 0 0; font-size:11px; opacity:0.7; text-align:center;">
-          Drag to choose what's in frame · scroll to zoom
-        </p>
-        <!-- Lining a picture up with the square by eye is a pixel-at-a-time
-             job, and being one pixel out is visible in a 32-pixel icon. With
-             this on, the picture pulls to the middle and to each edge of the
-             square. Off for anything that has to sit just so. -->
-        <label style="display:flex; align-items:center; gap:6px; justify-content:center;
-          margin:6px 0 0; font-size:11px; opacity:0.8;">
-          <input type="checkbox" id="ipCropSnap"> Snap to the edges and the middle
-        </label>
-        <div class="ip-section-title" style="margin-top:8px;">Zoom</div>
-        <input type="range" id="ipCropZoom" min="100" max="400" value="100" style="width:100%;">
-        <div class="ip-section-title" style="margin-top:8px;">Corners</div>
-        <div class="ip-circle-row">
-          <input type="range" id="ipCropRound" min="0" max="50" value="0" style="flex:1;">
-          <span id="ipCropRoundLabel" style="font-size:11px;opacity:0.75;min-width:52px;text-align:right;"></span>
+        <div class="ipx-panel">
+          <section class="ipx-card">
+            <h3><i class="material-icons">crop</i>Framing</h3>
+            <div class="ipx-row"><span class="lbl">Zoom</span><input type="range" id="ipCropZoom" min="100" max="400" value="100"></div>
+            <!-- Lining a picture up with the square by eye is a pixel-at-a-time
+                 job, and being one pixel out is visible in a 32-pixel icon. -->
+            <label class="ipx-row" style="cursor:pointer;"><input type="checkbox" id="ipCropSnap"> Snap to the edges and the middle</label>
+          </section>
+          <section class="ipx-card">
+            <h3><i class="material-icons">rounded_corner</i>Corners</h3>
+            <div class="ipx-row"><span class="lbl">Rounding</span><input type="range" id="ipCropRound" min="0" max="50" value="0"><span class="val" id="ipCropRoundLabel"></span></div>
+          </section>
+          <!-- A colour under the picture, filling the square: a render or a
+               cut-out icon on a tile of its own, rounded with the corners. -->
+          <section class="ipx-card">
+            <h3><i class="material-icons">format_color_fill</i>Background</h3>
+            <div class="ip-swatches" id="ipCropBack"></div>
+          </section>
         </div>
-        <!-- A colour under the picture, filling the square: a render or a
-             cut-out icon on a tile of its own, rounded with the corners. -->
-        <div class="ip-section-title" style="margin-top:8px;">Background</div>
-        <div class="ip-swatches" id="ipCropBack"></div>
       </div>
-      <div class="modal-actions"><button id="ipCropOk">Use this</button><button id="ipCropCancel">Cancel</button></div>
+      <div class="ipx-foot modal-actions"><span class="ipx-hint"></span><button id="ipCropCancel" class="ipx-ghost">Cancel</button><button id="ipCropOk" class="ipx-primary">Use this</button></div>
     </div>`;
     document.body.appendChild(ov);
 
@@ -1320,34 +1402,94 @@
       .ip-cell:hover { border-color:var(--accent); }
       .ip-cell img { width:100%; height:100%; object-fit:contain; padding:4px; image-rendering:auto; }
       .ip-section-title { font-size:12px; text-transform:uppercase; opacity:0.7; margin:12px 0 4px; }
-      /* The icons scroll; the title above them and the buttons below do not. */
-      .modal-content.ip-modal { display:flex; flex-direction:column; overflow:hidden; max-height:100%; }
-      /* Same shape for the cropper: the heading and the buttons stay put and
-         the controls between them scroll if the window is too short for all
-         of them. The buttons used to be inside the scrolling part, below the
-         square that eats the wheel, which left them unreachable. */
-      .modal-content.ip-crop { display:flex; flex-direction:column; overflow:hidden; }
-      .modal-content.ip-crop .modal-header,
-      .modal-content.ip-crop .modal-actions { flex:0 0 auto; }
-      .ip-crop-body { flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; }
-      .ip-modal .ip-scroll { flex:1; min-height:0; overflow-y:auto; padding-right:4px; }
-      /* The adjust dialog's sections come and go as the thing in it changes --
-         a variant list, block states, parts, a colour -- and it sized itself
-         to them, so it grew and shrank under the pointer as you used it. A
-         set height instead: what changes is what is in the scrolling part,
-         never the dialog. */
-      .modal-content.ip-adjust { height:min(780px, 100%); }
-      .ip-modal .modal-actions { flex:0 0 auto; margin-top:12px; }
-      /* Each grid scrolls with the page now rather than inside itself. */
+      /* ── One layout for the three windows of making an icon ──────────────
+         Choose, Adjust and Frame are one tool: the same frame, the picture on
+         the left as big as the room allows, what can be changed on the right
+         in cards that scroll on their own, and the buttons in a footer that
+         never scrolls away -- they used to sit below a square that answers
+         the wheel by zooming, out of reach. Each window has a set size, so
+         it does not grow and shrink as sections come and go. */
+      .modal-content.ipx { width:min(980px, 100%); max-width:none; height:min(720px, 100%); max-height:100%;
+        display:flex; flex-direction:column; overflow:hidden; padding:0; box-sizing:border-box; }
+      .ipx-head { flex:0 0 auto; display:flex; align-items:center; gap:14px; padding:14px 18px 12px; border-bottom:1px solid var(--border-dark); }
+      .ipx-head h2 { margin:0; font-size:18px; white-space:nowrap; }
+      .ipx-head .modal-close { margin-left:auto; position:static; }
+      .ipx-steps { display:flex; gap:6px; list-style:none; margin:0 0 0 auto; padding:0; font-size:11px; }
+      .ipx-steps + .modal-close { margin-left:6px; }
+      .ipx-steps li { display:flex; align-items:center; gap:6px; padding:4px 10px 4px 5px; border-radius:999px; background:rgba(255,255,255,0.06); opacity:0.55; white-space:nowrap; }
+      .ipx-steps li b, .ipx-steps li .material-icons { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px;
+        border-radius:50%; background:rgba(255,255,255,0.12); font-size:10px; }
+      .ipx-steps li .material-icons { font-size:12px; }
+      .ipx-steps li.done { opacity:0.85; }
+      .ipx-steps li.on { opacity:1; background:var(--base-color); }
+      .ipx-body { flex:1 1 auto; min-height:0; display:grid; grid-template-columns:minmax(0, 1fr) 340px; }
+      .ipx-stage { position:relative; margin:16px; border-radius:calc(var(--border-radius) + 4px); min-height:0; overflow:hidden;
+        display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px;
+        background-color:var(--very-dark, #111);
+        background-image:conic-gradient(rgba(255,255,255,0.045) 25%, transparent 0 50%, rgba(255,255,255,0.045) 0 75%, transparent 0);
+        background-size:22px 22px; border:1px solid var(--border-dark); container-type:size; }
+      .ipx-preview { width:min(86cqw, 86cqh, 420px); height:min(86cqw, 86cqh, 420px); object-fit:contain; image-rendering:pixelated; }
+      .ipx-busy { position:absolute; top:12px; right:12px; width:18px; height:18px; border-radius:50%;
+        border:2px solid rgba(255,255,255,0.2); border-top-color:var(--text-color); opacity:0; transition:opacity 0.15s; animation:ipx-spin 0.8s linear infinite; }
+      .ipx-busy.on { opacity:1; }
+      @keyframes ipx-spin { to { transform:rotate(360deg); } }
+      /* The square for framing: as big as the stage allows either way, and
+         shrinking with the window rather than pushing anything off it. */
+      .ipx-square { width:min(calc(100cqw - 32px), calc(100cqh - 56px)); aspect-ratio:1/1; border-radius:var(--border-radius);
+        overflow:hidden; box-shadow:0 0 0 1px rgba(255,255,255,0.18), 0 10px 40px rgba(0,0,0,0.45); }
+      .ipx-stagehint { margin:0; font-size:11px; opacity:0.7; text-align:center; }
+      .ipx-panel { min-height:0; overflow-y:auto; padding:16px 18px 16px 2px; display:flex; flex-direction:column; gap:12px; }
+      .ipx-card { flex:0 0 auto; background:rgba(0,0,0,0.16); border:1px solid var(--border-dark); border-radius:calc(var(--border-radius) + 2px); padding:12px 14px; }
+      .ipx-card > h3 { display:flex; align-items:center; gap:7px; margin:0 0 10px; font-size:11px; font-weight:600; text-transform:uppercase;
+        letter-spacing:0.06em; opacity:0.75; }
+      .ipx-card > h3 .material-icons { font-size:16px; opacity:0.85; }
+      .ipx-row { display:flex; align-items:center; gap:10px; font-size:12px; margin:0; }
+      .ipx-row + .ipx-row, #ipAdjTurnWrap + .ipx-row { margin-top:8px; }
+      .ipx-row .lbl { flex:0 0 64px; opacity:0.85; }
+      .ipx-row input[type=range] { flex:1; min-width:0; margin:0; }
+      .ipx-row .val { flex:0 0 44px; text-align:right; font-size:11px; opacity:0.75; font-variant-numeric:tabular-nums; }
+      .ipx-checks { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12px; }
+      .ipx-color { width:40px; height:26px; padding:0; margin:0; border:1px solid var(--border-dark); background:none; cursor:pointer; }
+      .ipx-lightrow { display:flex; gap:14px; align-items:center; margin-top:12px; transition:opacity 0.15s; }
+      .ipx-lightrow.off { opacity:0.35; pointer-events:none; }
+      .ipx-pad { position:relative; flex:0 0 112px; width:112px; height:112px; border-radius:50%; cursor:grab; touch-action:none;
+        background:radial-gradient(circle at 50% 50%, rgba(255,255,255,0.14), rgba(0,0,0,0.28) 70%), var(--very-dark, #111);
+        border:1px solid var(--border-dark); box-shadow:inset 0 0 0 28px rgba(255,255,255,0.02), inset 0 0 0 29px rgba(255,255,255,0.06); }
+      .ipx-pad.dragging { cursor:grabbing; }
+      .ipx-pad::before, .ipx-pad::after { content:""; position:absolute; background:rgba(255,255,255,0.08); }
+      .ipx-pad::before { left:50%; top:8px; bottom:8px; width:1px; }
+      .ipx-pad::after { top:50%; left:8px; right:8px; height:1px; }
+      .ipx-pad .dot { position:absolute; z-index:1; width:16px; height:16px; border-radius:50%; transform:translate(-50%, -50%);
+        background:#ffd65a; box-shadow:0 0 0 3px rgba(255,214,90,0.25), 0 0 14px #ffd65a; pointer-events:none; }
+      .ipx-padnote { display:flex; flex-direction:column; gap:3px; font-size:12px; min-width:0; }
+      .ipx-padnote small { font-size:10.5px; opacity:0.6; line-height:1.35; }
+      .ipx-foot { flex:0 0 auto; display:flex; align-items:center; gap:8px; padding:12px 18px; margin:0 !important; border-top:1px solid var(--border-dark); }
+      .ipx-foot .ipx-hint { flex:1 1 auto; font-size:11px; opacity:0.65; min-width:0; }
+      .ipx-foot button { flex:0 0 auto !important; min-width:104px; margin:0; }
+      .ipx-primary { background:var(--base-color) !important; }
+      .ipx-ghost { background:rgba(255,255,255,0.07) !important; }
+      /* Choosing: the icons on the left, blocks, items and mobs (a part of
+         their own with their own scroll and search) on the right. */
+      .ipx-pickbody { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); }
+      .ip-pick .ip-scroll { padding:0 16px 16px; display:block; }
+      .ipx-jump { position:sticky; top:0; z-index:2; display:flex; flex-wrap:wrap; gap:5px; padding:12px 0 10px; margin-bottom:2px;
+        background:color-mix(in srgb, var(--third-color, #333) 55%, transparent); backdrop-filter:blur(8px); }
+      .ipx-jump button { margin:0; padding:4px 10px; font-size:11px; border-radius:999px; border:1px solid var(--border-dark);
+        background:rgba(255,255,255,0.05); color:var(--text-color); text-transform:none; box-shadow:none; cursor:pointer; }
+      .ipx-jump button:hover { background:rgba(255,255,255,0.12); }
+      .ipx-sec .ip-section-title { margin-top:10px; }
+      .ip-section-title .material-icons { font-size:15px; vertical-align:-3px; margin-right:4px; }
       .ip-modal .ip-grid { max-height:none; overflow:visible; }
-      /* Blocks, items and mobs are a part of their own with their own scroll.
-         They were the last section of the one scrolling list, and as a search
-         or a filter changed how many there were, the whole list above them
-         grew and shrank with it. A set height: only its own grid scrolls. */
-      .ip-modal .ip-models-box { flex:0 0 auto; height:min(36vh, 320px); display:flex; flex-direction:column;
-        border-top:1px solid var(--border-dark); margin-top:8px; }
+      .ip-modal .ip-models-box { min-height:0; display:flex; flex-direction:column; padding:4px 16px 16px; border-left:1px solid var(--border-dark); }
       .ip-modal .ip-models-box #ipModels { flex:1; min-height:0; display:flex; flex-direction:column; }
-      .ip-modal .ip-models-box .mp-grid { flex:1 1 auto; min-height:0; overflow-y:auto; max-height:none; align-content:flex-start; }`;
+      .ip-modal .ip-models-box .mp-grid { flex:1 1 auto; min-height:0; overflow-y:auto; max-height:none; align-content:flex-start; }
+      @media (max-width: 820px) {
+        .ipx-body { grid-template-columns:1fr; grid-template-rows:minmax(200px, 42%) minmax(0, 1fr); }
+        .ipx-pickbody { grid-template-rows:minmax(0, 1fr) minmax(0, 1fr); }
+        .ipx-panel { padding:0 16px 16px; }
+        .ip-modal .ip-models-box { border-left:none; border-top:1px solid var(--border-dark); }
+        .ipx-steps li:not(.on) { display:none; }
+      }`;
     document.head.appendChild(s);
   }
 
@@ -1366,31 +1508,52 @@
       // The heading and the buttons stay put; only the icons scroll. With
       // everything in one scrolling box, "Choose an icon" and the Custom
       // image button were both somewhere up or down the page.
-      ov.innerHTML = `<div class="modal-content ip-modal" style="max-width:460px;">
-        <div class="modal-header"><h2>Choose an icon</h2><button class="modal-close" id="ipClose">✕</button></div>
-        <div class="ip-scroll">
-        <div class="ip-section-title">Presets</div>
-        <div class="ip-grid" id="ipPresets"></div>
-        <div id="ipProjectWrap" style="display:none;"><div class="ip-section-title">This project</div><div class="ip-grid" id="ipProject"></div></div>
-        <div id="ipVersionWrap" style="display:none;"><div class="ip-section-title">This version</div><div class="ip-grid" id="ipVersion"></div></div>
-        <div class="ip-section-title">Editions</div>
-        <div class="ip-grid" id="ipEditions"></div>
-        <div id="ipShotsWrap" style="display:none;"><div class="ip-section-title">Screenshots</div><div class="ip-grid" id="ipShots"></div></div>
-        <div id="ipWorldsWrap" style="display:none;"><div class="ip-section-title">Worlds</div><div class="ip-grid" id="ipWorlds"></div></div>
-        <div id="ipServersWrap" style="display:none;"><div class="ip-section-title">Servers</div><div class="ip-grid" id="ipServers"></div></div>
-        <div id="ipModsWrap" style="display:none;"><div class="ip-section-title">Mods</div><div class="ip-grid" id="ipMods"></div></div>
-        <div id="ipPacksWrap" style="display:none;"><div class="ip-section-title">Resource packs</div><div class="ip-grid" id="ipPacks"></div></div>
+      ov.innerHTML = `<div class="modal-content ipx ip-modal ip-pick">
+        <div class="ipx-head"><h2>Choose an icon</h2>${stepsHtml(['Choose', 'Adjust', 'Frame'], 0)}<button class="modal-close" id="ipClose">✕</button></div>
+        <div class="ipx-body ipx-pickbody">
+          <div class="ipx-panel ip-scroll">
+            <nav class="ipx-jump" id="ipJump"></nav>
+            <section class="ipx-sec" data-name="Presets"><div class="ip-section-title">Presets</div><div class="ip-grid" id="ipPresets"></div></section>
+            <section class="ipx-sec" data-name="This project" id="ipProjectWrap" style="display:none;"><div class="ip-section-title">This project</div><div class="ip-grid" id="ipProject"></div></section>
+            <section class="ipx-sec" data-name="This version" id="ipVersionWrap" style="display:none;"><div class="ip-section-title">This version</div><div class="ip-grid" id="ipVersion"></div></section>
+            <section class="ipx-sec" data-name="Editions"><div class="ip-section-title">Editions</div><div class="ip-grid" id="ipEditions"></div></section>
+            <section class="ipx-sec" data-name="Screenshots" id="ipShotsWrap" style="display:none;"><div class="ip-section-title">Screenshots</div><div class="ip-grid" id="ipShots"></div></section>
+            <section class="ipx-sec" data-name="Worlds" id="ipWorldsWrap" style="display:none;"><div class="ip-section-title">Worlds</div><div class="ip-grid" id="ipWorlds"></div></section>
+            <section class="ipx-sec" data-name="Servers" id="ipServersWrap" style="display:none;"><div class="ip-section-title">Servers</div><div class="ip-grid" id="ipServers"></div></section>
+            <section class="ipx-sec" data-name="Mods" id="ipModsWrap" style="display:none;"><div class="ip-section-title">Mods</div><div class="ip-grid" id="ipMods"></div></section>
+            <section class="ipx-sec" data-name="Resource packs" id="ipPacksWrap" style="display:none;"><div class="ip-section-title">Resource packs</div><div class="ip-grid" id="ipPacks"></div></section>
+          </div>
+          <div class="ip-models-box">
+            <div class="ip-section-title"><i class="material-icons">view_in_ar</i>Blocks, items &amp; mobs</div>
+            <div id="ipModels"></div>
+          </div>
         </div>
-        <div class="ip-models-box">
-          <div class="ip-section-title">Blocks, items &amp; mobs</div>
-          <div id="ipModels"></div>
-        </div>
-        <div class="modal-actions"><button id="ipCustom">Custom image…</button><button id="ipCancel">Cancel</button></div>
+        <div class="ipx-foot modal-actions"><span class="ipx-hint">Pick one, then adjust and frame it.</span><button id="ipCustom" class="ipx-ghost"><i class="material-icons" style="font-size:16px;vertical-align:-3px;">upload_file</i> Your own image…</button><button id="ipCancel" class="ipx-ghost">Cancel</button></div>
         <input type="file" id="ipFile" accept="image/*" style="display:none;" />
       </div>`;
       document.body.appendChild(ov);
       const close = () => { hidePeek(); bye(ov); };
       wirePeek(ov);
+      // A bar of the sections that have something in them, to jump to.
+      // Sections appear as what they show is found, so it follows them.
+      const jump = ov.querySelector('#ipJump');
+      const scroller = ov.querySelector('.ip-scroll');
+      const paintJump = () => {
+        const secs = [...ov.querySelectorAll('.ipx-sec')].filter(x => x.style.display !== 'none');
+        const want = secs.map(x => x.dataset.name).join('|');
+        if (jump.dataset.was === want) return;
+        jump.dataset.was = want;
+        jump.innerHTML = '';
+        for (const sec of secs) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = sec.dataset.name;
+          b.onclick = () => scroller.scrollTo({ top: sec.offsetTop - jump.offsetHeight - 8, behavior: 'smooth' });
+          jump.appendChild(b);
+        }
+      };
+      paintJump();
+      new MutationObserver(paintJump).observe(scroller, { subtree: true, attributes: true, attributeFilter: ['style'] });
       const pick = (dataUrl) => { close(); opts.onPick && opts.onPick(dataUrl); };
       // EVERYTHING goes through the cropper. It used to be only the wide
       // sources (banner, panorama, screenshots) — so a mod icon, a world icon
@@ -1398,7 +1561,8 @@
       // wasn't already square meant it got stretched into the icon slot, with
       // no way to zoom or choose the framing. The cropper opens on the whole
       // image fitted, so "Use this" is one click and gives a proper square.
-      const editThenPick = (src) => openCropper(src, (out) => { if (out) pick(out); });
+      const editThenPick = (src, rendered) => openCropper(src, (out) => { if (out) pick(out); },
+        { steps: rendered ? ['Choose', 'Adjust', 'Frame'] : ['Choose', 'Frame'] });
       // Read a remote/preset URL as data first: the cropper draws onto a canvas
       // and reads it back, which a cross-origin or file:// image would taint.
       const editUrlThenPick = async (url) => {
@@ -1436,7 +1600,7 @@
             // it, switch a part off -- and then the cropper, like everything
             // else.
             onPick: (url, info) => {
-              if (info && info.desc) openModelAdjust(info, (out) => { if (out) editThenPick(out); });
+              if (info && info.desc) openModelAdjust(info, (out) => { if (out) editThenPick(out, true); });
               else editThenPick(url);
             },
           });

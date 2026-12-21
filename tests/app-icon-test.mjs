@@ -649,13 +649,13 @@ check("and the app's own panel has nothing to take",
 {
   const ip = fs.readFileSync(path.join(ROOT, "frontend/iconpicker.js"), "utf8");
   const crop = ip.slice(ip.indexOf("function openCropper"), ip.indexOf("function ensureStyle"));
-  const body = crop.indexOf('class="ip-crop-body"');
+  const body = crop.indexOf('ip-crop-body"');
   check("the cropper's buttons are not in the part that scrolls",
     [body > 0, crop.indexOf("modal-actions") > body, crop.indexOf("ipCropStage") > body],
     [true, true, true],
-    "the square is inside the scrolling part and the buttons are below it, outside");
+    "the square is inside the body and the buttons are below it, in a footer of their own");
   check("and the square may shrink rather than push them off",
-    /max-width:min\(400px, 44vh\)/.test(crop), true);
+    /\.ipx-square \{ width:min\(calc\(100cqw - 32px\), calc\(100cqh - 56px\)\)/.test(ip), true);
   check("the cropper puts its own stylesheet in",
     /function openCropper\([^)]*\)\s*\{[\s\S]{0,600}?ensureStyle\(\);/.test(ip), true,
     "the settings page opens it without ever opening the picker, so nothing else would have");
