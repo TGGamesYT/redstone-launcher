@@ -1965,6 +1965,15 @@ ipcMain.handle("get-selected-player", () => storage.get("selectedPlayerId", null
 // A new instance left half-way through its creator (see Draft in
 // newinstance.js): kept here so it outlives the page it was started on, and
 // told to every page so the instances list and the sidebar can show it.
+// A server left half-way through its creator, kept apart from an
+// instance's: the two are shown on their own pages and can both be waiting.
+ipcMain.handle("serverDraft:get", () => storage.get("serverDraft", null));
+ipcMain.handle("serverDraft:set", (event, draft) => {
+  if (draft && typeof draft === "object") storage.set("serverDraft", draft);
+  else storage.delete("serverDraft");
+  sendEverywhere("server-draft", draft || null);
+  return { success: true };
+});
 ipcMain.handle("instanceDraft:get", () => storage.get("instanceDraft", null));
 ipcMain.handle("instanceDraft:set", (event, draft) => {
   if (draft && typeof draft === "object") storage.set("instanceDraft", draft);
@@ -17787,6 +17796,16 @@ const LOCAL_TABS = { mod: "mods", resourcepack: "resourcepacks", shader: "shader
 function localKindOf(file) {
   const ext = path.extname(file).toLowerCase();
   if (ext === ".jar") {
+    // A server plugin says so in plugin.yml (or paper-plugin.yml) and has no
+    // mod metadata: it goes in a server's plugins folder, and an instance
+    // has nowhere for it.
+    let plugin = false;
+    try {
+      const zip = new AdmZip(file);
+      plugin = !!(zip.getEntry("plugin.yml") || zip.getEntry("paper-plugin.yml"))
+        && !(zip.getEntry("fabric.mod.json") || zip.getEntry("quilt.mod.json") || zip.getEntry("META-INF/mods.toml") || zip.getEntry("META-INF/neoforge.mods.toml"));
+    } catch { /* read below as a mod */ }
+    if (plugin) return { type: "plugin" };
     const info = readJarModInfo(file);
     return { type: "mod", loaders: (info && info.loaders) || null, modId: (info && info.id) || null };
   }
@@ -17802,10 +17821,10 @@ function localKindOf(file) {
   } catch { /* not a zip we can read */ }
   return null;
 }
-ipcMain.handle("files:pickLocal", async (event) => {
+ipcMain.handle("files:pickLocal", async (event, opts = {}) => {
   const win = BrowserWindow.fromWebContents(event.sender) || undefined;
   const r = await dialog.showOpenDialog(win, {
-    title: "Mods, resource packs, shader packs, data packs, worlds or schematics",
+    title: opts && opts.server ? "Mods, plugins, worlds or data packs" : "Mods, resource packs, shader packs, data packs, worlds or schematics",
     filters: [{ name: "Minecraft content", extensions: ["jar", "zip", "litematic", "schem", "schematic", "nbt"] }],
     properties: ["openFile", "multiSelections"],
   });
@@ -17828,7 +17847,7 @@ ipcMain.handle("instance:addLocalFiles", async (event, { profileId, files } = {}
     try {
       if (!localPicked.has(src) || !fs.existsSync(src)) throw new Error("not a file picked here");
       const k = localKindOf(src);
-      if (!k) throw new Error("not something an instance can take");
+      if (!k || k.type === "plugin") throw new Error(k ? "a server plugin, not for an instance" : "not something an instance can take");
       if (k.type === "world") {
         const saves = path.join(instanceRoot(profileId), "saves");
         let world = name.replace(/\.zip$/i, ""), n = 1;
@@ -17856,6 +17875,137 @@ ipcMain.handle("instance:addLocalFiles", async (event, { profileId, files } = {}
   }
   sendEverywhere("mods-changed", { type: "instance", id: profileId });
   return { success: !failed.length, added, failed };
+});
+
+// Into a server that has now been made: mods and plugins into their
+// folders, a world unpacked into the server's folder (and made the world it
+// runs, when it has not made one of its own yet), a data pack into that
+// world. Resource packs, shaders and schematics are a player's things.
+ipcMain.handle("server:addLocalFiles", async (event, { name: serverName, files } = {}) => {
+  const added = [], failed = [];
+  const root = serverRoot(serverName);
+  if (!serverName || !fs.existsSync(root)) return { success: false, added, failed: ["no such server"] };
+  const propsFile = path.join(root, "server.properties");
+  const readProps = () => { try { return fs.readFileSync(propsFile, "utf8"); } catch { return ""; } };
+  const levelName = () => (/^level-name=(.*)$/m.exec(readProps()) || [])[1] || "world";
+  for (const f of Array.isArray(files) ? files : []) {
+    const src = path.resolve(String((f && f.path) || ""));
+    const name = path.basename(src);
+    try {
+      if (!localPicked.has(src) || !fs.existsSync(src)) throw new Error("not a file picked here");
+      const k = localKindOf(src);
+      if (!k) throw new Error("not something a server can take");
+      if (k.type === "mod" || k.type === "plugin") {
+        const dest = contentPath("server", serverName, k.type === "plugin" ? "plugins" : "mods", name);
+        if (!dest) throw new Error("no place for it");
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.copyFileSync(src, dest);
+      } else if (k.type === "world") {
+        let world = name.replace(/\.zip$/i, "").replace(/[\\/:*?"<>|]/g, "_"), n = 1;
+        const base = world;
+        while (fs.existsSync(path.join(root, world))) world = `${base} (${++n})`;
+        const zip = new AdmZip(src);
+        const lvl = zip.getEntries().map(e => e.entryName).find(e => /(^|\/)level\.dat$/.test(e)) || "level.dat";
+        const prefix = lvl.slice(0, lvl.length - "level.dat".length);
+        const dest = path.join(root, world);
+        for (const e of zip.getEntries()) {
+          if (e.isDirectory || !e.entryName.startsWith(prefix)) continue;
+          const out = safeInstancePath(dest, e.entryName.slice(prefix.length));
+          if (!out) continue;
+          fs.mkdirSync(path.dirname(out), { recursive: true });
+          fs.writeFileSync(out, e.getData());
+        }
+        // A server with no world yet runs this one.
+        if (!fs.existsSync(path.join(root, levelName(), "level.dat"))) {
+          const text = readProps();
+          const line = `level-name=${world}`;
+          fs.writeFileSync(propsFile, /^level-name=.*$/m.test(text) ? text.replace(/^level-name=.*$/m, line) : (text + (text.endsWith("\n") || !text ? "" : "\n") + line + "\n"));
+        }
+      } else if (k.type === "datapack") {
+        const dir = path.join(root, levelName(), "datapacks");
+        fs.mkdirSync(dir, { recursive: true });
+        fs.copyFileSync(src, path.join(dir, name));
+      } else throw new Error(`a ${k.type === "shader" ? "shader pack" : k.type === "resourcepack" ? "resource pack" : k.type} is for players, not a server`);
+      added.push(name);
+    } catch (e) { failed.push(`${name} (${e.message})`); }
+  }
+  sendEverywhere("mods-changed", { type: "server", id: serverName });
+  return { success: !failed.length, added, failed };
+});
+
+// "Copy server…": the new server has been made from the original's last
+// page (its version, its kind, its name and icon as chosen there), with its
+// own jar. This brings the rest across -- worlds, configs, server.properties,
+// the EULA as it was answered -- less what belongs to the old jar and to
+// the old run. In mods and plugins only what was kept on the page.
+ipcMain.handle("server:copyFrom", async (event, { from: fromName, to: toName, keep } = {}) => {
+  try {
+    const from = serverRoot(fromName), to = serverRoot(toName);
+    if (!fromName || !toName || fromName === toName) return { success: false, error: "Nothing to copy" };
+    if (!fs.existsSync(path.join(from, "serverinfo.json"))) return { success: false, error: "The original server is gone" };
+    if (!fs.existsSync(path.join(to, "serverinfo.json"))) return { success: false, error: "The new server is not there" };
+    const srcInfo = JSON.parse(fs.readFileSync(path.join(from, "serverinfo.json"), "utf8"));
+    const dstInfo = JSON.parse(fs.readFileSync(path.join(to, "serverinfo.json"), "utf8"));
+    const LISTED = new Set(["mods", "plugins"]);
+    // The jar and what its installer made, the old run's leftovers, and the
+    // file that says what this server is.
+    const SKIP = new Set(["serverinfo.json", "server.jar", "installer.jar", "installer.jar.log", "libraries", "versions",
+      "logs", "crash-reports", "cache", ".fabric", ".quilt", "run.sh", "run.bat", "user_jvm_args.txt", "bundler"]);
+    const kept = new Set((Array.isArray(keep) ? keep : []).map(k => String(k).replace(/\\/g, "/")));
+    const copyDir = (a, b, rel) => {
+      for (const e of fs.readdirSync(a, { withFileTypes: true })) {
+        const r = rel ? `${rel}/${e.name}` : e.name;
+        const top = r.split("/")[0];
+        if (!rel && SKIP.has(top.toLowerCase())) continue;
+        if (e.name === "session.lock") continue;
+        const sa = path.join(a, e.name), sb = path.join(b, e.name);
+        if (e.isDirectory()) { fs.mkdirSync(sb, { recursive: true }); copyDir(sa, sb, r); }
+        else if (e.isFile()) {
+          // A jar straight in mods or plugins only if it was kept; a plugin's
+          // own folder of settings comes across either way.
+          if (LISTED.has(top.toLowerCase()) && r.split("/").length === 2 && /\.jar(\.disabled)?$/i.test(e.name) && !kept.has(r)) continue;
+          try { fs.copyFileSync(sa, sb); } catch { /* a locked file is skipped */ }
+        }
+      }
+    };
+    copyDir(from, to, "");
+    for (const k of ["launchArgs", "pluginSettings"]) if (srcInfo[k] != null && (dstInfo[k] == null || dstInfo[k] === "")) dstInfo[k] = srcInfo[k];
+    dstInfo.copiedFrom = srcInfo.name;
+    fs.writeFileSync(path.join(to, "serverinfo.json"), JSON.stringify(dstInfo, null, 2));
+    sendEverywhere("mods-changed", { type: "server", id: toName });
+    const moved = srcInfo.version !== dstInfo.version || String(srcInfo.type || "").toLowerCase() !== String(dstInfo.type || "").toLowerCase();
+    return { success: true, moved };
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
+
+// A server, zipped: its folder less the logs and the old run's leftovers.
+ipcMain.handle("server:export", async (event, { name: serverName } = {}) => {
+  try {
+    const root = serverRoot(serverName);
+    if (!serverName || !fs.existsSync(path.join(root, "serverinfo.json"))) return { success: false, error: "No such server" };
+    const win = BrowserWindow.fromWebContents(event.sender) || undefined;
+    const r = await dialog.showSaveDialog(win, {
+      title: "Export server",
+      defaultPath: path.join(app.getPath("downloads"), `${String(serverName).replace(/[\\/:*?"<>|]/g, "_")}.zip`),
+      filters: [{ name: "Zip", extensions: ["zip"] }],
+    });
+    if (r.canceled || !r.filePath) return { canceled: true };
+    const zip = new AdmZip();
+    const SKIP = new Set(["logs", "crash-reports", "cache"]);
+    const walk = (dir, rel) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const r2 = rel ? `${rel}/${e.name}` : e.name;
+        if (!rel && SKIP.has(e.name.toLowerCase())) continue;
+        if (e.name === "session.lock") continue;
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walk(full, r2);
+        else if (e.isFile()) { try { zip.addFile(r2, fs.readFileSync(full)); } catch { /* locked */ } }
+      }
+    };
+    walk(root, "");
+    zip.writeZip(r.filePath);
+    return { success: true, file: r.filePath };
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
 });
 
 // "Copy instance…": the new instance has been made from the original's

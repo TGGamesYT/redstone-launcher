@@ -232,6 +232,8 @@
               <div class="menu-item" id="dShare">Share over internet</div>
               <div class="menu-item" id="dShortcut">Desktop shortcut</div>
               <div class="menu-item" id="dFolder">Open folder</div>
+              <div class="menu-item" id="dCopy">Copy server…</div>
+              <div class="menu-item" id="dExport">Export…</div>
               <!-- The same thing an instance asks in its Advanced settings,
                    asked in the server's own menu: whether THIS server
                    hot-swaps something you are building. Only there with
@@ -538,7 +540,9 @@
       else if (sort === 'status') arr.sort((a, b) => (b.status === 'running') - (a.status === 'running'));
 
       list.innerHTML = '';
-      empty.style.display = arr.length ? 'none' : 'block';
+      empty.style.display = (arr.length || serverDraft) ? 'none' : 'block';
+      // A server left half-way through its creator, see-through at the top.
+      if (serverDraft) list.appendChild(draftItem(serverDraft));
 
       arr.forEach(s => {
         const li = document.createElement('li');
@@ -1003,6 +1007,14 @@
     $('relayCopy').onclick = () => { try { navigator.clipboard.writeText($('relayAddr').textContent.split('  (')[0]); $('relayCopy').textContent = 'Copied'; setTimeout(() => ($('relayCopy').textContent = 'Copy'), 1200); } catch { /* ignore */ } };
     document.addEventListener('click', () => $('dMenu').classList.remove('open'));
     $('dFolder').onclick = () => { $('dMenu').classList.remove('open'); ipcRenderer.send('open-folder', { id: selectedServer.name, isClient: false }); };
+    $('dCopy').onclick = () => { $('dMenu').classList.remove('open'); if (selectedServer) copyServer(selectedServer); };
+    $('dExport').onclick = async () => {
+      $('dMenu').classList.remove('open');
+      if (!selectedServer) return;
+      const r = await ipcRenderer.invoke('server:export', { name: selectedServer.name }).catch(e => ({ success: false, error: e.message }));
+      if (!r || r.canceled) return;
+      if (window.notify) notify(r.success ? `Exported to ${r.file}` : `The export failed: ${r.error || 'unknown error'}`, r.success ? 'success' : 'error');
+    };
     // ---------- Desktop shortcut ----------
     const DEFAULT_SRV_ICON = instanceIcon(null);
     let scIconData = null;
@@ -1708,9 +1720,10 @@
       } catch { return null; }
     }
 
-    $('addServerBtn').onclick = () => {
-      if (!window.NewInstance) return openServerModal(null);
-      window.NewInstance.choose({
+    // What the new-server flow is opened with -- fresh, picked back up from a
+    // draft, or as a copy of a server.
+    function newServerOpts() {
+      return {
         target: 'server',
         // Pressing Create makes the server. It used to reopen the old form
         // filled in instead, which is not what the button says it does --
@@ -1719,6 +1732,8 @@
           const type = profile.loader || 'vanilla';
           const typeLabel = type.charAt(0).toUpperCase() + type.slice(1);
           const name = (profile.name || '').trim() || `${typeLabel} ${profile.version}`;
+          const all = (carried && Array.isArray(carried.extras)) ? carried.extras : [];
+          const copyOf = carried && carried.copyOf ? carried.copyOf : null;
           try {
             const r = await ipcRenderer.invoke('make-server', {
               name, version: profile.version, type,
@@ -1733,11 +1748,44 @@
             if (profile.pluginSettings) {
               await ipcRenderer.invoke('edit-server', { name, pluginSettings: profile.pluginSettings }).catch(() => { });
             }
+            // A copy: the original's worlds, configs and settings, and the
+            // mods or plugins that were kept on the last page.
+            if (copyOf) {
+              const c = await ipcRenderer.invoke('server:copyFrom', { from: copyOf.id, to: name, keep: all.filter(x => x.copy).map(x => x.file) })
+                .catch(e => ({ success: false, error: e.message }));
+              if (window.notify) notify(c && c.success
+                ? (c.moved ? 'Copied. Its mods and plugins came across as they were: check them for updates for the new version.' : 'Copied')
+                : `The copy was made, but not everything came across: ${(c && c.error) || 'unknown error'}`, c && c.success ? 'success' : 'error');
+            }
+            // From this computer: copied in, not downloaded.
+            const local = all.filter(x => x.local);
+            if (local.length) {
+              const l = await ipcRenderer.invoke('server:addLocalFiles', { name, files: local.map(x => ({ path: x.file, type: x.type })) })
+                .catch(e => ({ success: false, failed: [e.message] }));
+              if (window.notify) {
+                if (l && l.added && l.added.length) notify(`Copied in from this computer: ${l.added.join(', ')}`, 'success');
+                if (l && l.failed && l.failed.length) notify(`Not copied in: ${l.failed.join(', ')}`, 'error');
+              }
+            }
+            // A dev mod chosen on the Developer page: added, and built if
+            // there is nothing built yet.
+            const dev = carried && carried.devMod;
+            if (dev && dev.folder) {
+              const d = await ipcRenderer.invoke('devmod:add', { type: 'server', id: name, folder: dev.folder, root: dev.root, modId: dev.modId })
+                .catch(e => ({ success: false, error: e.message }));
+              if (!d || !d.success) { if (window.notify) notify('The server was made, but the dev mod was not added: ' + ((d && d.error) || 'unknown error'), 'error'); }
+              else if (d.swap && d.swap.success === false) {
+                if (window.notify) notify('Dev mod added — building it…', 'info');
+                ipcRenderer.invoke('devmod:build', { type: 'server', id: name, folder: d.folder }).then(b => {
+                  if (window.notify) notify(b && b.success ? 'Built and swapped in.' : ('The build failed: ' + ((b && b.error) || '')), b && b.success ? 'success' : 'error');
+                }).catch(() => { });
+              } else if (window.notify) notify('Dev mod added to the new server', 'success');
+            }
             const put = await installCarried(name, type, profile.version, carried);
             // And what was added on the last page, one after another so a
             // miss names the one that missed.
             const added = [], missed = [];
-            for (const x of ((carried && carried.extras) || [])) {
+            for (const x of all.filter(x => !x.copy && !x.local)) {
               const got = await installCarried(name, type, profile.version, { source: x.source, projectId: x.id, projectTitle: x.title });
               (got ? added : missed).push(x.title);
             }
@@ -1782,8 +1830,90 @@
           try { await ipcRenderer.invoke('import-pack'); }
           catch (err) { uiAlert('Import failed: ' + (err.message || err), 'Import failed'); }
         },
-      });
+      };
+    }
+    $('addServerBtn').onclick = () => {
+      if (!window.NewInstance) return openServerModal(null);
+      window.NewInstance.choose(newServerOpts());
     };
+
+    // "Copy server…": the last page of making a server, filled in from this
+    // one -- its version, what it runs, its name and icon, and its mods or
+    // plugins, each of which can be left out. Changing the version or the
+    // kind there makes the copy on the new one.
+    async function copyServer(server) {
+      if (!window.NewInstance || !window.NewInstance.build) return;
+      const info = await ipcRenderer.invoke('get-server-info', server.name).catch(() => null) || server;
+      const type = String(info.type || 'vanilla').toLowerCase();
+      const extras = [];
+      for (const dir of ['mods', 'plugins']) {
+        let files = [];
+        try { files = (await ipcRenderer.invoke('server-fs:list', { name: server.name, path: dir })) || []; } catch { files = []; }
+        if (!Array.isArray(files)) files = (files && files.entries) || [];
+        let meta = {};
+        try { meta = (await ipcRenderer.invoke('server-mods:info', { name: server.name, dir })) || {}; } catch { meta = {}; }
+        for (const f of files) {
+          const fn = f && (f.name || f.filename);
+          if (!fn || f.isDir || f.isDirectory || !/\.jar(\.disabled)?$/i.test(fn)) continue;
+          const m = meta[fn] || {};
+          extras.push({ source: 'copy', id: `${dir}/${fn}`, file: `${dir}/${fn}`, copy: true,
+            type: dir === 'plugins' ? 'plugin' : 'mod', title: m.name || fn, icon: m.icon || null });
+        }
+      }
+      const name = `${server.name} (copy)`;
+      window.NewInstance.build(newServerOpts(), {
+        copyOf: { id: server.name, name: server.name },
+        name, icon: info.icon || null,
+        __resume: { version: info.version, loader: type, carry: { name, icon: info.icon || null, extras } },
+      });
+    }
+
+    // A server left half-way through its creator (Draft in newinstance.js).
+    let serverDraft = null;
+    function resumeServerDraft() {
+      if (!serverDraft || !window.NewInstance || !window.NewInstance.resume) return;
+      window.NewInstance.resume(serverDraft, newServerOpts());
+    }
+    function draftItem(d) {
+      const at = d.at || {}, carry = at.carry || {}, pre = d.prefill || {};
+      const li = document.createElement('li');
+      li.className = 'profile-item server-item draft-ghost';
+      li.title = 'Not made yet -- click to carry on setting it up';
+      const img = document.createElement('img');
+      img.src = carry.icon || pre.icon || window.DEFAULT_ICON || 'assets/icons/Java_Edition_icon.png';
+      if (!carry.icon && !pre.icon && at.version && window.VersionIcon) {
+        window.VersionIcon.get(at.version).then(u => { if (u && img.isConnected) img.src = u; }).catch(() => { });
+      }
+      li.appendChild(img);
+      const info = document.createElement('div');
+      info.className = 'profile-info';
+      const nm = document.createElement('div');
+      nm.className = 'profile-name';
+      nm.textContent = (carry.name || pre.name || '').trim() || (at.version ? `${at.loader || 'New'} ${at.version}` : 'New server');
+      const det = document.createElement('div');
+      det.className = 'profile-details';
+      det.textContent = ['Not made yet', at.version ? `v${at.version}` : null, at.loader || null].filter(Boolean).join(' • ');
+      info.append(nm, det);
+      li.appendChild(info);
+      const actions = document.createElement('div');
+      actions.className = 'server-actions';
+      const drop = document.createElement('button');
+      drop.title = 'Throw this draft away';
+      drop.innerHTML = '<i class="material-icons">close</i>';
+      drop.onclick = (e) => { e.stopPropagation(); window.NewInstance && window.NewInstance.discardDraft('server'); };
+      const go = document.createElement('button');
+      go.className = 'play-button';
+      go.title = 'Carry on setting it up';
+      go.innerHTML = '<i class="material-icons">edit</i>';
+      go.onclick = (e) => { e.stopPropagation(); resumeServerDraft(); };
+      actions.append(drop, go);
+      li.appendChild(actions);
+      li.onclick = resumeServerDraft;
+      return li;
+    }
+    ipcRenderer.on('server-draft', (_e, d) => { serverDraft = (d && d.at) ? d : null; if (!selectedServer) renderServers(); });
+    ipcRenderer.invoke('serverDraft:get').then(d => { serverDraft = (d && d.at) ? d : null; if (serverDraft && !selectedServer) renderServers(); }).catch(() => { });
+
     $('createServerBtn').onclick = async () => {
       const type = $('srvType').value;
       const version = $('srvVersion').value.trim() || '1.20.1';

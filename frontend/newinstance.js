@@ -334,16 +334,22 @@
   //
   // A step closes itself on its way to the next one, which then saves the
   // draft again; so clearing waits a moment, and a save cancels it.
+  // An instance's draft and a server's are kept apart (instanceDraft and
+  // serverDraft): each is shown on its own page, and both can be waiting.
+  // `target` is whichever flow is open, set as it opens.
   const Draft = (() => {
     let clearTimer = null;
-    const send = (d) => {
-      try { ipcRenderer.invoke('instanceDraft:set', d ? JSON.parse(JSON.stringify(d)) : null).catch(() => { }); } catch { }
+    const channel = (t) => (t === 'server' ? 'serverDraft:set' : 'instanceDraft:set');
+    const send = (d, t) => {
+      try { ipcRenderer.invoke(channel(t), d ? JSON.parse(JSON.stringify(d)) : null).catch(() => { }); } catch { }
     };
-    return {
-      save(d) { clearTimeout(clearTimer); clearTimer = null; send(d); },
-      clearSoon() { clearTimeout(clearTimer); clearTimer = setTimeout(() => { clearTimer = null; send(null); }, 200); },
-      clearNow() { clearTimeout(clearTimer); clearTimer = null; send(null); },
+    const api = {
+      target: 'instance',
+      save(d) { clearTimeout(clearTimer); clearTimer = null; api.target = d.target || 'instance'; send(d, api.target); },
+      clearSoon() { clearTimeout(clearTimer); const t = api.target; clearTimer = setTimeout(() => { clearTimer = null; send(null, t); }, 200); },
+      clearNow(t) { clearTimeout(clearTimer); clearTimer = null; send(null, t || api.target); },
     };
+    return api;
   })();
 
   const shell = (title, sub, opts = {}) => {
@@ -747,13 +753,121 @@
   // Files from this computer, picked in the system's dialog and told apart
   // by the main process (files:pickLocal), as items for the list on the last
   // page. `local` marks them: they are copied in, not downloaded.
-  async function pickLocalFiles() {
-    const r = await ipcRenderer.invoke('files:pickLocal').catch(() => null);
+  async function pickLocalFiles(server) {
+    const r = await ipcRenderer.invoke('files:pickLocal', { server: !!server }).catch(() => null);
     if (!r || r.canceled) return [];
     if (r.unknown && r.unknown.length && window.notify) {
       window.notify(`Not added -- not a mod, pack, world or schematic: ${r.unknown.join(', ')}`, 'error');
     }
-    return (r.files || []).map(f => ({ source: 'local', id: f.path, file: f.path, local: true, type: f.type, title: f.title, loaders: f.loaders || null, icon: null }));
+    let files = (r.files || []).map(f => ({ source: 'local', id: f.path, file: f.path, local: true, type: f.type, title: f.title, loaders: f.loaders || null, icon: null }));
+    // What each can take: a server has no use for a resource pack, shader or
+    // schematic, and an instance none for a server plugin.
+    const fits = server ? (f) => ['mod', 'plugin', 'world', 'datapack'].includes(f.type) : (f) => f.type !== 'plugin';
+    const wrong = files.filter(f => !fits(f));
+    if (wrong.length && window.notify) {
+      window.notify(`Not added -- ${server ? 'for players, not a server' : 'a server plugin'}: ${wrong.map(f => f.title).join(', ')}`, 'error');
+    }
+    files = files.filter(fits);
+    return files;
+  }
+
+  // ── A new server: the same cards as an instance's ────────────────────────
+  // Modded (a modpack, plugin or mod), Custom (by hand), Import (files on
+  // this computer, a pack file), and with developer mode on, Dev (a server
+  // with your mod in it, rebuilt into it as you work).
+  function chooseServerKind(opts) {
+    const reopen = () => window.NewInstance.choose(opts);
+    const { list, close } = shell('New server', 'What do you want to start from?', { wide: true });
+    list.className = 'ni-cards fill';
+    const kinds = [
+      {
+        name: 'Modded', sub: 'A modpack, a plugin or a mod from Modrinth or CurseForge.',
+        icon: 'assets/loaders/fabric.png',
+        go: () => { close(); openSearch({ ...opts, onBack: reopen }); },
+      },
+      {
+        name: 'Custom', sub: 'Pick the version, what it runs and the rest yourself.',
+        icon: 'assets/icons/Java_Edition_icon.png',
+        go: () => { close(); buildFlow(opts, reopen, null); },
+      },
+      {
+        name: 'Import', sub: 'Mods, plugins or a world on this computer, or a modpack file.',
+        icon: 'assets/icons/Chest_(S)_JE2.png',
+        go: () => { close(); openImport(); },
+      },
+    ];
+    function openImport() {
+      const { list, close } = shell('Import', 'Bring in what you already have.', { onBack: reopen });
+      row(list, {
+        icon: 'folder_open',
+        title: 'Mods, plugins and worlds from this computer',
+        desc: 'Mod or plugin jars, worlds or data packs: pick them, then the version and what the server runs, and they are copied in.',
+        onClick: async () => {
+          const picked = await pickLocalFiles(true);
+          if (!picked.length) return;
+          close();
+          // Plugins want a plugin server, mods a loader -- and when the mods
+          // say which loaders, only those.
+          const plugins = picked.some(f => f.type === 'plugin');
+          const sets = picked.filter(f => f.type === 'mod' && Array.isArray(f.loaders) && f.loaders.length).map(f => f.loaders);
+          const common = sets.length ? sets.reduce((a, b) => a.filter(x => b.includes(x))) : null;
+          const only = plugins && !picked.some(f => f.type === 'mod') ? ['paper', 'purpur', 'folia', 'spigot', 'bukkit']
+            : common && common.length ? common : null;
+          buildFlow(opts, openImport, { extras: picked, ...(only ? { supportedLoaders: only } : {}) });
+        },
+      });
+      row(list, {
+        icon: 'folder_zip',
+        title: 'A modpack file',
+        desc: 'A Modrinth .mrpack or a CurseForge .zip you already have.',
+        onClick: () => { close(); opts.onImportFile && opts.onImportFile(openImport); },
+      });
+    }
+    const draw = () => {
+      list.innerHTML = '';
+      balanceCards(list);
+      for (const k of kinds) {
+        const t = makeTile({ name: k.name, sub: k.sub, icon: k.icon });
+        t.onclick = k.go;
+        list.appendChild(t);
+      }
+    };
+    draw();
+    ipcRenderer.invoke('get-setting', 'devMode').then((devOn) => {
+      if (!devOn || !list.isConnected) return;
+      kinds.push({
+        name: 'Dev', sub: 'A server with your mod in it, built from its sources and swapped in again whenever it is rebuilt.',
+        icon: 'assets/icons/Impulse_Command_Block_JE5_BE2.png',
+        go: () => { close(); openServerDev(opts, reopen); },
+      });
+      draw();
+    }).catch(() => { });
+  }
+
+  // A dev server: the dev mod half of the instance Developer page. Running
+  // a mod project AS a server is the project's own Gradle run, so that half
+  // is the instance's only.
+  function openServerDev(opts, back) {
+    ensureStyle();
+    const { list, close } = shell('Developer', 'A server your mod is built into.', { onBack: back });
+    const self = () => openServerDev(opts, back);
+    row(list, {
+      icon: 'folder_open',
+      title: 'Mod sources on this computer',
+      desc: 'A new server with your mod in it, built from the folder and swapped in again whenever it is rebuilt.',
+      onClick: async () => {
+        const pick = await ipcRenderer.invoke('devmod:pickFolder').catch(() => null);
+        if (!pick || pick.canceled) return;
+        close();
+        devModInstance(opts, self, pick.root || pick.folder, pick, null);
+      },
+    });
+    row(list, {
+      icon: 'cloud_download',
+      title: 'Clone one from Git',
+      desc: 'Clone a mod\'s repository, then make a server it is built into.',
+      onClick: () => { close(); openClone(opts, self, (r) => devModInstance(opts, self, r.dir, null, r.project)); },
+    });
   }
 
   // ── A page of cards, in even rows ────────────────────────────────────────
@@ -1009,9 +1123,11 @@
     choose(opts) {
       opts = opts || {};
       const server = opts.target === 'server';
-      // An instance starts with the four kinds, as cards; a server keeps the
-      // list below, since presets and dev projects are not for servers.
+      Draft.target = server ? 'server' : 'instance';
+      // Both start from cards: an instance from its kinds, a server from
+      // its own (no presets -- those are client setups).
       if (!server) return chooseKind(opts);
+      return chooseServerKind(opts);
       // Every step below can come back here.
       const reopen = () => window.NewInstance.choose(opts);
       const { list, close } = shell(
@@ -1091,7 +1207,7 @@
       const o = { ...(opts || {}), target: draft.target || 'instance' };
       buildFlow(o, () => window.NewInstance.choose(o), { ...(draft.prefill || {}), __resume: draft.at || {} });
     },
-    discardDraft: () => Draft.clearNow(),
+    discardDraft: (target) => Draft.clearNow(target || 'instance'),
     // Closing the flow has to take the blur with it. It did not, so
     // creating an instance left the
     // backdrop over the page with nothing on it and no way to be rid of it.
@@ -1110,9 +1226,8 @@
     const pre = { ...(prefill || {}) };
     delete pre.__resume;
     // Every step says where it is, so a page change can come back to it.
-    // Servers are not drafted: the draft is shown among the instances.
+    Draft.target = opts.target || 'instance';
     const saveAt = (at) => {
-      if (opts.target === 'server') return;
       Draft.save({ target: opts.target || 'instance', prefill: pre, at, savedAt: Date.now() });
     };
     // A server is a different set of choices from an instance -- see
@@ -1907,13 +2022,13 @@
       });
       contents.appendChild(addBtn);
       // And files already on this computer: copied in once it is made.
-      if (!opts.server) {
+      {
         const localBtn = document.createElement('button');
         localBtn.type = 'button';
         localBtn.className = 'ni-addbtn ni-addlocal';
         localBtn.innerHTML = '<i class="material-icons">folder_open</i><span>From this computer…</span>';
         localBtn.onclick = async () => {
-          const picked = await pickLocalFiles();
+          const picked = await pickLocalFiles(!!opts.server);
           for (const f of picked) if (!extras.some(x => x.local && x.file === f.file)) extras.push(f);
           if (picked.length) drawChosen();
         };

@@ -21,6 +21,22 @@ started.
       picture and rounded by the Corners slider; choosing one brings a
       little rounding if there was none, and lets the picture be zoomed
       smaller than the square.
+- [x] **Servers did not have what instances have.** Compared the two:
+      - New server was a plain list of three rows. It is now cards like New
+        instance: Modded, Custom, Import (mods, plugins and worlds from this
+        computer, or a modpack file), and Dev with developer mode on (a server
+        your mod is built into, rebuilt into it as you work).
+      - No drafts. A server left half-way through its creator is kept
+        (separately from an instance's) and shown see-through at the top of the
+        list, to carry on or throw away.
+      - No copy. "Copy server…" opens the last page on the copy: rename it,
+        change the version or what it runs, leave plugins or mods out. The
+        worlds, configs, server.properties and EULA answer come across, but not
+        the old jar or what its installer made.
+      - No "From this computer" on the server's last page. It is there now:
+        plugins go in plugins, mods in mods, a world is unpacked (and run, if
+        the server has none yet), and a data pack goes into that world.
+      - No export. "Export…" zips the server, less its logs.
 
 ---
 
