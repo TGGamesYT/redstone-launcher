@@ -6333,10 +6333,25 @@ function themeForGuiPack() {
     const k = active.slice(8);
     name = k.charAt(0).toUpperCase() + k.slice(1);
   }
-  const color = settings.get("secondaryColor", DEFAULT_SETTINGS.secondaryColor) || DEFAULT_SETTINGS.secondaryColor;
+  // The colours as the launcher paints them: theme-boot.js's brightness
+  // multiplier, and the third colour derived unless one was set by hand.
+  const n = Number(settings.get("themeBrightness", NaN));
+  const by = isFinite(n) ? 0.5 + Math.max(0, Math.min(100, n)) / 100 : 1;
+  const dim = (h) => {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(h || ""));
+    if (!m || by === 1) return h;
+    return "#" + [0, 2, 4].map(i => Math.max(0, Math.min(255, Math.round(parseInt(m[1].slice(i, i + 2), 16) * by))).toString(16).padStart(2, "0")).join("");
+  };
+  const base = dim(settings.get("baseColor", DEFAULT_SETTINGS.baseColor) || DEFAULT_SETTINGS.baseColor);
+  const color = dim(settings.get("secondaryColor", DEFAULT_SETTINGS.secondaryColor) || DEFAULT_SETTINGS.secondaryColor);
+  const third = settings.get("autoThird", true) === false && settings.get("thirdColor", null) ? dim(settings.get("thirdColor")) : null;
   const icon = settings.get("appIcon", null) || { kind: "theme" };
-  return { name: name || "Redstone Launcher", color, sig: JSON.stringify([name, color, icon, settings.get("baseColor", null)]) };
+  const palette = guiTint.launcherPalette({ base, secondary: color, third });
+  return { name: name || "Redstone Launcher", color, palette, sig: JSON.stringify([name, base, color, third, icon]) };
 }
+// A colour picked instead of the theme's: the launcher's palette as it
+// would be with that as its secondary colour.
+const guiPaletteFor = (color) => color ? guiTint.launcherPalette({ secondary: color }) : themeForGuiPack().palette;
 async function guiJarFor(version) {
   const v = version || await iconModels.defaultVersion();
   if (!v) return null;
@@ -6350,7 +6365,7 @@ async function buildGuiColourPack(profileId, color) {
   const th = themeForGuiPack();
   let icon = null;
   try { icon = await iconPngFor(settings.get("appIcon", null) || { kind: "theme" }); } catch { /* no picture, then */ }
-  const { zip, count } = await guiTint.buildGuiPack({ get: (p) => jar.get(p), color: color || th.color, name: th.name, icon, sharp });
+  const { zip, count } = await guiTint.buildGuiPack({ get: (p) => jar.get(p), palette: guiPaletteFor(color), name: th.name, icon, sharp });
   const dest = contentPath("instance", profileId, "resourcepacks", GUI_PACK_FILE);
   if (!dest) return { success: false, error: "That instance has nowhere to put it" };
   fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -6364,7 +6379,11 @@ ipcMain.handle("pack:guiPreview", async (event, { profileId, color } = {}) => {
     const profile = (await loadProfiles()).find(p => String(p.id) === String(profileId));
     const jar = await guiJarFor(profile && profile.version) || await guiJarFor(null);
     if (!jar) return { success: false, error: "The game's files could not be read" };
-    const png = await guiTint.previewPng((p) => jar.get(p), color || themeForGuiPack().color, sharp);
+    // The theme's own colour, picked again, is the theme -- its base and
+    // third colours included.
+    const th = themeForGuiPack();
+    const pal = !color || String(color).toLowerCase() === String(th.color).toLowerCase() ? th.palette : guiPaletteFor(color);
+    const png = await guiTint.previewPng((p) => jar.get(p), pal, sharp);
     return png ? { success: true, png: "data:image/png;base64," + png.toString("base64") } : { success: false, error: "No inventory texture in that version" };
   } catch (e) { return { success: false, error: String(e && e.message || e) }; }
 });

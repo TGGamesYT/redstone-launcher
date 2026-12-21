@@ -1,11 +1,13 @@
 // The launcher GUI colour pack: Minecraft's own GUI textures, recoloured to
 // a theme's colour, as a resource pack.
 //
-// The way it recolours is the GUI Tint tool's (gui-tint-dev): a pixel keeps
-// its brightness and takes its colour from the theme -- a pixel the grey of
-// vanilla's panels (#c6c6c6) comes out exactly the theme colour, a lighter
-// or darker one lighter or darker in the same proportion. Some pixels keep
-// their own colour (gui-tint-data.json's masks, drawn in that tool), a few
+// Vanilla's GUI is drawn in a few greys -- panel, slot, shadow, highlight,
+// outline -- and each becomes the colour the launcher paints the same part
+// in (launcherPalette): panels its third colour, slots and buttons its
+// secondary half-way to black, shadows its dark page colour. A single tint of
+// the secondary colour, which this was first, made everything the light
+// salmon the launcher never actually shows. Some pixels keep their own
+// colour (gui-tint-data.json's masks, drawn in the GUI Tint tool), a few
 // textures are left alone, and the experience bar stays green.
 //
 // The textures come out of the game's own jar on this computer -- the same
@@ -37,6 +39,65 @@ const rgb = (hex) => {
   const v = m ? m[1] : 'c6c6c6';
   return [0, 2, 4].map(i => parseInt(v.slice(i, i + 2), 16));
 };
+
+const mix = (a, b, t) => [0, 1, 2].map(q => a[q] + (b[q] - a[q]) * t);   // t of b over a
+const toHex = (c) => '#' + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+
+/**
+ * The launcher's own colours, the way its pages are painted with them
+ * (theme-boot.js and the --menu-bg / --very-dark / --border-dark mixes in
+ * the stylesheets): panels in the third colour, buttons and slots in the
+ * secondary half-way to black, the page behind in it 30% of the way, borders
+ * and highlights lighter. `secondary` alone is enough: the rest is worked
+ * out from it the way the launcher does.
+ */
+export function launcherPalette({ base, secondary, third } = {}) {
+  const sec = rgb(secondary || '#ff4d4d');
+  const bas = base ? rgb(base) : mix([0, 0, 0], sec, 0.7);
+  const thi = third ? rgb(third) : mix(bas, sec, 0.5);
+  const black = [0, 0, 0], white = [255, 255, 255];
+  return {
+    // Vanilla's GUI is drawn in a handful of greys; each is the launcher's
+    // colour for the same part.
+    ramp: [
+      [0, mix(black, sec, 0.12)],     // outlines
+      [55, mix(black, sec, 0.3)],     // the darkest shading: --very-dark
+      [85, mix(black, sec, 0.4)],     // shadows
+      [139, mix(black, sec, 0.5)],    // slots and button faces: --menu-bg
+      [198, thi],                     // panels: what the launcher's modals are
+      [255, mix(thi, white, 0.45)],   // highlights
+    ].map(([l, c]) => [l, c.map(v => Math.round(v))]),
+    hex: { base: toHex(bas), secondary: toHex(sec), third: toHex(thi) },
+  };
+}
+
+// The palette colour for a grey of brightness `l`, between the two shades
+// either side of it.
+function onRamp(ramp, l) {
+  if (l <= ramp[0][0]) return ramp[0][1];
+  for (let i = 1; i < ramp.length; i++) {
+    if (l <= ramp[i][0]) {
+      const [l0, c0] = ramp[i - 1], [l1, c1] = ramp[i];
+      return mix(c0, c1, (l - l0) / (l1 - l0));
+    }
+  }
+  return ramp[ramp.length - 1][1];
+}
+
+/** Recolours RGBA pixels in place onto a palette's ramp, by brightness. */
+export function paletteRgba(data, w, h, { ramp, keep = null } = {}) {
+  for (let i = 0; i < w * h; i++) {
+    const o = i * 4;
+    if (!data[o + 3] || (keep && keep[i] === 1)) continue;
+    const r = data[o], g = data[o + 1], b = data[o + 2];
+    // Only greys: vanilla's GUI is grey, and anything coloured in it (an
+    // arrow, a flame, an icon) is meant to stay that colour.
+    if (Math.max(r, g, b) - Math.min(r, g, b) > 24) continue;
+    const c = onRamp(ramp, (r + g + b) / 3);
+    data[o] = Math.round(c[0]); data[o + 1] = Math.round(c[1]); data[o + 2] = Math.round(c[2]);
+  }
+  return data;
+}
 
 function unmask(rle, n) {
   if (!Array.isArray(rle)) return null;
@@ -79,20 +140,23 @@ export function tintRgba(data, w, h, { colors, dir = 'v', strength = 1, opacity 
   return data;
 }
 
-// One texture, recoloured as the pack recolours it.
-async function tintOne(sharp, buf, key, color) {
+// One texture, recoloured as the pack recolours it. `palette` is
+// launcherPalette()'s; a texture with a colour of its own (the XP bar) is
+// tinted that colour instead.
+async function tintOne(sharp, buf, key, palette) {
   const { data, info } = await sharp(buf).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const keep = unmask(DATA.masks[key], info.width * info.height);
-  tintRgba(data, info.width, info.height, { colors: [DATA.ownColour[key] || color], keep });
+  if (DATA.ownColour[key]) tintRgba(data, info.width, info.height, { colors: [DATA.ownColour[key]], keep });
+  else paletteRgba(data, info.width, info.height, { ramp: palette.ramp, keep });
   return sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer();
 }
 
 /** A preview: the inventory, as the pack would draw it. */
-export async function previewPng(get, color, sharp) {
+export async function previewPng(get, palette, sharp) {
   const key = 'container/inventory.png';
   const buf = await get(GUI + key);
   if (!buf) return null;
-  const png = await tintOne(sharp, buf, key, color);
+  const png = await tintOne(sharp, buf, key, palette);
   // The inventory is drawn in the top-left 176x166 of its sheet.
   return sharp(png).extract({ left: 0, top: 0, width: 176, height: 166 }).png().toBuffer().catch(() => png);
 }
@@ -102,7 +166,7 @@ export async function previewPng(get, color, sharp) {
  * `icon` is the pack's picture (the theme's app icon), `name` its
  * description (the theme's name).
  */
-export async function buildGuiPack({ get, color, name, icon, sharp, onProgress }) {
+export async function buildGuiPack({ get, palette, name, icon, sharp, onProgress }) {
   const zip = new AdmZip();
   zip.addFile('pack.mcmeta', Buffer.from(JSON.stringify(PACK_MCMETA(name || 'Redstone Launcher'), null, 2)));
   if (icon) zip.addFile('pack.png', icon);
@@ -114,7 +178,7 @@ export async function buildGuiPack({ get, color, name, icon, sharp, onProgress }
     const buf = await get(GUI + key);
     if (!buf) continue;                       // not in this version
     try {
-      zip.addFile(GUI + key, await tintOne(sharp, buf, key, color));
+      zip.addFile(GUI + key, await tintOne(sharp, buf, key, palette));
       // A sprite's nine-slice and animation settings are read from the
       // pack that supplies the sprite, so they come along with it.
       const meta = await get(GUI + key + '.mcmeta');

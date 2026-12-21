@@ -9,6 +9,19 @@ started.
 
 ---
 
+## 0. Round 101
+
+- [x] **The GUI colour pack did not look like the launcher.** It tinted every
+      grey by the raw secondary colour, which the launcher never shows as
+      such: its panels are the third colour and its buttons, slots and page
+      are the secondary mixed with black (--menu-bg, --very-dark). Vanilla's
+      greys are now mapped onto those same colours (panel grey to the panel
+      colour, slot grey to the button colour, shadows to the dark page
+      colour, highlights lighter), with the theme's brightness applied.
+      Packs that follow the theme are rebuilt on the next launch.
+
+---
+
 ## 0. Round 100
 
 - [x] **Detail tabs' search bar painted the background image.** The sticky
