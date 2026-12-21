@@ -369,7 +369,9 @@
   frame.addEventListener("load", () => {
     let w = null;
     try { w = frame.contentWindow; } catch { return; }
-    if (!w || !/^file:/i.test(String(w.location && w.location.href || ""))) return;
+    // A frame whose address cannot be read is not one this check is for
+    // (reading it throws, rather than answering, where frames are separate).
+    try { if (!w || !/^file:/i.test(String(w.location && w.location.href || ""))) return; } catch { return; }
     let hasNode = false;
     try { hasNode = typeof w.require === "function" && !!w.require("electron").ipcRenderer; } catch { hasNode = false; }
     if (hasNode) { bindinglessTries = 0; return; }

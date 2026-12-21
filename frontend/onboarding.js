@@ -633,7 +633,8 @@
     { icon: 'extension', sel: 'a[href="modrinth.html"]', page: 'modrinth.html', title: 'Mods & modpacks', body: 'Browse Modrinth and CurseForge. Install a mod straight into an instance, or a whole modpack as a new one.' },
     { icon: 'dns', sel: 'a[href="server.html"]', page: 'server.html', title: 'Server manager', body: 'Run your own server, with mods and resource packs, and share it over the internet without port forwarding.' },
     { icon: 'push_pin', sel: '.menu.middle', title: 'Your instances', body: 'Pinned instances sit here for one-click launching. Hover one for its name.' },
-    { icon: 'person', sel: 'a[href="players.html"], #players-login', page: 'players.html', title: 'Accounts', body: 'Sign in with Microsoft here. You can add more than one account and switch between them.' },
+    { icon: 'group', sel: '#friends-pill .ib-pill', title: 'Friends', body: 'How many of your Minecraft friends are online. Open it for the list, friend requests, adding somebody by name, and your own status.' },
+    { icon: 'person', sel: '#account-pill .ib-pill', title: 'Accounts', body: 'The account you play as. Open it to switch account, sign in with another, or add an offline one.' },
     { icon: 'checkroom', sel: 'a[href="profile-manager.html"]', page: 'profile-manager.html', title: 'Skins', body: 'Your skin library — edit skins, browse thousands more, and apply them without leaving the launcher.' },
     { icon: 'settings', sel: 'a[href="settings.html"]', page: 'settings.html', title: 'Settings', body: 'Themes, RAM, syncing between instances — and this tour, if you ever want it again.' },
   ];

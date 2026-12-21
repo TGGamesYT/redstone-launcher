@@ -280,7 +280,7 @@ const loading = await page.evaluate(async () => {
     await new Promise(r => setTimeout(r, 100));
   }
   const seen = { before: getComputedStyle(ov).display };
-  document.querySelector('.sidebar a[href="players.html"]').click();
+  document.querySelector('.sidebar a[href="server.html"]').click();   // (accounts left the sidebar for the title bar)
   await new Promise(r => requestAnimationFrame(r));
   const b = ov.getBoundingClientRect();
   seen.up = ov.classList.contains("on");

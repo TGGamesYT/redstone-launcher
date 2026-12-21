@@ -9,6 +9,30 @@ started.
 
 ---
 
+## 0. Round 104
+
+- [x] **Mods and packs from this computer.** The Import page has "Mods and
+      packs from this computer", and the last page of making an instance (a
+      copy too) has "From this computer…". Each file is told apart by what is
+      in it and copied where it goes once the instance exists.
+- [x] **The Store upload after the release.** Its own job after the GitHub
+      release, taking the MSIX the Windows build uploads.
+- [~] **The Female Gender Mod easter egg does not show.** Not reproduced:
+      every page draws it once the main process returns settings, and the
+      main process finds them end to end for an offline account with the
+      current mod (5.1.1). Found and fixed on the way: the mod's id is now
+      female_gender_mod. The lookup now logs each step ("[gender]" in the
+      devtools log) to find where it stops.
+- [x] **Accounts and friends in the title bar.** Accounts left the sidebar
+      (it was a second face beside Skins). Right of the running instances:
+      "N friends online" -- tabs, your status, requests, adding by name --
+      and the account in use -- switch, add (Microsoft, offline), remove, or
+      the full accounts page. The title steps aside when they reach it.
+      Also: the shell's check of a newly framed page threw where frames
+      cannot read each other's address.
+
+---
+
 ## 0. Round 103
 
 - [x] **The theme in use looked like the rest when hovered.** The hover rule
