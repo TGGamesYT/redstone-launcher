@@ -3319,6 +3319,23 @@
               </div>
             </div>
 
+            <div class="pt-tool">
+              <div class="pt-head">
+                <img id="ptGuiShot" alt="" style="image-rendering:pixelated;object-fit:contain;">
+                <div style="flex:1;min-width:0;">
+                  <div class="pt-name">Launcher GUI colour</div>
+                  <div class="pt-sub">Minecraft's menus, inventories and buttons in your launcher theme's colour, with its app icon as the pack's picture. Made from this version's own files.</div>
+                  <div class="pt-state" id="ptGuiState"></div>
+                </div>
+              </div>
+              <div class="pt-row">
+                <input type="color" id="ptGuiColor" title="The colour the GUI is drawn in" style="width:44px;height:32px;padding:2px;">
+                <button type="button" class="pt-pick on" id="ptGuiFollow"
+                  data-tip="The theme's secondary colour, and rebuilt before a launch whenever the theme has changed since.">Follow my theme</button>
+                <button type="button" id="ptGuiMake">Generate</button>
+              </div>
+            </div>
+
             <div class="modal-actions" style="margin-top:14px;"><button type="button" id="ptDone">Done</button></div>
           </div>`;
           document.body.appendChild(ov);
@@ -3382,6 +3399,11 @@
               ? `In this instance: ${picked} pack${picked === 1 ? '' : 's'} for ${v.version}.`
               : 'Not in this instance yet.';
             if (v && v.picks) vtPicks = v.picks;
+            const g = Object.values(packs).find(x => x.kind === 'guicolour');
+            if (g) {
+              guiState.textContent = g.follows ? 'In this instance, following your theme.' : `In this instance, in ${g.color}.`;
+              if (!g.follows && g.color) { guiFollows = false; guiFollow.classList.remove('on'); guiColor.value = g.color; guiPreview(); }
+            } else guiState.textContent = 'Not in this instance yet.';
             if (v && v.version) vtVersion = v.version;
             showVtIcons();
           };
@@ -3454,6 +3476,44 @@
             await refreshState();
             onChange && onChange();
             if (window.notify) notify('It will not be rebuilt again. Delete the pack itself in the list.', 'info');
+          };
+
+          // ── The launcher GUI colour ──
+          const guiShot = ov.querySelector('#ptGuiShot');
+          const guiColor = ov.querySelector('#ptGuiColor');
+          const guiFollow = ov.querySelector('#ptGuiFollow');
+          const guiState = ov.querySelector('#ptGuiState');
+          let guiFollows = true, guiTheme = null, guiTimer = null;
+          const guiPreview = () => {
+            clearTimeout(guiTimer);
+            guiTimer = setTimeout(async () => {
+              const r = await ipcRenderer.invoke('pack:guiPreview', { profileId: profile.id, color: guiColor.value });
+              if (!ov.isConnected) return;
+              if (r && r.success) guiShot.src = r.png;
+              else if (r && r.needsEula) guiState.textContent = 'It is made out of the game\'s own files: accept the Minecraft EULA first.';
+            }, 120);
+          };
+          const setGuiFollow = (on) => {
+            guiFollows = on;
+            guiFollow.classList.toggle('on', on);
+            if (on && guiTheme) { guiColor.value = guiTheme.color; guiPreview(); }
+          };
+          ipcRenderer.invoke('pack:guiTheme').then((t) => {
+            guiTheme = t || null;
+            if (guiTheme && guiFollows) guiColor.value = guiTheme.color;
+            guiPreview();
+          });
+          guiColor.oninput = () => { setGuiFollow(false); guiPreview(); };
+          guiFollow.onclick = () => setGuiFollow(true);
+          ov.querySelector('#ptGuiMake').onclick = async () => {
+            const btn = ov.querySelector('#ptGuiMake');
+            btn.disabled = true; btn.textContent = 'Generating…';
+            const r = await ipcRenderer.invoke('pack:gui', { profileId: profile.id, color: guiFollows ? null : guiColor.value });
+            btn.disabled = false; btn.textContent = 'Generate';
+            if (!r || !r.success) { if (window.notify) notify((r && r.error) || 'The GUI colour pack could not be made', 'error'); return; }
+            await refreshState();
+            onChange && onChange();
+            if (window.notify) notify(`The GUI colour pack is in and switched on (${r.count} textures).`, 'success');
           };
 
           // ── Vanilla Tweaks ──

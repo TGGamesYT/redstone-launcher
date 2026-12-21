@@ -55,6 +55,7 @@ import { screenSkinPixels } from './skinFilter.js';
 import * as iconModels from './icon-models.js';
 import * as helperMods from './helper-mods.js';
 import * as gameFont from './game-font.js';
+import * as guiTint from './gui-tint.js';
 // cachedJarPath says where the client jar for a version is kept. The default
 // skins are cut out of that jar, and buildDefaultSkins() called it without it
 // ever having been imported -- so every run threw ReferenceError, landed in
@@ -6273,6 +6274,17 @@ ipcMain.handle("pack:totem", async (event, { profileId, skin, enable = true } = 
 // of it following the account is that nobody has to remember that.
 async function refreshGeneratedPacks(profileId) {
   const entry = loadGenPacks()[String(profileId)];
+  // The GUI colour pack, when it follows a theme that has changed since.
+  if (entry && entry.gui && entry.gui.follows && entry.gui.sig !== themeForGuiPack().sig && eulaAccepted()) {
+    try {
+      const r = await buildGuiColourPack(profileId, null);
+      if (r.success) {
+        const store = loadGenPacks();
+        if (store[String(profileId)] && store[String(profileId)].gui) { store[String(profileId)].gui.sig = r.sig; saveGenPacks(store); }
+        devtoolsLog(`[packs] rebuilt the GUI colour pack for ${profileId}`);
+      }
+    } catch (e) { devtoolsLog("[packs] the GUI colour pack could not be rebuilt:", e.message); }
+  }
   if (!entry || !entry.totem || entry.totem.kind !== "account") return;
   const dest = contentPath("instance", profileId, "resourcepacks", TOTEM_PACK_FILE);
   if (!dest) return;
@@ -6305,9 +6317,79 @@ ipcMain.handle("pack:skinChoices", async () => {
   } catch (e) { return { success: false, error: String(e && e.message || e) }; }
 });
 
+// ── The launcher GUI colour pack (backend/gui-tint.js) ─────────────────────
+// The game's GUI in the theme's colour: its secondary colour unless another
+// is picked, its app icon as the pack's picture, its name as the pack's
+// description. One that follows the theme is rebuilt before a launch when
+// the theme has changed since.
+const GUI_PACK_FILE = "redstone-gui-colour.zip";
+function themeForGuiPack() {
+  const active = settings.get("activeTheme", null);
+  let name = null;
+  if (active && active.startsWith("saved:")) {
+    const t = (loadThemes() || []).find(x => `saved:${x.id}` === active);
+    name = t && t.name;
+  } else if (active && active.startsWith("builtin:")) {
+    const k = active.slice(8);
+    name = k.charAt(0).toUpperCase() + k.slice(1);
+  }
+  const color = settings.get("secondaryColor", DEFAULT_SETTINGS.secondaryColor) || DEFAULT_SETTINGS.secondaryColor;
+  const icon = settings.get("appIcon", null) || { kind: "theme" };
+  return { name: name || "Redstone Launcher", color, sig: JSON.stringify([name, color, icon, settings.get("baseColor", null)]) };
+}
+async function guiJarFor(version) {
+  const v = version || await iconModels.defaultVersion();
+  if (!v) return null;
+  return iconModels.jarSource(v);
+}
+async function buildGuiColourPack(profileId, color) {
+  const profile = (await loadProfiles()).find(p => String(p.id) === String(profileId));
+  if (!profile) return { success: false, error: "No such instance" };
+  const jar = await guiJarFor(profile.version) || await guiJarFor(null);
+  if (!jar) return { success: false, error: `Minecraft ${profile.version}'s files could not be read` };
+  const th = themeForGuiPack();
+  let icon = null;
+  try { icon = await iconPngFor(settings.get("appIcon", null) || { kind: "theme" }); } catch { /* no picture, then */ }
+  const { zip, count } = await guiTint.buildGuiPack({ get: (p) => jar.get(p), color: color || th.color, name: th.name, icon, sharp });
+  const dest = contentPath("instance", profileId, "resourcepacks", GUI_PACK_FILE);
+  if (!dest) return { success: false, error: "That instance has nowhere to put it" };
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, zip);
+  return { success: true, file: GUI_PACK_FILE, count, sig: th.sig };
+}
+ipcMain.handle("pack:guiTheme", () => { const t = themeForGuiPack(); return { success: true, name: t.name, color: t.color }; });
+ipcMain.handle("pack:guiPreview", async (event, { profileId, color } = {}) => {
+  if (!eulaAccepted()) return { success: false, needsEula: true };
+  try {
+    const profile = (await loadProfiles()).find(p => String(p.id) === String(profileId));
+    const jar = await guiJarFor(profile && profile.version) || await guiJarFor(null);
+    if (!jar) return { success: false, error: "The game's files could not be read" };
+    const png = await guiTint.previewPng((p) => jar.get(p), color || themeForGuiPack().color, sharp);
+    return png ? { success: true, png: "data:image/png;base64," + png.toString("base64") } : { success: false, error: "No inventory texture in that version" };
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
+ipcMain.handle("pack:gui", async (event, { profileId, color = null, enable = true } = {}) => {
+  if (!eulaAccepted()) return { success: false, needsEula: true, error: "Accept the Minecraft EULA first: the pack is made out of the game's own files" };
+  try {
+    const r = await buildGuiColourPack(profileId, color);
+    if (!r.success) return r;
+    const store = loadGenPacks();
+    const key = String(profileId);
+    store[key] = { ...(store[key] || {}), gui: { follows: !color, color: color || null, sig: r.sig, at: Date.now(), file: GUI_PACK_FILE } };
+    saveGenPacks(store);
+    if (enable) {
+      const entry = "file/" + GUI_PACK_FILE;
+      const packs = readEnabledResourcePacks(profileId);
+      if (!packs.includes(entry)) writeEnabledResourcePacks(profileId, [...packs, entry]);
+    }
+    return r;
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
+
 ipcMain.handle("pack:generated", (event, { profileId } = {}) => {
   const entry = loadGenPacks()[String(profileId)] || {};
   const out = {};
+  if (entry.gui) out[GUI_PACK_FILE] = { kind: "guicolour", follows: !!entry.gui.follows, color: entry.gui.color || null, at: entry.gui.at || null };
   if (entry.totem) out[TOTEM_PACK_FILE] = { kind: "totem", follows: entry.totem.kind === "account", at: entry.totem.at || null };
   if (entry.vt) out[VT_PACK_FILE] = { kind: "vanillatweaks", version: entry.vt.version || null, picks: entry.vt.picks || {}, at: entry.vt.at || null };
   return { success: true, packs: out };
