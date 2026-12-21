@@ -744,6 +744,40 @@
   // ── What kind of instance ─────────────────────────────────────────────────
   // Cards, the same as the version and loader pages: Preset, Modded, Custom,
   // and Dev for anybody with developer mode on.
+  // ── A page of cards, in even rows ────────────────────────────────────────
+  // At most four across; past that the cards are shared out between rows as
+  // evenly as they go (five is three and two, seven is four and three), and
+  // a shorter row's cards are wider, so every row spans the page. A grid of
+  // four columns put five cards as four and one, the last alone at a
+  // quarter of the width.
+  //
+  // Done on a grid with as many columns as the row lengths have in common
+  // (three and two: six), each card spanning its row's share. Kept up as
+  // cards are added or taken away and as the window changes size.
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  function balanceCards(list) {
+    const lay = () => {
+      const cards = [...list.children].filter(c => c.classList.contains('ni-tile'));
+      const n = cards.length;
+      if (!n) return;
+      const most = innerWidth < 1000 ? 3 : 4;
+      const rows = Math.ceil(n / most);
+      // Longer rows first: 3 + 2, not 2 + 3.
+      const counts = Array.from({ length: rows }, (_, r) => Math.floor(n / rows) + (r < n % rows ? 1 : 0));
+      const cols = counts.reduce((a, b) => a * b / gcd(a, b), 1);
+      list.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+      list.style.gridAutoRows = '1fr';
+      let i = 0;
+      counts.forEach((c) => { for (let k = 0; k < c; k++) cards[i++].style.gridColumn = `span ${cols / c}`; });
+    };
+    lay();
+    if (list._balanced) return;
+    list._balanced = true;
+    new MutationObserver(lay).observe(list, { childList: true });
+    const onResize = () => { if (!list.isConnected) { window.removeEventListener('resize', onResize); return; } lay(); };
+    window.addEventListener('resize', onResize);
+  }
+
   function chooseKind(opts) {
     const reopen = () => window.NewInstance.choose(opts);
     const { list, close } = shell('New instance', 'What do you want to start from?', { wide: true });
@@ -792,7 +826,7 @@
     }
     const draw = () => {
       list.innerHTML = '';
-      list.style.setProperty('--cols', kinds.length);
+      balanceCards(list);
       for (const k of kinds) {
         const t = makeTile({ name: k.name, sub: k.sub, icon: k.icon });
         t.onclick = k.go;
@@ -829,7 +863,7 @@
       return;
     }
     list.innerHTML = '';
-    list.style.setProperty('--cols', presets.length);
+    balanceCards(list);
     for (const p of presets) {
       const t = makeTile({ name: p.name, sub: p.description || '', icon: p.icon || '' });
       t.onclick = () => presetOptions(opts, p, () => openPresets(opts, back));
@@ -2359,7 +2393,7 @@
       if (narrowed.length) shown = narrowed;
     }
     // A column each: this is the whole page, not the first of many rows.
-    list.style.setProperty('--cols', String(shown.length));
+    balanceCards(list);
     if (!byVersion) {
       offeredLoaders(opts.version).then(offer => {
         if (!offer || !list.isConnected) return;
@@ -2368,7 +2402,6 @@
           && !keep.has(t.dataset.loader) && !serverKind.has(t.dataset.loader));
         if (gone.length >= list.children.length) return;        // never empty the page
         gone.forEach(t => t.remove());
-        list.style.setProperty('--cols', String(list.children.length || 1));
       }).catch(() => { });
     }
     for (const l of shown) {
