@@ -11476,7 +11476,9 @@ function readJarMeta(filePath) {
           if (mv) version = mv.trim();
         }
       }
-      return { id, name, version, authors, icon };
+      // A NeoForge mod that only belongs on a player's game says so.
+      const environment = /^\s*clientSideOnly\s*=\s*true/m.test(t) ? "client" : null;
+      return { id, name, version, authors, icon, environment };
     }
     const yml = zip.getEntry("plugin.yml") || zip.getEntry("paper-plugin.yml");
     if (yml) {
@@ -17975,6 +17977,103 @@ ipcMain.handle("server:copyFrom", async (event, { from: fromName, to: toName, ke
     sendEverywhere("mods-changed", { type: "server", id: toName });
     const moved = srcInfo.version !== dstInfo.version || String(srcInfo.type || "").toLowerCase() !== String(dstInfo.type || "").toLowerCase();
     return { success: true, moved };
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
+
+// "Make a server…" on an instance: what it has that a server can take.
+// Its mods, each marked when the mod says it only belongs on a player's
+// game (fabric.mod.json / quilt's "environment": "client", NeoForge's
+// clientSideOnly) -- those are left out of the server; its worlds, one of
+// which the server will run; and its resource packs, which a server hands
+// to players who join.
+ipcMain.handle("instance:serverPlan", async (event, { profileId } = {}) => {
+  try {
+    const profiles = await loadProfiles();
+    const p = profiles.find(x => String(x.id) === String(profileId));
+    if (!p) return { success: false, error: "No such instance" };
+    const root = instanceRoot(p.id);
+    const ls = (dir) => { try { return fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch { return []; } };
+    const mods = [];
+    for (const e of ls("mods")) {
+      if (!e.isFile() || !/\.jar$/i.test(e.name)) continue;            // a disabled one stays behind
+      const meta = readJarMeta(path.join(root, "mods", e.name)) || {};
+      mods.push({ file: `mods/${e.name}`, title: meta.name || e.name, clientOnly: meta.environment === "client" });
+    }
+    const worlds = ls("saves").filter(e => e.isDirectory() && fs.existsSync(path.join(root, "saves", e.name, "level.dat")))
+      .map(e => ({ file: `saves/${e.name}`, title: e.name }));
+    const packs = ls("resourcepacks").filter(e => e.isFile() && /\.zip$/i.test(e.name)).map(e => ({ file: `resourcepacks/${e.name}`, title: e.name.replace(/\.zip$/i, "") }));
+    return {
+      success: true, id: p.id, name: p.name, icon: p.icon || null, version: p.version,
+      loader: (p.loader || "vanilla").toLowerCase(), loaderVersion: p.loaderVersion || "",
+      mods, worlds, packs,
+    };
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
+
+// ...and bringing what was kept across into the server just made from it:
+// mods into mods, worlds into the server's folder (the first one kept is
+// the one it runs), resource packs onto the list it hands to players, and
+// the instance's mod settings -- config and the like -- as they are.
+ipcMain.handle("server:fromInstance", async (event, { fromId, to: serverName, keep } = {}) => {
+  try {
+    const profiles = await loadProfiles();
+    const p = profiles.find(x => String(x.id) === String(fromId));
+    if (!p) return { success: false, error: "The instance is gone" };
+    const from = instanceRoot(p.id), to = serverRoot(serverName);
+    if (!fs.existsSync(path.join(to, "serverinfo.json"))) return { success: false, error: "The new server is not there" };
+    const kept = (Array.isArray(keep) ? keep : []).map(k => String(k).replace(/\\/g, "/"))
+      .filter(k => /^(mods|saves|resourcepacks)\/[^/]+$/.test(k) && !k.includes(".."));
+    const copyTree = (a, b) => {
+      const st = fs.statSync(a);
+      if (st.isDirectory()) {
+        fs.mkdirSync(b, { recursive: true });
+        for (const e of fs.readdirSync(a)) { if (e === "session.lock") continue; copyTree(path.join(a, e), path.join(b, e)); }
+      } else { fs.mkdirSync(path.dirname(b), { recursive: true }); try { fs.copyFileSync(a, b); } catch { /* a locked file is skipped */ } }
+    };
+    const done = [], failed = [];
+    let firstWorld = null;
+    const cfg = loadPackCfg(serverName);
+    for (const k of kept) {
+      const [dir, name] = k.split("/");
+      const src = path.join(from, dir, name);
+      try {
+        if (!fs.existsSync(src)) throw new Error("not there any more");
+        if (dir === "mods") copyTree(src, path.join(to, "mods", name));
+        else if (dir === "saves") {
+          let world = name.replace(/[\\/:*?"<>|]/g, "_"), n = 1;
+          while (fs.existsSync(path.join(to, world))) world = `${name} (${++n})`;
+          copyTree(src, path.join(to, world));
+          if (!firstWorld) firstWorld = world;
+        } else {
+          const pd = packDir(serverName);
+          fs.mkdirSync(pd, { recursive: true });
+          fs.copyFileSync(src, path.join(pd, name));
+          if (!cfg.order.includes(name)) cfg.order.push(name);
+        }
+        done.push(name);
+      } catch (e) { failed.push(`${name} (${e.message})`); }
+    }
+    savePackCfg(serverName, cfg);
+    // The mods' own settings, and the folders packs keep scripts and
+    // defaults in, so the server's mods are set up as the instance's are.
+    for (const d of ["config", "defaultconfigs", "kubejs", "scripts"]) {
+      const src = path.join(from, d);
+      if (fs.existsSync(src)) { try { copyTree(src, path.join(to, d)); } catch { } }
+    }
+    if (firstWorld) {
+      const propsFile = path.join(to, "server.properties");
+      let text = ""; try { text = fs.readFileSync(propsFile, "utf8"); } catch { }
+      const line = `level-name=${firstWorld}`;
+      fs.writeFileSync(propsFile, /^level-name=.*$/m.test(text) ? text.replace(/^level-name=.*$/m, line) : (text + (text.endsWith("\n") || !text ? "" : "\n") + line + "\n"));
+    }
+    try {
+      const infoFile = path.join(to, "serverinfo.json");
+      const info = JSON.parse(fs.readFileSync(infoFile, "utf8"));
+      info.madeFromInstance = p.id;
+      fs.writeFileSync(infoFile, JSON.stringify(info, null, 2));
+    } catch { }
+    sendEverywhere("mods-changed", { type: "server", id: serverName });
+    return { success: !failed.length, done, failed, world: firstWorld };
   } catch (e) { return { success: false, error: String(e && e.message || e) }; }
 });
 

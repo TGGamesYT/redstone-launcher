@@ -29,6 +29,14 @@ started.
       admin parts of Advanced appeared and pushed the page down. Each now
       remembers the last answer (KnownState in defaults.js), is drawn from it
       at once, and redraws only if the fresh answer is different.
+- [x] **Make a server from an instance.** "Make a server…" in the instance's
+      menu opens the server creator's last page on "A server from …": its
+      version and loader, its mods (less those that say they only belong on
+      a player's game -- Fabric/Quilt "environment": "client", NeoForge
+      clientSideOnly -- named as left out), its worlds and its resource packs,
+      each can be left out. Made, the kept ones come across with the mods'
+      config (and defaultconfigs, kubejs, scripts), the first world kept is
+      the one it runs, and the packs go on the list it hands to players.
 
 ---
 

@@ -1710,9 +1710,12 @@
     // filled in from the original: its mods are the list, each can be left
     // out, and the version and loader can be changed like any other.
     const copyOf = pre.copyOf || null;
+    const fromInst = pre.fromInstance || null;
+    const leftOut = (fromInst && fromInst.leftOut) || [];
     const { card, list } = shell(
-      copyOf ? `A copy of ${copyOf.name}` : 'Ready to make it',
-      copyOf ? 'Everything in it comes across -- worlds, configs, settings. Leave out what you do not want, add more, or change the version or loader.'
+      fromInst ? `A server from ${fromInst.name}` : copyOf ? `A copy of ${copyOf.name}` : 'Ready to make it',
+      fromInst ? `Its mods, worlds, resource packs and mod settings come across; the first world kept is the one it runs. Leave out what you do not want, or add more.${leftOut.length ? ` Left out, as they only belong on a player's game: ${leftOut.join(', ')}.` : ''}`
+        : copyOf ? 'Everything in it comes across -- worlds, configs, settings. Leave out what you do not want, add more, or change the version or loader.'
         : 'Give it a name and an icon, or leave them and they will be filled in.',
       { onBack: opts.onBack, wide: true }
     );
@@ -2107,7 +2110,7 @@
     // ── the buttons ──
     const actions = card.querySelector('.ni-actions');
     const make = document.createElement('button');
-    make.textContent = opts.pack ? 'Install it' : copyOf ? 'Make the copy' : 'Create';
+    make.textContent = opts.pack ? 'Install it' : fromInst ? 'Make the server' : copyOf ? 'Make the copy' : 'Create';
     make.style.background = 'var(--base-color)';
     make.onclick = async () => {
       if (opts.server && loader === 'custom' && !jarPath) {

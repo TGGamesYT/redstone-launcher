@@ -3046,6 +3046,7 @@
     <div class="menu-item" data-action="shortcut">Desktop shortcut</div>
     <div class="menu-item" data-action="share" style="display:none;">Share over internet</div>
     <div class="menu-item" data-action="copy">Copy instance…</div>
+    <div class="menu-item" data-action="make-server">Make a server…</div>
     <div class="menu-item" data-action="export">Export…</div>
     <div class="menu-item" data-action="cloud-save" style="display:none;">Save to cloud…</div>
     <div class="menu-item" data-action="cloud-get" style="display:none;">Get from cloud…</div>
@@ -3177,6 +3178,12 @@
             if (item.dataset.action === "share") openInstanceShareModal({ localPort: 0, relayKey: `instance-${profile.id}`, defaultSub: (profile.name || "instance"), onShared: (address) => { if (window.notify) window.notify("Shared at " + address, "success"); } });
             if (item.dataset.action === "export") openExportModal(profile);
             if (item.dataset.action === "copy") copyInstance(profile);
+            // A server with this instance's mods, worlds and packs in it, made
+            // on the Server Manager, whose creator it is.
+            if (item.dataset.action === "make-server") {
+              const go = `server.html?fromInstance=${encodeURIComponent(profile.id)}`;
+              if (window.goToPage) window.goToPage(go); else window.location.href = go;
+            }
             if (item.dataset.action === "cloud-save") openCloudSaveModal(profile);
             if (item.dataset.action === "cloud-get") openCloudGetModal(profile);
 

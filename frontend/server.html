@@ -1734,6 +1734,7 @@
           const name = (profile.name || '').trim() || `${typeLabel} ${profile.version}`;
           const all = (carried && Array.isArray(carried.extras)) ? carried.extras : [];
           const copyOf = carried && carried.copyOf ? carried.copyOf : null;
+          const fromInst = carried && carried.fromInstance ? carried.fromInstance : null;
           try {
             const r = await ipcRenderer.invoke('make-server', {
               name, version: profile.version, type,
@@ -1756,6 +1757,16 @@
               if (window.notify) notify(c && c.success
                 ? (c.moved ? 'Copied. Its mods and plugins came across as they were: check them for updates for the new version.' : 'Copied')
                 : `The copy was made, but not everything came across: ${(c && c.error) || 'unknown error'}`, c && c.success ? 'success' : 'error');
+            }
+            // Made from an instance: what was kept of its mods, worlds and
+            // packs, and its mod settings.
+            if (fromInst) {
+              const c = await ipcRenderer.invoke('server:fromInstance', { fromId: fromInst.id, to: name, keep: all.filter(x => x.copy).map(x => x.file) })
+                .catch(e => ({ success: false, failed: [e.message] }));
+              if (window.notify) {
+                if (c && c.success) notify(`Brought across from ${fromInst.name}${c.world ? `, running the world "${c.world}"` : ''}`, 'success');
+                else notify(`Not everything came across: ${((c && (c.failed || [c.error])) || []).filter(Boolean).join(', ') || 'unknown error'}`, 'error');
+              }
             }
             // From this computer: copied in, not downloaded.
             const local = all.filter(x => x.local);
@@ -1868,6 +1879,27 @@
       });
     }
 
+    // "Make a server…" on an instance: the server creator's last page, with
+    // the instance's version and loader, and its mods (less those that only
+    // belong on a player's game), worlds and resource packs listed to keep
+    // or leave out.
+    async function makeServerFromInstance(profileId) {
+      if (!window.NewInstance || !window.NewInstance.build) return;
+      const plan = await ipcRenderer.invoke('instance:serverPlan', { profileId }).catch(e => ({ success: false, error: e.message }));
+      if (!plan || !plan.success) { if (window.notify) notify((plan && plan.error) || 'That instance could not be read', 'error'); return; }
+      const extras = [
+        ...plan.mods.filter(m => !m.clientOnly).map(m => ({ source: 'instance', id: m.file, file: m.file, copy: true, type: 'mod', title: m.title })),
+        ...plan.worlds.map(w => ({ source: 'instance', id: w.file, file: w.file, copy: true, type: 'world', title: w.title })),
+        ...plan.packs.map(r => ({ source: 'instance', id: r.file, file: r.file, copy: true, type: 'resourcepack', title: r.title })),
+      ];
+      const name = `${plan.name} server`;
+      window.NewInstance.build(newServerOpts(), {
+        fromInstance: { id: plan.id, name: plan.name, leftOut: plan.mods.filter(m => m.clientOnly).map(m => m.title) },
+        name, icon: plan.icon || null,
+        __resume: { version: plan.version, loader: plan.loader, carry: { name, icon: plan.icon || null, extras } },
+      });
+    }
+
     // A server left half-way through its creator (Draft in newinstance.js).
     let serverDraft = null;
     function resumeServerDraft() {
@@ -1970,6 +2002,14 @@
       await loadServers();
       // Deep link / desktop shortcut: ?srv=<name>[&action=start]
       const params = new URLSearchParams(location.search);
+      const fromInstance = params.get('fromInstance');
+      if (fromInstance) {
+        // Once: the address is put back so a reload does not ask again.
+        const u = new URL(location.href); u.searchParams.delete('fromInstance'); history.replaceState({}, '', u);
+        // The creator is a script further down the page than this one.
+        const go = () => makeServerFromInstance(fromInstance);
+        if (document.readyState === 'complete') go(); else window.addEventListener('load', go, { once: true });
+      }
       const srv = params.get('srv');
       if (srv) {
         const s = servers.find(x => x.name === srv);
