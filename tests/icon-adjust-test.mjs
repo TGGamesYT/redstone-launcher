@@ -98,16 +98,26 @@ m = await measure();
 check("switched off, the shadow pushes it off the middle, as before", Math.hypot(m.solid.cx - 0.5, m.solid.cy - 0.5) > 0.04, true);
 await p.evaluate(() => { const c = document.getElementById("ipAdjCentre"); c.checked = true; c.dispatchEvent(new Event("change")); });
 
-// 3. Dragging the picture turns it, and it comes to rest on the 45s.
+// 3. Dragging the picture turns it -- the near side follows the mouse --
+//    and it comes to rest on the 45s, with the framing held while it moves.
 await p.waitForTimeout(800);
 const st = await p.evaluate(() => { const r = document.getElementById("ipAdjStage").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+await p.evaluate(() => { window.__halves = []; const real = window.BlockRender.render; window.BlockRender.render = (d, o) => real(d, o).then(u => { if (o.hold) window.__halves.push(window.BlockRender.frame().half); return u; }); });
 await p.mouse.move(st.x, st.y); await p.mouse.down();
 await p.mouse.move(st.x + 40, st.y, { steps: 4 });     // 20 degrees
-check("dragging across turns it", await p.evaluate(() => +document.getElementById("ipAdjYaw").value), 20);
+check("dragging right turns it the way the mouse went (the angle goes down)", await p.evaluate(() => +document.getElementById("ipAdjYaw").value), -20);
 await p.mouse.move(st.x + 86, st.y + 2, { steps: 4 });  // 43 degrees, 1 of tilt
-check("near 45 it snaps to 45, and a hair of tilt to 0", await p.evaluate(() => [+document.getElementById("ipAdjYaw").value, +document.getElementById("ipAdjPitch").value]), [45, 0]);
+check("near 45 it snaps to 45, and a hair of tilt to 0", await p.evaluate(() => [+document.getElementById("ipAdjYaw").value, +document.getElementById("ipAdjPitch").value]), [-45, 0]);
+await p.mouse.move(st.x + 86, st.y + 60, { steps: 6 });
+check("dragging down tilts it (the top towards you)", await p.evaluate(() => +document.getElementById("ipAdjPitch").value), -30);
+await p.waitForTimeout(1500);
 await p.mouse.up();
-check("the slider shows the angle", await p.evaluate(() => document.getElementById("ipAdjYawLabel").textContent), "45°");
+const halves = await p.evaluate(() => window.__halves);
+check("while it is being dragged the framing never shrinks, so it does not breathe", [halves.length > 1, halves.every((h, i) => i === 0 || h >= halves[i - 1] - 1e-9)], [true, true]);
+check("the number boxes show the angles", await p.evaluate(() => [document.getElementById("ipAdjYawNum").value, document.getElementById("ipAdjPitchNum").value]), ["-45", "-30"]);
+await p.evaluate(() => { const n = document.getElementById("ipAdjYawNum"); n.value = "43"; n.dispatchEvent(new Event("change")); });
+check("a typed angle is taken exactly, not snapped", await p.evaluate(() => +document.getElementById("ipAdjYaw").value), 43);
+check("the sliders have no tick list under them", await p.evaluate(() => [document.getElementById("ipAdjYaw").getAttribute("list"), document.getElementById("ipAdjPitch").getAttribute("list")]), [null, null]);
 
 // 4. A burst of slider steps is not a burst of renders, and the last one wins.
 await p.waitForTimeout(1500);

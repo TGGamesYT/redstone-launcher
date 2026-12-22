@@ -263,6 +263,7 @@
     return shared;
   }
   let turn = Promise.resolve();
+  let lastFrame = null;
 
   async function renderElements(THREE, flat, opts) {
     const size = Math.max(16, Math.min(1024, opts.size || 256));
@@ -709,7 +710,24 @@
     // covers -- 16 is one block -- and what sticks out past it is cropped,
     // which is what the game does with it too.
     const spanHalf = Number(opts.span) > 0 ? Number(opts.span) / 2 : 0;
-    const halfUse = spanHalf || half;
+    // Held framing, while something is being dragged: the frame the last
+    // full render settled on, grown if the model needs more room at this
+    // angle but never shrunk, and no refit to the drawn pixels. Refitting
+    // every frame of a drag made the picture breathe in and out as it
+    // turned -- the jitter -- and at a drag's small size, in steps of whole
+    // pixels.
+    const hold = opts.hold && opts.hold.half > 0 ? opts.hold : null;
+    let finalHalf = spanHalf || half, shiftX = 0, shiftY = 0;
+    if (hold && !spanHalf) {
+      finalHalf = Math.max(hold.half, (hold.ratio || 1) * half);
+      hold.half = finalHalf;
+      shiftX = hold.dx || 0; shiftY = hold.dy || 0;
+      const r0 = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+      const u0 = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+      camera.position.add(r0.multiplyScalar(shiftX)).add(u0.multiplyScalar(shiftY));
+      camera.updateMatrixWorld();
+    }
+    const halfUse = finalHalf;
     camera.left = -halfUse; camera.right = halfUse;
     camera.top = halfUse; camera.bottom = -halfUse;
     camera.updateProjectionMatrix();
@@ -725,7 +743,9 @@
     // four times magnified and soft — the alpha box is measured, turned back
     // into camera-space units, and the scene is rendered AGAIN through a
     // frustum that frames it. The second render is at full resolution.
-    if (opts.fit !== 'model' && !spanHalf && opts.centre && castShadow > 0) {
+    if (hold) {
+      /* held: drawn as it is */
+    } else if (opts.fit !== 'model' && !spanHalf && opts.centre && castShadow > 0) {
       // Kept in the middle: the camera stays on the model's own centre, which
       // is the middle of the picture, and the picture is made just big
       // enough for the shadow on whichever side it reaches furthest. Fitting
@@ -738,6 +758,7 @@
         if (side < size * 0.94) {
           const perPx = (2 * half) / size;
           const half2 = Math.max(0.001, (side * perPx) / 2 * 1.04);
+          finalHalf = half2;
           camera.left = -half2; camera.right = half2;
           camera.top = half2; camera.bottom = -half2;
           camera.updateProjectionMatrix();
@@ -759,6 +780,7 @@
           const upv = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
           camera.position.add(right.multiplyScalar(cxCam)).add(upv.multiplyScalar(cyCam));
           const half2 = Math.max(0.001, (side * perPx) / 2 * 1.06);
+          finalHalf = half2; shiftX = cxCam; shiftY = cyCam;
           camera.left = -half2; camera.right = half2;
           camera.top = half2; camera.bottom = -half2;
           camera.updateProjectionMatrix();
@@ -768,6 +790,8 @@
       }
     }
 
+    // How this one was framed, for a drag that starts from it to hold.
+    lastFrame = { half: finalHalf, ratio: half > 0 ? finalHalf / half : 1, dx: shiftX, dy: shiftY };
     let url = null;
     try { url = canvas.toDataURL('image/png'); } catch { /* tainted, somehow */ }
 
@@ -930,5 +954,5 @@
     return false;
   }
 
-  window.BlockRender = { render, tinted };
+  window.BlockRender = { render, tinted, frame: () => (lastFrame ? { ...lastFrame } : null) };
 })();

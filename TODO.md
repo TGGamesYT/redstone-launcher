@@ -9,6 +9,35 @@ started.
 
 ---
 
+## 0. Round 113
+
+- [x] **Dragging the render turned it the wrong way.** The angle went up as the
+  mouse went right, which swung the near side left. It is reversed now: the near
+  side follows the mouse, and dragging down brings the top towards you. Checked
+  on a cube with coloured faces.
+- [x] **The slider handles sat lower than before.** The tick list (`<datalist>`)
+  added to Turn and Tilt drew marks under them and pushed the handles down. It
+  is removed; the snapping does not need it.
+- [x] **Turning jittered.** Every frame of a drag refitted the picture to its
+  drawn pixels at the drag's small size, so it zoomed in and out as it turned.
+  While dragging, the framing from where the drag started is now held, and only
+  grows if the model needs room. The full fit comes back on release.
+- [x] **Turn and Tilt as numbers.** Each has a number box beside it. A typed
+  angle is taken exactly, without snapping.
+- [x] **No project-mod items, blocks or icon in the icon picker.** The new
+  instance settings window opened the picker without the instance, so it
+  showed the game's things only. And with the game's 1.21.4-style item
+  definitions present, a mod with only item models (a project before datagen,
+  or an older-style mod) had all its items hidden. Items now fall back to
+  models per namespace, and blocks with no blockstate show by their model.
+  "This version" now also offers the dev project's icon, the dev mods' icons,
+  and the icon of the mod the instance was made from. In the creator, the mod
+  being started from goes there too.
+- [ ] Mod resolution failures in the game log (Fabric "Mod resolution failed":
+  incompatible versions, missing dependencies, conflicts): a window to resolve
+  them by hand, or automatically. A project instance whose branch changes the
+  Minecraft version moves its mods to builds for the new version.
+
 ## 0. Round 112
 
 - [x] **Remod: the edit button could be clicked again while a big mod was

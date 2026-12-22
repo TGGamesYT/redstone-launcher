@@ -829,6 +829,15 @@ export async function listModels({
       if (!wanted(s)) continue;
       items.push({ kind: 'block', id: s.id, name: s.name, ns: s.ns, from: s.from });
     }
+    // A namespace with block models and no blockstates at all -- a project
+    // whose blockstates datagen writes and has not written yet -- still has
+    // blocks to show: its models, as they are.
+    const hasStates = new Set([...st.index.states.values()].map(x => x.ns));
+    for (const m of st.index.models.values()) {
+      if (m.kind !== 'block' || hasStates.has(m.ns) || !wanted(m)) continue;
+      if (MA.looksLikeTemplate(m.name)) continue;
+      items.push({ kind: 'item', id: m.id, name: m.name, ns: m.ns, from: m.from });
+    }
   }
   if (want.has('item')) {
     // From 1.21.4 an item is a definition file, and the models beside it are
@@ -838,18 +847,22 @@ export async function listModels({
     // things, "chestplate" 84 -- when they are already offered as variants of
     // the one item. So where there are definitions, the definitions ARE the
     // catalogue. Older versions have no definitions and list models, as before.
+    //
+    // Per namespace, though. The game having definitions said nothing about
+    // a mod's: one written for an older version, or a project whose datagen
+    // has not been run yet, has item models and no definitions, and with the
+    // vanilla jar's definitions in the stack every one of its items vanished
+    // from the picker.
     const defs = [...st.index.items.values()];
-    if (defs.length) {
-      for (const d of defs) {
-        if (!wanted(d)) continue;
-        items.push({ kind: 'item', id: `${d.ns}:item/${d.name}`, name: d.name, ns: d.ns, from: d.from });
-      }
-    } else {
-      for (const m of st.index.models.values()) {
-        if (m.kind !== 'item' || !wanted(m)) continue;
-        if (MA.looksLikeTemplate(m.name)) continue;
-        items.push({ kind: 'item', id: m.id, name: m.name, ns: m.ns, from: m.from });
-      }
+    const hasDefs = new Set(defs.map(d => d.ns));
+    for (const d of defs) {
+      if (!wanted(d)) continue;
+      items.push({ kind: 'item', id: `${d.ns}:item/${d.name}`, name: d.name, ns: d.ns, from: d.from });
+    }
+    for (const m of st.index.models.values()) {
+      if (m.kind !== 'item' || hasDefs.has(m.ns) || !wanted(m)) continue;
+      if (MA.looksLikeTemplate(m.name)) continue;
+      items.push({ kind: 'item', id: m.id, name: m.name, ns: m.ns, from: m.from });
     }
   }
   // Every entity model is read out of the client jar's own classes, so there

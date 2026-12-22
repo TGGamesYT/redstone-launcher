@@ -14150,6 +14150,44 @@ ipcMain.handle("icon:pickerVersions", async () => {
     return { releases: [], snapshots: [], latest: {}, next: null };
   }
 });
+// What an instance is made from, as pictures for the icon picker to offer
+// beside its version's: the mod project a dev instance is, the dev mods put
+// into it, and the Modrinth or CurseForge mod it was started from.
+ipcMain.handle("icon:projectIcons", async (event, { profileId } = {}) => {
+  const out = [];
+  let p = null;
+  try { p = JSON.parse(fs.readFileSync(profilesPath, "utf8")).find(x => String(x.id) === String(profileId)) || null; } catch { }
+  if (!p) return { icons: out };
+  const roots = [];
+  if (p.project && p.project.root) roots.push({ root: p.project.root, modId: p.project.modId || null });
+  try {
+    const e = loadDevModsStore()[devModKey("instance", profileId)];
+    for (const m of ((e && e.mods) || [])) if (m && m.root && !roots.some(r => path.resolve(r.root) === path.resolve(m.root))) roots.push({ root: m.root, modId: m.modId || null });
+  } catch { }
+  for (const r of roots) {
+    try {
+      const modId = r.modId || modProjectId(r.root);
+      const icon = modProjectIcon(r.root, modId) || await projectIconOnline(r.root, modId).catch(() => null);
+      if (icon) out.push({ name: `${modId || path.basename(r.root)} (project)`, icon });
+    } catch { }
+  }
+  const from = p.fromProject;
+  if (from && from.id) {
+    try {
+      if (from.source === "curseforge") {
+        const r = await fetch(`${WORKER_URL}/mods?modId=${encodeURIComponent(from.id)}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+        const d = r.ok ? ((await r.json()).data || {}) : {};
+        const icon = d.logo && (d.logo.thumbnailUrl || d.logo.url);
+        if (icon) out.push({ name: `${d.name || from.title || "The mod"} (made from)`, icon });
+      } else {
+        const r = await fetch(`https://api.modrinth.com/v2/project/${encodeURIComponent(from.id)}`, { signal: AbortSignal.timeout(8000) });
+        const d = r.ok ? await r.json() : {};
+        if (d.icon_url) out.push({ name: `${d.title || from.title || "The mod"} (made from)`, icon: d.icon_url });
+      }
+    } catch { /* offline: nothing to offer */ }
+  }
+  return { icons: out };
+});
 ipcMain.handle("icon:storeVersionIcon", async (event, opts = {}) => {
   try { return await iconModels.storeVersionIcon(opts); }
   catch { return { success: false }; }

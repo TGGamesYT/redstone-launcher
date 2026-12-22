@@ -210,7 +210,14 @@
       showIcon();
       pickIcon.onclick = () => {
         if (!window.IconPicker) return;
-        window.IconPicker.open({ version: st.version, onPick: (d) => { st.icon = d; showIcon(); } });
+        // Which instance or server: without it the picker had nothing of
+        // its own to offer -- no mods, no packs, and none of a project's
+        // blocks and items, only the game's.
+        window.IconPicker.open({
+          version: st.version,
+          ...(server ? { serverName: pr.name } : { instanceId: pr.id }),
+          onPick: (d) => { st.icon = d; showIcon(); },
+        });
       };
 
       // ── the fields ──

@@ -415,9 +415,8 @@
           <section class="ipx-card">
             <h3><i class="material-icons">3d_rotation</i>View</h3>
             <div id="ipAdjTurnWrap">
-              <div class="ipx-row"><span class="lbl">Turn</span><input type="range" id="ipAdjYaw" min="-180" max="180" step="1" value="0" list="ipAdjTicks"><span class="val" id="ipAdjYawLabel"></span></div>
-              <div class="ipx-row"><span class="lbl">Tilt</span><input type="range" id="ipAdjPitch" min="-180" max="180" step="1" value="0" list="ipAdjTicks"><span class="val" id="ipAdjPitchLabel"></span></div>
-              <datalist id="ipAdjTicks">${[-180, -135, -90, -45, 0, 45, 90, 135, 180].map(v => `<option value="${v}"></option>`).join('')}</datalist>
+              <div class="ipx-row"><span class="lbl">Turn</span><input type="range" id="ipAdjYaw" min="-180" max="180" step="1" value="0"><input type="number" class="ipx-num" id="ipAdjYawNum" min="-180" max="180" step="1" value="0" title="Degrees"></div>
+              <div class="ipx-row"><span class="lbl">Tilt</span><input type="range" id="ipAdjPitch" min="-180" max="180" step="1" value="0"><input type="number" class="ipx-num" id="ipAdjPitchNum" min="-180" max="180" step="1" value="0" title="Degrees"></div>
             </div>
             <div class="ipx-row"><span class="lbl">Detail</span><input type="range" id="ipAdjSize" min="0" max="3" step="1" value="1"><span class="val" id="ipAdjSizeLabel"></span></div>
           </section>
@@ -961,7 +960,7 @@
     // picture trailed behind the slider by however many were queued. While
     // something is being dragged the render is a rougher, smaller one; the
     // full one follows when it is let go.
-    let rendering = false, again = false, quick = false;
+    let rendering = false, again = false, quick = false, hold = null;
     function redraw(opts) {
       quick = !!(opts && opts.quick);
       if (rendering) { again = true; return; }
@@ -986,6 +985,7 @@
       const out = await window.BlockRender.render(shown, {
         size,
         quick: rough,
+        hold: rough ? hold : null,
         // The model's own x rotation is the game's, about the world axis; the
         // slider's is a tilt towards the viewer, over whatever it is turned to.
         rotX: desc.rotX || 0,
@@ -1011,8 +1011,8 @@
     // ── turning it ──
     // By the sliders or by dragging the picture itself; either way it comes
     // to rest on the sides and the diagonals when it is near one.
-    const yawLabel = ov.querySelector('#ipAdjYawLabel');
-    const pitchLabel = ov.querySelector('#ipAdjPitchLabel');
+    const yawNum = ov.querySelector('#ipAdjYawNum');
+    const pitchNum = ov.querySelector('#ipAdjPitchNum');
     const SNAP_DEG = 6;
     const snapAngle = (v) => {
       const near = Math.round(v / 45) * 45;
@@ -1020,18 +1020,31 @@
     };
     const wrap = (v) => ((((v + 180) % 360) + 360) % 360) - 180;
     const paintAngles = () => {
-      yawLabel.textContent = yaw.value + '°';
-      pitchLabel.textContent = pitch.value + '°';
+      if (document.activeElement !== yawNum) yawNum.value = yaw.value;
+      if (document.activeElement !== pitchNum) pitchNum.value = pitch.value;
     };
-    const turnTo = (y, t, rough) => {
-      yaw.value = String(snapAngle(wrap(y)));
-      pitch.value = String(snapAngle(Math.max(-180, Math.min(180, t))));
+    // While it is being moved, the framing of where it started is held (see
+    // BlockRender's `hold`), so it turns in place rather than breathing.
+    const startHold = () => { if (!hold) { const f = window.BlockRender.frame && window.BlockRender.frame(); hold = f ? { ...f } : null; } };
+    const endHold = () => { hold = null; redraw(); };
+    const turnTo = (y, t, rough, exact) => {
+      yaw.value = String(exact ? Math.round(wrap(y)) : snapAngle(wrap(y)));
+      pitch.value = String(exact ? Math.round(Math.max(-180, Math.min(180, t))) : snapAngle(Math.max(-180, Math.min(180, t))));
       paintAngles();
+      if (rough) startHold();
       redraw({ quick: rough });
     };
     yaw.oninput = () => turnTo(+yaw.value, +pitch.value, true);
     pitch.oninput = () => turnTo(+yaw.value, +pitch.value, true);
-    yaw.onchange = pitch.onchange = () => redraw();
+    yaw.onchange = pitch.onchange = endHold;
+    // Typed: exactly what was typed, no snapping.
+    const typed = () => {
+      const y = Number(yawNum.value), t = Number(pitchNum.value);
+      if (!Number.isFinite(y) || !Number.isFinite(t)) return;
+      turnTo(y, t, false, true);
+    };
+    yawNum.onchange = pitchNum.onchange = typed;
+    yawNum.onkeydown = pitchNum.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); typed(); e.target.blur(); } };
     const stageEl = ov.querySelector('#ipAdjStage');
     const dragHint = ov.querySelector('#ipAdjDragHint');
     let spin = null;
@@ -1044,11 +1057,13 @@
     });
     stageEl.addEventListener('pointermove', (e) => {
       if (!spin) return;
-      // Half a degree a pixel: across the stage is most of a full turn.
+      // Half a degree a pixel: across the stage is most of a full turn. The
+      // side nearest you follows the mouse, and dragging down brings the top
+      // towards you -- the angles run the other way round to the mouse.
       const dx = (e.clientX - spin.x) * 0.5, dy = (e.clientY - spin.y) * 0.5;
-      turnTo(spin.yaw + dx, spin.pitch + dy, true);
+      turnTo(spin.yaw - dx, spin.pitch - dy, true);
     });
-    const endSpin = () => { if (!spin) return; spin = null; stageEl.classList.remove('turning'); redraw(); };
+    const endSpin = () => { if (!spin) return; spin = null; stageEl.classList.remove('turning'); endHold(); };
     stageEl.addEventListener('pointerup', endSpin);
     stageEl.addEventListener('pointercancel', endSpin);
     const paintTurnable = () => {
@@ -1558,6 +1573,7 @@
       .ipx-card > h3 { display:flex; align-items:center; gap:7px; margin:0 0 10px; font-size:11px; font-weight:600; text-transform:uppercase;
         letter-spacing:0.06em; opacity:0.75; }
       .ipx-card > h3 .material-icons { font-size:16px; opacity:0.85; }
+      .ipx-num { width:58px; flex:0 0 auto; padding:3px 6px; text-align:right; }
       .ipx-row { display:flex; align-items:center; gap:10px; font-size:12px; margin:0; }
       .ipx-row + .ipx-row, #ipAdjTurnWrap + .ipx-row { margin-top:8px; }
       .ipx-row .lbl { flex:0 0 64px; opacity:0.85; }
@@ -1786,6 +1802,19 @@
       // Installing records it apart from the instance's own icon; an instance
       // installed before that falls back to the icon it was given, which for a
       // pack IS the pack's.
+      // And an existing one's: the mod project a dev instance is, the dev
+      // mods in it, the mod it was started from.
+      if (opts.instanceId != null) {
+        ipcRenderer.invoke('icon:projectIcons', { profileId: opts.instanceId }).then(r => {
+          for (const f of (r && r.icons) || []) {
+            if (!ov.isConnected || !f || !f.icon) continue;
+            const cell = addVersionCell(f.name, f.icon,
+              () => (/^data:/.test(f.icon) ? editThenPick(f.icon) : editUrlThenPick(f.icon)));
+            const img = cell && cell.querySelector('img');
+            if (img) { img.style.cssText = 'padding:4px;object-fit:contain;'; img.onerror = () => cell.remove(); }
+          }
+        }).catch(() => { });
+      }
       profileAsked.then(p => {
         if (!p || !ov.isConnected) return;
         const url = p.modpackIcon || (p.modpack ? p.icon : null);
@@ -2001,7 +2030,14 @@
         const withIcon = opts.projects.filter(x => x && x.icon);
         const from = withIcon.filter(x => x.from);
         const rest = withIcon.filter(x => !x.from);
-        if (from.length) renderContentCells(from, '#ipProjectWrap', '#ipProject');
+        // What it is made from goes beside its version's own icon: the two
+        // things an instance is most likely to want to look like.
+        for (const f of from) {
+          const cell = addVersionCell(`${f.name || 'The mod'} (made from)`, f.icon,
+            () => (/^data:/.test(f.icon) ? editThenPick(f.icon) : editUrlThenPick(f.icon)));
+          const img = cell && cell.querySelector('img');
+          if (img) { img.style.cssText = 'padding:4px;object-fit:contain;'; img.onerror = () => cell.remove(); }
+        }
         const packs = rest.filter(x => x.kind === 'resourcepack');
         renderContentCells(rest.filter(x => x.kind !== 'resourcepack'), '#ipModsWrap', '#ipMods');
         renderContentCells(packs, '#ipPacksWrap', '#ipPacks');
