@@ -41,6 +41,11 @@ check("friends say how many are online; the account is its face alone, as big as
   [await p.$eval("#friends-pill .t", e => e.textContent),
     await p.$eval("#account-pill .ib-pill", e => [getComputedStyle(e.querySelector(".t")).display, Math.round(e.querySelector("img.head").getBoundingClientRect().width), e.title])],
   ["2 friends online", ["none", 26, "Steve · Accounts"]]);
+check("the face sits in the middle of the bar, as the other pills' icons do",
+  await p.evaluate(() => {
+    const mid = (e) => { const b = e.getBoundingClientRect(); return Math.round((b.top + b.bottom) / 2); };
+    return [mid(document.querySelector("#account-pill img.head")), mid(document.querySelector("#friends-pill .material-icons.lead")), mid(document.querySelector("#toolbar"))];
+  }), [19, 19, 19]);
 check("the heads in the drop-downs are there the moment they open, not loaded after",
   await p.evaluate(() => {
     document.querySelector("#account-pill .ib-pill").click();

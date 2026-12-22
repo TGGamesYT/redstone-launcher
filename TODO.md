@@ -9,6 +9,15 @@ started.
 
 ---
 
+## 0. Round 110
+
+- [x] **The account pill's face was not centred on the bar.** Measured: its
+      middle was at 18px on a 38px bar. The image sat on the text baseline
+      inside its holder, leaving a 2px gap under it. The holder centres it
+      now (19px, the same as the friends pill's icon).
+
+---
+
 ## 0. Round 109
 
 - [x] **No way to set up the world a server makes.** "World & players" on the

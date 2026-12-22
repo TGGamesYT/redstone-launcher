@@ -22,6 +22,10 @@
     #toolbar .toolbar-buttons .tp-wrap { position:relative; display:flex; flex-direction:column; justify-content:center; }
     #toolbar .toolbar-buttons .tp-wrap .ib-pill img.head { width:26px; height:26px; border-radius:5px; image-rendering:pixelated; flex:0 0 26px; }
     #toolbar .toolbar-buttons .tp-wrap.tp-faceonly .ib-pill { padding:3px 4px 3px 5px; gap:3px; }
+    /* The face sat on the text baseline inside its holder, which left a gap
+       under it and put it a pixel above the middle of the bar. */
+    #toolbar .toolbar-buttons #account-pill .ib-pill > span:first-child { display:flex; align-items:center; }
+    #toolbar .toolbar-buttons .tp-wrap .ib-pill img.head { display:block; }
     #toolbar .toolbar-buttons .tp-wrap.tp-faceonly .ib-pill .t { display:none; }
     /* The bar's buttons gain a 2px border on hover; these have none to start
        with, so that border made a hovered tab grow and the panel shift. */
