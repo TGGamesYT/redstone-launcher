@@ -21,6 +21,7 @@ await p.addInitScript(() => {
   ipc.send = (c, a) => { window.__sent.push([c, a]); if (c === "get-players") setTimeout(() => (h["players-list"] || []).forEach(f => f({}, PL)), 20); };
   ipc.invoke = async (c, a) => {
     if (c === "get-selected-player") return 1;
+    if (c === "head:get") { window.__heads = (window.__heads || 0) + 1; return { url: "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=", from: "test" }; }
     if (c === "are-crackeds-allowed") return true;
     if (c === "friends:list") return { success: true, friends: [{ profileId: "aa", name: "Notch" }, { profileId: "bb", name: "jeb_" }, { profileId: "cc", name: "Dinnerbone" }], incoming: [{ profileId: "dd", name: "Grumm" }], outgoing: [] };
     if (c === "friends:presence") return { success: true, presence: { aa: "ONLINE", bb: "PLAYING_SERVER" } };
@@ -36,7 +37,20 @@ await p.goto(new URL("../frontend/shell.html", import.meta.url).href, { waitUnti
 await p.waitForTimeout(3000);
 check("right of the running instances: friends, then the account, then the window's buttons",
   await p.$$eval("#toolbar .toolbar-buttons > *", els => els.map(e => e.id)), ["instance-processes", "friends-pill", "account-pill", "min-btn", "max-btn", "close-btn"]);
-check("they say how many friends are online, and who is playing", [await p.$eval("#friends-pill .t", e => e.textContent), await p.$eval("#account-pill .t", e => e.textContent)], ["2 friends online", "Steve"]);
+check("friends say how many are online; the account is its face alone, as big as the bar allows, named in its tooltip",
+  [await p.$eval("#friends-pill .t", e => e.textContent),
+    await p.$eval("#account-pill .ib-pill", e => [getComputedStyle(e.querySelector(".t")).display, Math.round(e.querySelector("img.head").getBoundingClientRect().width), e.title])],
+  ["2 friends online", ["none", 26, "Steve · Accounts"]]);
+check("the heads in the drop-downs are there the moment they open, not loaded after",
+  await p.evaluate(() => {
+    document.querySelector("#account-pill .ib-pill").click();
+    const a = [...document.querySelectorAll("#account-pill .tp-row img")].map(i => !!i.getAttribute("src"));
+    document.querySelector("#account-pill .ib-pill").click();
+    document.querySelector("#friends-pill .ib-pill").click();
+    const f = [...document.querySelectorAll("#friends-pill .tp-row img")].map(i => !!i.getAttribute("src"));
+    document.querySelector("#friends-pill .ib-pill").click();
+    return [a, f];
+  }), [[true, true], [true, true, true]]);
 check("and the accounts entry is gone from the sidebar", await p.$$eval('.sidebar a[href="players.html"]', x => x.length), 0);
 await p.click("#account-pill .ib-pill");
 await p.waitForTimeout(300);
@@ -108,6 +122,15 @@ await p.waitForTimeout(500);
 check("the friends panel has the tabs with their counts", await p.$$eval("#friends-pill .tp-tab", t => t.map(x => x.textContent)), ["Friends 3", "Incoming 1", "Outgoing"]);
 check("friends online first, with what they are doing",
   await p.$$eval("#friends-pill .tp-row", rs => rs.map(r => [r.querySelector(".n").textContent, (r.querySelector(".s") || {}).textContent])), [["jeb_", "On a server"], ["Notch", "Online"], ["Dinnerbone", "Offline"]]);
+{
+  const tab = await p.$('#friends-pill .tp-tab[data-tab="outgoing"]');
+  const before = await tab.boundingBox();
+  const rowsBefore = await p.$eval("#friends-pill .tp-row", r => r.getBoundingClientRect().top);
+  await tab.hover();
+  await p.waitForTimeout(300);
+  check("hovering a tab does not make it grow or move the list under it",
+    [JSON.stringify(await tab.boundingBox()) === JSON.stringify(before), await p.$eval("#friends-pill .tp-row", r => r.getBoundingClientRect().top) === rowsBefore], [true, true]);
+}
 await p.evaluate(() => document.querySelector('#friends-pill .tp-tab[data-tab="incoming"]').click());
 await p.evaluate(() => [...document.querySelectorAll("#friends-pill .tp-row button")].find(b => b.textContent === "Accept").click());
 await p.waitForTimeout(300);
@@ -133,6 +156,18 @@ await p.waitForTimeout(300);
 await p.click(".uim-yes");
 await p.waitForTimeout(400);
 check("whose Remove asks, then removes them", await p.evaluate(() => window.__updates.slice(-1)), [{ accountId: 1, player: "bb", type: "REMOVE" }]);
+// The title, where there is no room for it in the middle.
+for (const w of [1600, 1100, 900, 740]) {
+  await p.setViewportSize({ width: w, height: 700 });
+  await p.waitForTimeout(250);
+  const t = await p.evaluate(() => {
+    const e = document.querySelector("#toolbar .drag-region");
+    const b = e.getBoundingClientRect();
+    const right = document.querySelector("#toolbar .toolbar-buttons > *").getBoundingClientRect().left;
+    return { shown: b.width > 20 && getComputedStyle(e).opacity === "1" && getComputedStyle(e).visibility !== "hidden", clear: b.right <= right + 1, cut: e.scrollWidth > e.clientWidth + 1 };
+  });
+  check(`at ${w}px the title is still there, clear of the pills${w < 800 ? ", shortened" : ""}`, [t.shown, t.clear, w < 800 ? t.cut : false], [true, true, w < 800]);
+}
 await b.close();
 console.log(bad ? `\n${bad} FAILURES` : "\nall pass");
 process.exit(bad ? 1 : 0);

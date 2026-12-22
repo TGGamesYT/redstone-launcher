@@ -9,6 +9,26 @@ started.
 
 ---
 
+## 0. Round 108
+
+- [x] **The account pill showed the name.** It is the account's face alone
+      now, 26px (as big as the bar allows), named in its tooltip.
+- [x] **Heads in the drop-downs loaded after they were opened.** The lists
+      were built on opening, and each head fetched then. They are built when
+      their data arrives, each head's address is kept once known and set at
+      once, and the pictures are loaded ahead -- so an opened drop-down shows
+      its faces straight away.
+- [x] **Hovering a friends tab made it grow and the panel wobble.** The bar's
+      blanket button hover adds a 2px border; those tabs have none, so it
+      grew them. Not in the drop-downs any more.
+- [x] **The title vanished when short of room.** It was hidden outright
+      whenever it would touch the pills -- and the left group (which
+      stretches) counted as touching it. Measured from the buttons
+      themselves now, and with too little room in the middle the title moves
+      into the gap between the groups and shortens with "…" instead.
+
+---
+
 ## 0. Round 107
 
 - [x] **The cast shadow's direction could not be changed, and the faces

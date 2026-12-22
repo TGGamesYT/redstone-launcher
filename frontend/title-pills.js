@@ -20,7 +20,12 @@
   const style = document.createElement('style');
   style.textContent = `
     #toolbar .toolbar-buttons .tp-wrap { position:relative; display:flex; flex-direction:column; justify-content:center; }
-    #toolbar .toolbar-buttons .tp-wrap .ib-pill img.head { width:18px; height:18px; border-radius:4px; image-rendering:pixelated; flex:0 0 18px; }
+    #toolbar .toolbar-buttons .tp-wrap .ib-pill img.head { width:26px; height:26px; border-radius:5px; image-rendering:pixelated; flex:0 0 26px; }
+    #toolbar .toolbar-buttons .tp-wrap.tp-faceonly .ib-pill { padding:3px 4px 3px 5px; gap:3px; }
+    #toolbar .toolbar-buttons .tp-wrap.tp-faceonly .ib-pill .t { display:none; }
+    /* The bar's buttons gain a 2px border on hover; these have none to start
+       with, so that border made a hovered tab grow and the panel shift. */
+    #toolbar .toolbar-buttons .tp-wrap button:hover { border:none; }
     #toolbar .toolbar-buttons .tp-wrap .ib-pill .material-icons.lead { font-size:18px; opacity:0.9; }
     #toolbar .toolbar-buttons .tp-wrap .ib-panel { width:340px; }
     #toolbar .toolbar-buttons .tp-head { display:flex; align-items:center; gap:8px; padding:4px 6px 8px; font-size:12px; opacity:0.85; }
@@ -68,8 +73,12 @@
        the window, over the bar, and steps aside (titleFits below) when the
        pills reach it. */
     #toolbar .toolbar-buttons { flex: 1 0 auto; }
-    #toolbar .drag-region { position: absolute; left: 50%; transform: translateX(-50%); transition: opacity 0.15s ease; }
-    #toolbar .drag-region.tp-hidden { opacity: 0; }
+    #toolbar .drag-region { position: absolute; left: 50%; transform: translateX(-50%); }
+    /* Not enough room in the middle: the title takes the gap between the two
+       groups, and shortens with "…" rather than disappearing. */
+    #toolbar.tp-squeeze .drag-region { position: static; transform: none; flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: center; padding: 0 8px; }
+    #toolbar.tp-squeeze .toolbar-buttons-left { flex: 0 0 auto; }
+    #toolbar.tp-squeeze .toolbar-buttons { flex: 0 0 auto; }
     /* In the title bar, but not a handle to drag the window by. */
     #toolbar .tp-wrap, #toolbar .tp-wrap .ib-panel { -webkit-app-region: no-drag; }
     #toolbar .toolbar-buttons .tp-wrap button { width:auto; height:auto; display:inline-flex; align-items:center; justify-content:flex-start; }
@@ -123,11 +132,35 @@
 
   const face = (img, p, size) => {
     const name = p.type === 'microsoft' ? (p.auth && p.auth.name) || 'Microsoft account' : (p.username || 'Offline');
-    const opts = { uuid: (p.auth && p.auth.uuid) || p.uuid, name, size, offline: p.type !== 'microsoft', playerId: p.type !== 'microsoft' ? p.id : null };
-    if (window.setPlayerHead) window.setPlayerHead(img, opts);
-    else if (window.PlayerHead) window.PlayerHead.set(img, opts);
+    headInto(img, { uuid: (p.auth && p.auth.uuid) || p.uuid, name, size, offline: p.type !== 'microsoft', playerId: p.type !== 'microsoft' ? p.id : null });
     return name;
   };
+  // Heads, ready before they are looked at.
+  //
+  // The drop-downs were built when they were opened, and each head in them
+  // was then asked for and loaded: a list of grey squares that filled in a
+  // moment later, every time. Now each head's address is kept once known,
+  // set straight onto its <img> when a row is drawn, and the picture itself
+  // loaded ahead (warm) -- and the lists are drawn when their data arrives,
+  // not when they open, so opening one only shows what is already there.
+  const knownHead = new Map();
+  const headKey = (o) => [o.offline ? 'off' : 'on', o.playerId == null ? '' : String(o.playerId),
+    String(o.uuid || '').replace(/-/g, '').toLowerCase(), String(o.name || '').toLowerCase()].join('|');
+  const warmed = new Set();
+  const warm = (u) => { if (warmed.has(u)) return; warmed.add(u); const i = new Image(); i.src = u; if (i.decode) i.decode().catch(() => { }); };
+  function headUrl(o) {
+    const k = headKey(o);
+    if (knownHead.has(k)) return Promise.resolve(knownHead.get(k));
+    if (!window.PlayerHead || !window.PlayerHead.url) return Promise.resolve(null);
+    return window.PlayerHead.url(o).then((r) => { const u = r && r.url; if (u) { knownHead.set(k, u); warm(u); } return u || null; }).catch(() => null);
+  }
+  function headInto(img, o) {
+    img.style.imageRendering = 'pixelated';
+    const k = headKey(o);
+    if (knownHead.has(k)) { img.src = knownHead.get(k); return; }
+    if (!window.PlayerHead || !window.PlayerHead.url) { if (window.setPlayerHead) window.setPlayerHead(img, o); return; }
+    headUrl(o).then((u) => { if (u) img.src = u; });
+  }
   const confirmIt = async (text, title) => (window.uiConfirm
     ? window.uiConfirm(text, { title, ok: 'Remove', danger: true })
     : window.confirm(text));
@@ -142,14 +175,20 @@
   function paintAccountPill() {
     const p = players.find(x => String(x.id) === String(selected));
     acc.lead.innerHTML = '';
+    // The account in use is its face, as big as the bar allows; its name is
+    // in the tooltip and the drop-down. With none, it says what to do.
+    acc.wrap.classList.toggle('tp-faceonly', !!p);
     if (p) {
       const img = document.createElement('img');
       img.className = 'head';
-      acc.text.textContent = face(img, p, 18);
+      const name = face(img, p, 26);
+      acc.text.textContent = '';
+      acc.pill.title = `${name} · Accounts`;
       acc.lead.appendChild(img);
     } else {
       acc.lead.innerHTML = '<i class="material-icons lead">login</i>';
       acc.text.textContent = players.length ? 'Pick an account' : 'Sign in';
+      acc.pill.title = 'Accounts';
     }
   }
 
@@ -257,12 +296,11 @@
   async function refreshAccounts() {
     try { selected = await ipcRenderer.invoke('get-selected-player'); } catch { }
     paintAccountPill();
-    if (acc.open) paintAccounts();
+    paintAccounts();
   }
-  acc.onOpen = () => { paintAccounts(); };
   ipcRenderer.on('players-list', (_e, list) => { players = list || []; refreshAccounts(); });
   ipcRenderer.on('players-updated', (_e, list) => { players = list || []; refreshAccounts(); });
-  ipcRenderer.on('selected-player-changed', (_e, id) => { selected = id; paintAccountPill(); if (acc.open) paintAccounts(); loadFriends(); });
+  ipcRenderer.on('selected-player-changed', (_e, id) => { selected = id; paintAccountPill(); paintAccounts(); loadFriends(); });
 
   // ── Friends ───────────────────────────────────────────────────────────────
   const fr = pill('friends-pill', 'Friends');
@@ -361,7 +399,7 @@
         const row = document.createElement('div');
         row.className = 'tp-row';
         const img = document.createElement('img');
-        if (window.setPlayerHead) window.setPlayerHead(img, { uuid: f.profileId, name: f.name, size: 28 });
+        headInto(img, { uuid: f.profileId, name: f.name, size: 28 });
         const mid = document.createElement('div'); mid.className = 'mid';
         const n = document.createElement('div'); n.className = 'n'; n.textContent = f.name || undash(f.profileId).slice(0, 8);
         mid.appendChild(n);
@@ -447,15 +485,20 @@
       }
       FR.note = null;
       FR.friends = r.friends || []; FR.incoming = r.incoming || []; FR.outgoing = r.outgoing || [];
+      // Their faces, fetched now rather than when the list is opened.
+      for (const f of [...FR.friends, ...FR.incoming, ...FR.outgoing]) headUrl({ uuid: f.profileId, name: f.name });
       const pr = await ipcRenderer.invoke('friends:presence', { accountId: want, status: FR.myStatus, force: !!force }).catch(() => null);
       if (pr && pr.success) FR.presence = pr.presence || {};
     } finally {
       FR.busy = false;
       paintFriendsPill();
-      if (fr.open) paintFriends();
+      // Drawn whether or not it is open, so opening it shows it as it is.
+      // While it is open and being typed in, the list is left be.
+      const typing = fr.open && fr.panel.contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
+      if (!typing) paintFriends();
     }
   }
-  fr.onOpen = () => { paintFriends(); loadFriends(false); };
+  fr.onOpen = () => { loadFriends(false); };
   // Friends come and go online: asked again now and then, as the accounts
   // page does while it is open.
   setInterval(() => { if (!document.hidden) loadFriends(false); }, 60 * 1000);
@@ -463,14 +506,17 @@
   // The centred title, out of the way when the pills reach it.
   const title = document.querySelector('#toolbar .drag-region');
   const left = document.querySelector('#toolbar .toolbar-buttons-left');
+  const toolbar = document.getElementById('toolbar');
+  // Centred on the window while that leaves it clear of both groups; in the
+  // gap between them, shortened, when it does not.
   const titleFits = () => {
-    if (!title) return;
-    title.classList.remove('tp-hidden');
+    if (!title || !toolbar) return;
+    toolbar.classList.remove('tp-squeeze');
     const t = title.getBoundingClientRect();
     const firstRight = [...bar.children].find(c => c.getBoundingClientRect().width > 0);
     const r = firstRight ? firstRight.getBoundingClientRect().left : Infinity;
-    const l = left ? left.getBoundingClientRect().right : 0;
-    title.classList.toggle('tp-hidden', t.right + 8 > r || t.left - 8 < l);
+    const l = left ? [...left.children].reduce((m, c) => Math.max(m, c.getBoundingClientRect().right), left.getBoundingClientRect().left) : 0;
+    toolbar.classList.toggle('tp-squeeze', t.right + 8 > r || t.left - 8 < l);
   };
   if (window.ResizeObserver) new ResizeObserver(titleFits).observe(bar);
   window.addEventListener('resize', titleFits);
