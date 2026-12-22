@@ -95,6 +95,8 @@
     /* The look is `.tabstrip` in server.css. */
     .srv-tabs { margin-bottom: 10px; }
     .srv-tab { cursor: pointer; }
+    .srv-devtoggle { display:flex; align-items:center; gap:6px; margin:0 0 0 auto; padding:0 10px; font-size:12.5px; cursor:pointer;
+      border-radius:var(--border-radius); background:rgba(255,255,255,0.05); white-space:nowrap; }
     .srv-panel { display: none; flex: 1; min-height: 0; }
     .srv-panel.active { display: flex; flex-direction: column; }
     /* Console mirrors the instance Logs view (themed, selectable text) rather
@@ -234,15 +236,6 @@
               <div class="menu-item" id="dFolder">Open folder</div>
               <div class="menu-item" id="dCopy">Copy server…</div>
               <div class="menu-item" id="dExport">Export…</div>
-              <!-- The same thing an instance asks in its Advanced settings,
-                   asked in the server's own menu: whether THIS server
-                   hot-swaps something you are building. Only there with
-                   developer mode on. -->
-              <div class="menu-item" id="dDevMods" style="display:none;">
-                <label class="inline-check" style="display:flex; align-items:center; gap:6px; margin:0; cursor:pointer;">
-                  <input type="checkbox" id="srvDevModsEnable"> <span id="dDevModsLabel">Enable dev mods</span>
-                </label>
-              </div>
               <div class="menu-item" id="dDelete">Delete server</div>
             </div>
           </div>
@@ -322,6 +315,11 @@
           <button id="srvOpenModsFolder"><i class="material-icons" style="font-size:16px;vertical-align:middle;">folder</i> Open folder</button>
           <!-- Only shown when something can actually be updated. -->
           <button id="srvModsUpdateAll" style="display:none;"></button>
+          <!-- Developer mode only: whether this server hot-swaps something you
+               are building into it, with the mods (or plugins) it is about. -->
+          <label id="dDevMods" class="srv-devtoggle" style="display:none;" title="Hot-swap a jar you are building into this server">
+            <input type="checkbox" id="srvDevModsEnable"> <span id="dDevModsLabel">Dev mods</span>
+          </label>
           <button id="srvDevMods" style="display:none;"><i class="material-icons" style="font-size:16px;vertical-align:middle;">construction</i> Manage dev mods</button>
         </div>
         <ul id="srvModsList" style="list-style:none; margin:0; padding:0; flex:1; min-height:0; overflow-y:auto;"></ul>
@@ -1365,16 +1363,12 @@
 
     // Dev mods, asked the way an instance asks.
     //
-    // The switch used to sit on the mods tab, shown whenever global Developer
-    // mode was on -- so every server had "Dev plugins" on that tab whether or
-    // not that server had anything to do with it. An instance asks PER
-    // INSTANCE, in its own settings, and nothing appears on its Mods tab
-    // until that instance has said yes. A server asks in its own menu now,
-    // and the tab shows the Manage button only once THIS server has.
-    //
-    // In the menu rather than on the tab for the second reason too: a server
-    // of a kind that has neither mods nor plugins has no such tab at all, and
-    // the question still has somewhere to live.
+    // A switch per server on its Mods (or Plugins) tab, beside the things it
+    // is about, shown with developer mode on; Manage appears once THIS server
+    // has said yes. It spent a while in the server's three-dot menu, which is
+    // for doing things to the server, not for a setting of one of its tabs --
+    // and a server with no mods or plugins has nowhere to hot-swap a jar into
+    // anyway, so it needs no other home.
     async function refreshDevMods() {
       if (!selectedServer) return;
       const devOn = !!(await ipcRenderer.invoke('get-setting', 'devMode'));
@@ -1385,7 +1379,7 @@
       // A plugin being worked on is the same arrangement as a mod being
       // worked on -- a folder that builds a jar, hot-swapped in -- so it is
       // the same tool, called what it is on this server.
-      $('dDevModsLabel').textContent = `Enable dev ${srvWord()}s`;
+      $('dDevModsLabel').textContent = `Dev ${srvWord()}s`;
       manageBtn.innerHTML = `<i class="material-icons" style="font-size:16px;vertical-align:middle;">construction</i> Manage dev ${srvWord()}s`;
       const dm = await ipcRenderer.invoke('devmod:get', { type: 'server', id: selectedServer.name });
       if (!selectedServer) return;
@@ -1393,9 +1387,6 @@
       manageBtn.style.display = (devOn && enableCb.checked) ? '' : 'none';
       manageBtn.onclick = () => openDevModsModal('server', selectedServer.name, () => loadServerMods());
     }
-    // Clicking in the row must not close the menu out from under the switch,
-    // and must not count as a click on the row AND on the box.
-    $('dDevMods').onclick = (e) => e.stopPropagation();
     $('srvDevModsEnable').onchange = async () => {
       if (!selectedServer) return;
       await ipcRenderer.invoke('devmod:setEnabled',
@@ -1804,6 +1795,14 @@
                 else notify(`Not everything came across: ${((c && (c.failed || [c.error])) || []).filter(Boolean).join(', ') || 'unknown error'}`, 'error');
               }
             }
+            // The world and players picked for it: after anything copied in,
+            // so what was picked here is what it ends up with.
+            if (profile.serverSetup) {
+              const su = await ipcRenderer.invoke('server:applySetup', { name, setup: profile.serverSetup }).catch(e => ({ success: false, error: e.message }));
+              const missed = Object.values((su && su.players) || {}).flatMap(x => (x && x.failed) || []);
+              if (!su || !su.success) { if (window.notify) notify(`The world and player settings were not all applied: ${(su && su.error) || 'unknown error'}`, 'error'); }
+              else if (missed.length && window.notify) notify(`No such player: ${missed.join(', ')}`, 'error');
+            }
             // From this computer: copied in, not downloaded.
             const local = all.filter(x => x.local);
             if (local.length) {
@@ -2075,6 +2074,7 @@
   <script src="updateall.js"></script>
   <script src="iconpicker.js"></script>
   <script src="summary.js"></script>
+  <script src="server-setup.js"></script>
   <script src="fitheight.js"></script>
   <script src="modpack-install.js"></script>
   <script src="plugins.js"></script>

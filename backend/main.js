@@ -5348,10 +5348,145 @@ ipcMain.handle("server-console", (event, id) => {
 // of ours from a previous run, which has no stdout to read).
 serverManager.watchAllServers((name, line) => {
   if (line == null) return;                 // the server stopping; the page polls that
+  // Game rules picked when the server was made: a rule belongs to a world,
+  // which does not exist until the server first starts -- so they are sent
+  // as commands once it says it is ready, and then forgotten.
+  if (/\]: Done \(/.test(line)) applyPendingGamerules(name);
   for (const w of BrowserWindow.getAllWindows()) {
     try { if (!w.isDestroyed()) w.webContents.send("server-log", { name, line }); } catch { /* gone */ }
   }
 });
+
+// ── Setting a server up: its world and its players ───────────────────────
+//
+// Picked on the last page of making a server (frontend/server-setup.js):
+// the kind of world (normal, superflat with its layers, large biomes,
+// amplified, one biome, or a mod's own), its seed, structures, hardcore,
+// difficulty and game mode, the server's own settings, the game rules for
+// the new world, and who is whitelisted and who is an operator.
+
+const SETUP_PROPS = {
+  levelType: "level-type", seed: "level-seed", generatorSettings: "generator-settings", structures: "generate-structures",
+  hardcore: "hardcore", difficulty: "difficulty", gamemode: "gamemode", maxPlayers: "max-players", viewDistance: "view-distance",
+  spawnProtection: "spawn-protection", pvp: "pvp", allowNether: "allow-nether", allowFlight: "allow-flight", motd: "motd",
+  whitelist: "white-list", enforceWhitelist: "enforce-whitelist", onlineMode: "online-mode",
+};
+function setServerProps(root, values) {
+  const file = path.join(root, "server.properties");
+  let text = ""; try { text = fs.readFileSync(file, "utf8"); } catch { }
+  for (const [key, raw] of Object.entries(values)) {
+    if (raw === undefined || raw === null) continue;
+    // One line per value: a newline in a MOTD would start a property of its own.
+    const v = String(raw).replace(/[\r\n]+/g, " ");
+    const line = `${key}=${v}`;
+    const re = new RegExp(`^${key.replace(/[-.]/g, "\\$&")}=.*$`, "m");
+    text = re.test(text) ? text.replace(re, () => line) : (text + (text && !text.endsWith("\n") ? "\n" : "") + line + "\n");
+  }
+  fs.writeFileSync(file, text);
+}
+// Who a name is: their Mojang UUID on a server that checks accounts, the
+// one the game makes from the name on one that does not.
+async function uuidForName(name, online) {
+  const n = String(name || "").trim();
+  if (!/^\w{1,16}$/.test(n)) return null;
+  if (!online) { const u = offlineUuid(n); return { name: n, uuid: `${u.slice(0, 8)}-${u.slice(8, 12)}-${u.slice(12, 16)}-${u.slice(16, 20)}-${u.slice(20)}` }; }
+  try {
+    const u = await headUuidForName(n);
+    if (!u) return null;
+    const hit = _headUuid.get(n.toLowerCase());
+    const s32 = String(u).replace(/-/g, "");
+    return { name: (hit && hit.name) || n, uuid: `${s32.slice(0, 8)}-${s32.slice(8, 12)}-${s32.slice(12, 16)}-${s32.slice(16, 20)}-${s32.slice(20)}` };
+  } catch { return null; }
+}
+// Whitelist and operators. With the server up, as the game's own commands
+// (they take effect at once); with it stopped, by writing the lists it reads
+// when it starts.
+async function setServerPlayers(serverName, { list, add = [], remove = [] }) {
+  const root = serverRoot(serverName);
+  const file = path.join(root, list === "ops" ? "ops.json" : "whitelist.json");
+  const props = (() => { try { return fs.readFileSync(path.join(root, "server.properties"), "utf8"); } catch { return ""; } })();
+  const online = !/^online-mode=false$/m.test(props);
+  const rt = serverManager.runtimeOf(serverName);
+  const failed = [], done = [];
+  if (rt.running) {
+    for (const n of add) {
+      if (!/^\w{1,16}$/.test(String(n))) { failed.push(n); continue; }
+      try { await serverManager.sendServerCommand(serverName, list === "ops" ? `op ${n}` : `whitelist add ${n}`); done.push(n); } catch { failed.push(n); }
+    }
+    for (const n of remove) {
+      if (!/^\w{1,16}$/.test(String(n))) continue;
+      try { await serverManager.sendServerCommand(serverName, list === "ops" ? `deop ${n}` : `whitelist remove ${n}`); done.push(n); } catch { failed.push(n); }
+    }
+    return { success: !failed.length, done, failed, live: true };
+  }
+  let cur = []; try { cur = JSON.parse(fs.readFileSync(file, "utf8")) || []; } catch { }
+  const lower = (x) => String(x || "").toLowerCase();
+  cur = cur.filter(e => !remove.some(r => lower(r) === lower(e && e.name)));
+  for (const n of add) {
+    if (cur.some(e => lower(e && e.name) === lower(n))) { done.push(n); continue; }
+    const who = await uuidForName(n, online);
+    if (!who) { failed.push(n); continue; }
+    cur.push(list === "ops" ? { uuid: who.uuid, name: who.name, level: 4, bypassesPlayerLimit: false } : { uuid: who.uuid, name: who.name });
+    done.push(who.name);
+  }
+  fs.writeFileSync(file, JSON.stringify(cur, null, 2));
+  return { success: !failed.length, done, failed, live: false };
+}
+ipcMain.handle("server:setPlayers", async (event, { name, list, add, remove } = {}) => {
+  try {
+    if (!name || !fs.existsSync(path.join(serverRoot(name), "serverinfo.json"))) return { success: false, error: "No such server" };
+    if (list !== "ops" && list !== "whitelist") return { success: false, error: "Which list?" };
+    return await setServerPlayers(name, { list, add: Array.isArray(add) ? add : [], remove: Array.isArray(remove) ? remove : [] });
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
+// Whether the whitelist is on, as a switch on the Summary.
+ipcMain.handle("server:setWhitelistOn", async (event, { name, on } = {}) => {
+  try {
+    const root = serverRoot(name);
+    setServerProps(root, { "white-list": !!on, "enforce-whitelist": !!on });
+    if (serverManager.runtimeOf(name).running) { try { await serverManager.sendServerCommand(name, `whitelist ${on ? "on" : "off"}`); } catch { } }
+    return { success: true };
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
+
+ipcMain.handle("server:applySetup", async (event, { name, setup } = {}) => {
+  try {
+    const root = serverRoot(name);
+    if (!name || !fs.existsSync(path.join(root, "serverinfo.json"))) return { success: false, error: "No such server" };
+    const s = setup || {};
+    const props = {};
+    for (const [k, key] of Object.entries(SETUP_PROPS)) if (s[k] !== undefined && s[k] !== null && s[k] !== "") props[key] = s[k];
+    if (s.whitelist !== undefined) props["enforce-whitelist"] = !!s.whitelist;
+    setServerProps(root, props);
+    const out = { success: true, players: {} };
+    for (const list of ["ops", "whitelist"]) {
+      const add = Array.isArray(s[list === "ops" ? "ops" : "whitelisted"]) ? s[list === "ops" ? "ops" : "whitelisted"] : [];
+      if (add.length) out.players[list] = await setServerPlayers(name, { list, add });
+    }
+    // Rules wait for the world.
+    const rules = s.gamerules && typeof s.gamerules === "object" ? s.gamerules : null;
+    if (rules && Object.keys(rules).length) {
+      const infoFile = path.join(root, "serverinfo.json");
+      const info = JSON.parse(fs.readFileSync(infoFile, "utf8"));
+      info.pendingGamerules = Object.fromEntries(Object.entries(rules).filter(([k, v]) => /^[A-Za-z_:.]+$/.test(k) && (typeof v === "boolean" || Number.isFinite(Number(v)))));
+      fs.writeFileSync(infoFile, JSON.stringify(info, null, 2));
+    }
+    return out;
+  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+});
+async function applyPendingGamerules(serverName) {
+  try {
+    const infoFile = path.join(serverRoot(serverName), "serverinfo.json");
+    const info = JSON.parse(fs.readFileSync(infoFile, "utf8"));
+    const rules = info.pendingGamerules;
+    if (!rules || !Object.keys(rules).length) return;
+    delete info.pendingGamerules;
+    fs.writeFileSync(infoFile, JSON.stringify(info, null, 2));
+    for (const [k, v] of Object.entries(rules)) {
+      try { await serverManager.sendServerCommand(serverName, `gamerule ${k} ${v}`); } catch { }
+    }
+  } catch { /* nothing waiting */ }
+}
 
 ipcMain.handle("send-server-command", (event, id, cmd) => {
   return serverManager.sendServerCommand(id, cmd);

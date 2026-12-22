@@ -9,6 +9,26 @@ started.
 
 ---
 
+## 0. Round 109
+
+- [x] **No way to set up the world a server makes.** "World & players" on the
+      last page of making a server (server-setup.js): World (Normal,
+      Superflat with layer presets, Large biomes, Amplified, Single biome
+      with its biome, or a mod's own type by id; seed; structures; hardcore;
+      difficulty; game mode), Game rules (the common ones; only the changed
+      ones are kept, and sent as /gamerule once the new world says it is
+      ready), Players (whitelist on/off, whitelisted, operators) and Server
+      (MOTD, max players, view distance, spawn protection, PvP, Nether,
+      flight, online mode). Summed up in one line on the page.
+- [x] **Whitelist and operators on a server that exists.** "Whitelist & ops"
+      on its Summary's Players card: the game's own commands while it runs,
+      the lists it reads written while it is stopped (UUIDs looked up, or
+      the offline ones on an offline server).
+- [x] **Dev mods were a switch in the server's three-dot menu.** It is on the
+      Mods / Plugins tab now, beside Manage, where the things it is about are.
+
+---
+
 ## 0. Round 108
 
 - [x] **The account pill showed the name.** It is the account's face alone

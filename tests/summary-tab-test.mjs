@@ -97,7 +97,7 @@ const SP = process.env.SP;
   await p.waitForTimeout(1500);
   check("the server's Summary tab is the first tab, and draws its cards",
     [await p.$eval(".srv-tabs .srv-tab", e => e.textContent), await p.$$eval("#srvSummary .sm-card > h3", hs => hs.map(h => h.textContent.trim()))],
-    ["Summary", ["dnsStatus", "groupsPlayersEveryone 2Online 1Operators 1Whitelist 2Banned 1", "publicWorld", "settingsSettings", "extensionContent"]]);
+    ["Summary", ["dnsStatus", "groupsPlayersEveryone 2Online 1Operators 1Whitelist 2Banned 1Whitelist & ops", "publicWorld", "settingsSettings", "extensionContent"]]);
   if (SP) await p.screenshot({ path: SP + "/sum-server.png" });
   await p.evaluate(() => document.querySelector("#srvSummary .sm-row").click());
   await p.waitForTimeout(800);

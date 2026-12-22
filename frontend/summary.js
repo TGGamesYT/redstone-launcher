@@ -69,6 +69,7 @@
       .sm-copy .material-icons { font-size:14px; vertical-align:middle; }
       .sm-empty { font-size:12px; opacity:0.65; padding:8px 2px; }
       .sm-filter { display:flex; gap:4px; }
+      .sm-manage { margin:0 0 0 8px; padding:3px 10px; font-size:11px; border-radius:999px; text-transform:none; }
       .sm-filter button { margin:0; padding:3px 10px; font-size:11px; border-radius:999px; border:1px solid var(--border-dark);
         background:transparent; color:var(--text-color); text-transform:none; box-shadow:none; cursor:pointer; }
       .sm-filter button.on { background:var(--base-color); border-color:transparent; }
@@ -435,6 +436,12 @@
         fb.appendChild(b);
       }
       pc.querySelector('h3').appendChild(fb);
+      // Who is whitelisted and who is an operator, changed from here.
+      if (window.ServerSetup) {
+        const m = el('button', 'sm-manage', 'Whitelist & ops');
+        m.onclick = () => window.ServerSetup.managePlayers(serverName, { running: r.running, onChange: () => { last = null; load(); } });
+        pc.querySelector('h3').appendChild(m);
+      }
       const shown = r.players.filter(p => filter === 'all' || p[filter]);
       if (!shown.length) pc.appendChild(el('div', 'sm-empty', r.players.length ? 'Nobody here.' : 'Nobody has joined yet.'));
       const list = el('div', 'sm-list');

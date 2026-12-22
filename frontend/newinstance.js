@@ -101,6 +101,9 @@
         background:var(--menu-bg); color:var(--text-color); font-family:var(--text-font); cursor:pointer; }
       .ni-fin .ni-addbtn:hover { border-color:var(--secondary-color); background:var(--menu-hover-bg); }
       .ni-fin .ni-addbtn .material-icons { font-size:18px; }
+      .ni-fin .ni-setup { justify-content:flex-start; text-align:left; margin-top:12px; }
+      .ni-fin .ni-setup .ni-setup-t { display:flex; flex-direction:column; min-width:0; text-transform:none; }
+      .ni-fin .ni-setup b { font-size:13px; } .ni-fin .ni-setup small { font-size:11px; opacity:0.7; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
       /* Where the shell's page frame is -- the whole window, the bars drawn
          over it -- so the browser inside lays out exactly as it does there. */
       .ni-collect { position:fixed; inset:0; z-index:100000; }
@@ -1250,7 +1253,7 @@
       // An empty name is carried as empty -- clearing the field is a choice --
       // but there is no way to clear an ICON here, so a page that never had
       // one picked falls back to whatever the mod or pack brought.
-      prefill: carry ? { ...pre, name: carry.name, icon: carry.icon || pre.icon || null, extras: carry.extras || pre.extras, pluginSettings: carry.pluginSettings || pre.pluginSettings } : pre,
+      prefill: carry ? { ...pre, name: carry.name, icon: carry.icon || pre.icon || null, extras: carry.extras || pre.extras, pluginSettings: carry.pluginSettings || pre.pluginSettings, serverSetup: carry.serverSetup || pre.serverSetup } : pre,
       server: isServer,
       // Back is the step before this one -- but when no loader has a build
       // for this version the loader step was skipped, so going back to it
@@ -1830,7 +1833,7 @@
     // one filled in for it: coming back should still show the placeholder.
     // `extras` rides along too, so a detour to change the version does not
     // throw away what was added.
-    const state = () => ({ name: name.value, icon, extras: extras.slice(), pluginSettings });
+    const state = () => ({ name: name.value, icon, extras: extras.slice(), pluginSettings, serverSetup });
     // Kept up to date in the draft as it is filled in.
     if (opts.onState) {
       let t = null;
@@ -1930,6 +1933,25 @@
       const cb = row.querySelector('input');
       cb.onchange = () => { keepProject = cb.checked; };
       fields.appendChild(row);
+    }
+
+    // ── a server's world and players ──
+    // What the game's Create World screen asks -- world type, seed, game
+    // rules, difficulty -- and who is whitelisted and an operator, in a
+    // window of its own (server-setup.js), summed up here in one line.
+    let serverSetup = pre.serverSetup ? JSON.parse(JSON.stringify(pre.serverSetup)) : {};
+    if (opts.server && window.ServerSetup) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ni-addbtn ni-setup';
+      b.innerHTML = '<i class="material-icons">public</i><span class="ni-setup-t"><b>World & players</b><small></small></span>';
+      const sayIt = () => { b.querySelector('small').textContent = window.ServerSetup.describe(serverSetup); };
+      sayIt();
+      b.onclick = () => window.ServerSetup.open(serverSetup, {
+        copy: !!pre.copyOf,
+        onSave: (s) => { serverSetup = s; sayIt(); if (opts.onState) opts.onState(state()); },
+      });
+      fields.appendChild(b);
     }
 
     // ── launcher plugins' updaters ──
@@ -2131,6 +2153,7 @@
         icon: finalIcon || null,
         ...(autoUpdate ? { autoUpdateVersion: true } : {}),
         ...(jarPath ? { jarPath } : {}),
+        ...(opts.server && Object.keys(serverSetup).length ? { serverSetup } : {}),
         // Only the updaters switched on.
         ...(Object.values(pluginSettings).some(c => c && c.enabled)
           ? { pluginSettings: Object.fromEntries(Object.entries(pluginSettings).filter(([, c]) => c && c.enabled)) } : {}),
