@@ -33,10 +33,34 @@ started.
   "This version" now also offers the dev project's icon, the dev mods' icons,
   and the icon of the mod the instance was made from. In the creator, the mod
   being started from goes there too.
-- [ ] Mod resolution failures in the game log (Fabric "Mod resolution failed":
-  incompatible versions, missing dependencies, conflicts): a window to resolve
-  them by hand, or automatically. A project instance whose branch changes the
-  Minecraft version moves its mods to builds for the new version.
+- [x] **Mod resolution failures: a window to fix them.** A loader refusing its
+  mods showed as a generic crash, if at all. Exit code 1 counted as a crash only
+  for exceptions, and Fabric's "Mod resolution failed" has none. Now the
+  loader's own list (Fabric/Quilt "More details:", NeoForge/Forge "Missing or
+  unsupported mandatory dependencies") is read into problems:
+  - for another Minecraft version
+  - missing dependency
+  - wrong dependency version
+  - conflict
+
+  Each problem gets its own buttons: use the mod's build for this version
+  (Modrinth by hash, then CurseForge by fingerprint), install the dependency,
+  update it, or switch a mod off. "Fix all" does the obvious thing for each;
+  conflicts are left for a person to choose. "Launch again" follows a fix. A
+  setting fixes them without asking next time. The project's own mod is never
+  touched.
+- [x] **A project instance's branch changing the Minecraft version left its mods
+  behind.** The re-read after a launcher git action updated the version, but
+  never moved the mods, and a branch switched in an editor or terminal was not
+  noticed at all. The project's HEAD and gradle.properties are now watched while
+  the launcher runs, and the project is read again at launch. A changed version
+  or loader moves the mods to their builds for it (as changing the version by
+  hand does), and a launch waits for that to finish.
+- [x] **Instance settings: the name follows a version or loader change on the
+  page.** The name was only updated by the save, after the fact. Picking a
+  version or loader now runs the same rule (renamedForChange, through IPC), so
+  "Fabric 1.21.4 Survival" reads "Forge 26.3 Survival" in the field before
+  saving. A name that mentions neither is left alone.
 
 ## 0. Round 112
 

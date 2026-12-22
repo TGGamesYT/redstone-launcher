@@ -33,6 +33,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
       if (ch === "loader:versions") return { versions: ["52.0.1", "52.0.0"] };
       if (ch === "server:pickJar") return { file: "/tmp/my.jar", name: "my.jar", size: 2097152 };
       if (ch === "plugins:list") return window.__plugins || [];
+      if (ch === "profile:renamedFor") return window.__renamed ? window.__renamed(a) : a.name;
       if (ch === "plugins:checkNow") { window.__checked = a; return { success: true, changed: true, changes: { version: "26.3" } }; }
       return null;
     },
@@ -51,6 +52,16 @@ const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromi
 const p = await (await browser.newContext({ viewport: { width: 1100, height: 760 } })).newPage();
 const errors = [];
 p.on("pageerror", (e) => errors.push(e.message));
+// The launcher's own renaming rule, out of main.js, behind the IPC the page asks.
+{
+  const main = fs.readFileSync(path.join(ROOT, "backend", "main.js"), "utf8");
+  const cut = (start) => { const i = main.indexOf(start); return main.slice(i, main.indexOf("\n}\n", i) + 3); };
+  const line = (start) => { const i = main.indexOf(start); return main.slice(i, main.indexOf("\n", i) + 1); };
+  const src = line("const LOADER_LABEL =") + cut("const loaderLabel = (p) =>").replace(/\n}\n$/, "\n};\n") + cut("\nfunction matchCase(") + line("const escapeRe =") + cut("\nfunction renamedForChange(");
+  const renamedForChange = new Function(src + "\nreturn renamedForChange;")();
+  await p.exposeFunction("__renamedNode", (a) => renamedForChange(a.before || {}, { ...(a.after || {}), name: a.name }));
+  await p.addInitScript(() => { window.__renamed = (a) => window.__renamedNode(a); });
+}
 await p.goto("file://" + path.join(OUT, "probe.html"), { waitUntil: "domcontentloaded" });
 await p.waitForTimeout(150);
 
@@ -119,6 +130,28 @@ check("Save hands over everything as it now stands",
   ["Renamed", "26.3", "fabric", true, "-Xss2m", 1024, "6144"]);
 check("the version change cleared a loader version pinned for the old one", saved && saved.loaderVersion, "");
 check("and the card closes", await p.$$eval(top, e => e.length), 0);
+
+// ── the name follows the version and loader, on the page ──
+await p.evaluate(() => {
+  window.InstanceSettings.open({
+    kind: "instance", profile: { id: "n", name: "Fabric 1.21.4 Survival", version: "1.21.4", loader: "fabric" },
+    onSave: async (st) => { window.__saved = JSON.parse(JSON.stringify(st)); },
+  });
+});
+await p.waitForTimeout(500);
+await p.evaluate((t) => [...document.querySelectorAll(`${t} .ni-chip`)][0].click(), top);
+await p.waitForTimeout(500);
+await p.evaluate((t) => [...document.querySelectorAll(`${t} .ni-tile`)].find(x => /26\.3/.test(x.textContent) && !/snapshot/i.test(x.textContent)).click(), top);
+await p.waitForTimeout(600);
+check("a name with the version in it says the new one as soon as it is picked", await p.$eval(`${top} .ni-set-body input.name`, i => i.value), "Fabric 26.3 Survival");
+await p.evaluate((t) => [...document.querySelectorAll(`${t} .ni-chip`)][1].click(), top);
+await p.waitForTimeout(500);
+await p.evaluate((t) => [...document.querySelectorAll(`${t} .ni-tile`)].find(x => /^\s*Forge/.test(x.textContent)).click(), top);
+await p.waitForTimeout(600);
+check("and the loader too", await p.$eval(`${top} .ni-set-body input.name`, i => i.value), "Forge 26.3 Survival");
+await p.evaluate((t) => [...document.querySelectorAll(`${t} .ni-actions button`)].find(b => b.textContent === "Save").click(), top);
+await p.waitForTimeout(400);
+check("which is what is saved", await p.evaluate(() => window.__saved && window.__saved.name), "Forge 26.3 Survival");
 
 // ── a server ──
 await p.evaluate(() => {

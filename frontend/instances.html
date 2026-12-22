@@ -980,8 +980,15 @@
     // A crash used to be silent: the game vanished and the only trace was a
     // line in the Logs tab. Show what happened, with the crash report if
     // Minecraft managed to write one and the tail of the log if it didn't.
-    ipcRenderer.on("instance-crashed", (e, info) => {
+    ipcRenderer.on("instance-crashed", (e, info) => showCrash(info));
+    function showCrash(info, plain) {
       if (!info) return;
+      // The loader refused its mods: show what is wrong with them and how to
+      // fix it, with the crash view one button away.
+      if (!plain && info.modIssues && info.modIssues.length && window.ModResolve) {
+        window.ModResolve.open(info, { onShowLog: () => showCrash(info, true) });
+        return;
+      }
       const ov = document.createElement("div");
       ov.className = "modal-overlay active";
       ov.style.zIndex = 7000;
@@ -1041,7 +1048,7 @@
         close();
         window.location.href = `instances.html?i=${encodeURIComponent(info.profileId)}&tab=Logs`;
       };
-    });
+    }
 
     // ── Modpack install, watched live ────────────────────────────────────────
     // Arriving with ?installing=<ticket> means a pack install was just started
@@ -7031,6 +7038,7 @@
   <script src="github-signin.js"></script>
   <script src="filebrowser.js"></script>
   <script src="remod.js"></script>
+  <script src="mod-resolve.js"></script>
   <script src="updateall.js"></script>
   <script src="fitheight.js"></script>
   <script src="modpack-install.js"></script>

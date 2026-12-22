@@ -37,6 +37,7 @@ import git from './git.js';
 import githubAuth from './github-auth.js';
 import genderMod from './gender-mod.js';
 import localMods from './local-mods.js';
+import modResolution from './mod-resolution.js';
 import totem from './totem.js';
 import AdmZip from 'adm-zip';
 import Store from 'electron-store';
@@ -697,7 +698,9 @@ async function reportInstanceCrash(profileId, cfg, code) {
     // It is a crash when the log says so.
     if (code === 1) {
       const said = tail.join("\n");
-      const crashed = /Exception in thread|FATAL|displayFatalErrorAndExit|Caused by:|\bERROR\b.*(?:failed|cannot|could not)/i.test(said);
+      const crashed = /Exception in thread|FATAL|displayFatalErrorAndExit|Caused by:|\bERROR\b.*(?:failed|cannot|could not)/i.test(said)
+        // The loader refusing the mods it was given exits with 1 too.
+        || modResolution.failed(said);
       if (!crashed) return;
     }
 
@@ -771,9 +774,17 @@ async function reportInstanceCrash(profileId, cfg, code) {
     // and wrong often enough -- a server's packs blamed in a single-player
     // world -- to be worse than saying nothing. What is shown is what the
     // game and Java actually wrote.
+    // The loader's own list of what is wrong with the mods, when that is why
+    // it stopped: the window offers to fix those rather than only show them.
+    let modIssues = [];
+    try {
+      modIssues = modResolution.parse(lines.slice(-2000));
+      if (!modIssues.length) { const own = gameLogTail(dir); if (own) modIssues = modResolution.parse(own.lines); }
+    } catch { modIssues = []; }
     const payload = {
       profileId: String(profileId),
       name: (cfg && cfg.name) || String(profileId),
+      modIssues,
       code,
       tail,
       report,
@@ -2927,6 +2938,11 @@ function renamedForChange(before, after) {
   return name;
 }
 
+// The same rule, asked by the settings window while a version or loader is
+// being picked, so the new name is in the field before anything is saved.
+ipcMain.handle("profile:renamedFor", (event, { name, before, after } = {}) => {
+  try { return renamedForChange(before || {}, { ...(after || {}), name }); } catch { return name; }
+});
 ipcMain.on('edit-profile', async (event, updatedProfile) => {
   try {
     // The raw file, read at the moment of writing. This used to take a
@@ -4458,6 +4474,19 @@ async function launchProfileCore({ profileId, playerId, quickplaybool, quickplay
     const up = await updateSourceProject(profileId, (m) => broadcastLog(profileId, m, run));
     if (up) broadcastProfiles(await loadProfiles());
   } catch (e) { broadcastLog(profileId, "[WARN] Could not update what it was made from: " + e.message, run); }
+  // A project instance whose branch moved while nobody was watching: its
+  // version and loader read again, and its mods moved before it starts.
+  try {
+    const r = await afterProjectChanged(profileId);
+    if (r && r.changed && r.changed.length) {
+      broadcastLog(profileId, `[INFO] The project changed: ${r.changed.map(c => `${c.what} ${c.from || "?"} -> ${c.to}`).join(", ")}`, run);
+      if (r.migrating) {
+        broadcastLog(profileId, "[INFO] Moving its mods to builds for the new version before starting…", run);
+        const rep = await r.migrating;
+        if (rep) broadcastLog(profileId, `[INFO] Mods moved: ${rep.updated.length} updated, ${rep.deferred.length} set aside (no build yet).`, run);
+      }
+    }
+  } catch (e) { broadcastLog(profileId, "[WARN] Could not re-read the project: " + e.message, run); }
   // The instance's data packs into every world it has.
   try { spreadInstanceDatapacks(profileId); } catch { /* non-fatal */ }
   // Plugin updaters set to run "each time it starts", before anything reads
@@ -16819,8 +16848,89 @@ async function afterProjectChanged(profileId) {
   if (!changed.length) return { changed: [], info };
   saveProfiles(profiles);
   broadcastProfiles(profiles);
-  return { changed, info };
+  // A different Minecraft version or loader is a different set of mods: the
+  // ones in it are moved to their builds for it now, the same as changing
+  // the version by hand does, rather than left to fail at the next launch.
+  const moved = changed.some(c => c.what === "Minecraft version" || c.what === "loader");
+  const migrating = moved ? migrateModsNow(profileId, p.version, p.loader || "vanilla") : null;
+  return { changed, info, migrating };
 }
+
+// Moving an instance's mods to another version, told to every window and to
+// the running pill as it goes. One at a time per instance.
+const _migrations = new Map();
+function migrateModsNow(profileId, version, loader) {
+  const key = String(profileId);
+  if (_migrations.has(key)) return _migrations.get(key);
+  const tell = (m) => { try { const x = { profileId, version, ...m }; sendEverywhere("instance-migrate", x); noteMigrate(x); } catch { } };
+  const job = (async () => {
+    tell({ start: true });
+    let report = null;
+    try { report = await migrateContentToVersion(profileId, version, loader, tell); }
+    finally {
+      tell({ done: true, report });
+      sendEverywhere("mods-changed", { type: "instance", id: profileId });
+      _migrations.delete(key);
+    }
+    return report;
+  })();
+  _migrations.set(key, job);
+  return job;
+}
+
+// A branch is as often changed in an editor or a terminal as in here. The
+// project's HEAD and its gradle.properties are watched while the launcher
+// runs, so the instance follows within a few seconds either way -- and is
+// read again at launch in case it changed while the launcher was closed.
+const _projectWatches = new Map();
+function headFileOf(root) {
+  let dir = path.resolve(root);
+  for (let i = 0; i < 8; i++) {
+    const g = path.join(dir, ".git");
+    try {
+      const st = fs.statSync(g);
+      if (st.isDirectory()) return path.join(g, "HEAD");
+      // A worktree: ".git" is a file naming the real one.
+      const m = /gitdir:\s*(.+)/.exec(fs.readFileSync(g, "utf8"));
+      if (m) return path.join(path.resolve(dir, m[1].trim()), "HEAD");
+    } catch { /* up one */ }
+    const up = path.dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  return null;
+}
+async function watchProjects() {
+  let profiles = [];
+  try { profiles = await loadProfiles(); } catch { return; }
+  const want = new Map();
+  for (const p of profiles) {
+    if (!p.project || !p.project.root) continue;
+    const files = [headFileOf(p.project.root), path.join(p.project.root, "gradle.properties")].filter(Boolean);
+    want.set(String(p.id), files);
+  }
+  for (const [id, w] of _projectWatches) {
+    if (want.has(id) && JSON.stringify(want.get(id)) === JSON.stringify(w.files)) continue;
+    for (const f of w.files) { try { fs.unwatchFile(f, w.on); } catch { } }
+    _projectWatches.delete(id);
+  }
+  for (const [id, files] of want) {
+    if (_projectWatches.has(id)) continue;
+    let timer = null;
+    const on = (cur, prev) => {
+      if (cur.mtimeMs === prev.mtimeMs) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        afterProjectChanged(id).then((r) => {
+          if (r && r.changed && r.changed.length) devtoolsLog(`[project] ${id} changed: ${r.changed.map(c => `${c.what} ${c.from} -> ${c.to}`).join(", ")}`);
+        }).catch(() => { });
+      }, 1500);
+    };
+    for (const f of files) { try { fs.watchFile(f, { interval: 3000, persistent: false }, on); } catch { } }
+    _projectWatches.set(id, { files, on });
+  }
+}
+setTimeout(() => { watchProjects().catch(() => { }); setInterval(() => watchProjects().catch(() => { }), 60 * 1000); }, 5000);
 
 ipcMain.handle("git:available", async () => {
   const { bin, how } = gitBin();
@@ -17776,6 +17886,148 @@ async function migrateContentToVersion(profileId, gameVersion, loader, onStep) {
   }
   return report;
 }
+
+// ── Fixing what the mod loader refused ────────────────────────────────────
+// The problems backend/mod-resolution.js read out of the log, and what can be
+// done about each: a mod for another Minecraft version swapped for its build
+// for this one, a missing dependency installed, a dependency in the wrong
+// version updated, or a mod switched off. Builds are found the way the
+// version migration finds them: the file by its hash on Modrinth, then by its
+// fingerprint on CurseForge.
+
+/** Which jar in the instance's mods folder is this mod id. */
+function modFileFor(profileId, modId) {
+  const dir = path.join(instanceRoot(profileId), "mods");
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return null; }
+  for (const n of names) {
+    if (!/\.jar$/i.test(n)) continue;
+    const info = readJarModInfo(path.join(dir, n));
+    if (info && String(info.id) === String(modId)) return { dir, name: n, full: path.join(dir, n) };
+  }
+  return null;
+}
+
+/** A build of the project this file is from, for a version and loader. */
+async function buildForFile(full, version, loader) {
+  const mr = await modrinthProjectIdForFile(full);
+  if (mr) {
+    const c = await findCompatibleModVersion(mr, version, loader, true);
+    if (c) return { url: c.url, name: decodeURIComponent(path.basename(new URL(c.url).pathname)), from: "Modrinth", version: c.versionNumber };
+  }
+  try {
+    const fp = getFingerprint(full);
+    const r = await fetch(`${WORKER_URL}/fingerprints`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fingerprints: [fp] }), signal: AbortSignal.timeout(10000),
+    });
+    const m = r.ok ? ((await r.json())?.data?.exactMatches || [])[0] : null;
+    const modId = m && (m.id || (m.file && m.file.modId));
+    if (modId) return await curseforgeBuild(modId, version, loader);
+  } catch { /* known nowhere */ }
+  return null;
+}
+async function curseforgeBuild(modId, version, loader) {
+  const fr = await fetch(`${WORKER_URL}/files?projectID=${encodeURIComponent(modId)}`, { signal: AbortSignal.timeout(10000) });
+  const files = fr.ok ? ((await fr.json()).data || []) : [];
+  const want = String(loader || "").toLowerCase();
+  const fits = files.filter(f => {
+    const gv = (f.gameVersions || []).map(x => String(x).toLowerCase());
+    if (!gv.includes(String(version).toLowerCase())) return false;
+    const named = gv.filter(x => !/^\d/.test(x));
+    return !named.length || named.includes(want);
+  }).sort((a, b) => new Date(b.fileDate) - new Date(a.fileDate));
+  const pick = fits[0];
+  if (!pick) return null;
+  const url = await getDownloadUrl(modId, pick.id, pick.fileName);
+  return url ? { url, name: pick.fileName, from: "CurseForge", version: pick.displayName || pick.fileName } : null;
+}
+
+/** A mod that is not there, by the id the loader named, for a version and loader. */
+async function buildForModId(modId, version, loader) {
+  // A Modrinth slug is usually the mod id, or the id with - for _.
+  for (const slug of [...new Set([modId, String(modId).replace(/_/g, "-")])]) {
+    try {
+      const r = await fetch(`https://api.modrinth.com/v2/project/${encodeURIComponent(slug)}`, { headers: { "User-Agent": LAUNCHER_UA }, signal: AbortSignal.timeout(10000) });
+      if (!r.ok) continue;
+      const p = await r.json();
+      const c = await findCompatibleModVersion(p.id, version, loader, true);
+      if (c) return { url: c.url, name: decodeURIComponent(path.basename(new URL(c.url).pathname)), from: "Modrinth", title: p.title, version: c.versionNumber };
+    } catch { /* next */ }
+  }
+  return null;
+}
+
+async function putBuild(dir, build, replacing) {
+  await downloadFile(build.url, path.join(dir, build.name));
+  if (replacing && replacing.name !== build.name) { try { fs.unlinkSync(replacing.full); } catch { } }
+}
+
+/**
+ * One fix. `action` is replace | install | update | disable, and `target`
+ * which mod it is done to ("mod" or "dep"). Answers { success, said }.
+ */
+async function fixModIssue(profileId, issue, action, target = "mod") {
+  const p = (await loadProfiles()).find(x => String(x.id) === String(profileId));
+  if (!p) return { success: false, said: "No such instance" };
+  const version = p.version, loader = p.loader || "fabric";
+  const id = target === "dep" ? issue.depId : issue.modId;
+  const own = p.project && p.project.modId && String(p.project.modId) === String(id);
+  if (own) return { success: false, said: `${id} is this project's own mod: what it needs is in its source (fabric.mod.json / mods.toml).` };
+  const file = modFileFor(profileId, id);
+  const label = target === "dep" ? (issue.depName || id) : (issue.modName || id);
+  if (action === "disable") {
+    if (!file) return { success: false, said: `${label} is not a file in the mods folder (it may be inside another mod).` };
+    fs.renameSync(file.full, file.full + ".disabled");
+    return { success: true, said: `Switched off ${label}.` };
+  }
+  if (action === "install") {
+    const b = await buildForModId(id, version, loader);
+    if (!b) return { success: false, said: `No build of ${label} for ${version} (${loader}) was found on Modrinth.` };
+    await putBuild(path.join(instanceRoot(profileId), "mods"), b, null);
+    return { success: true, said: `Installed ${b.title || label} ${b.version || ""} from ${b.from}.`.replace(/\s+\./, ".") };
+  }
+  // replace / update: the same thing, the build of that file for this version.
+  if (!file) {
+    if (action === "update") return fixModIssue(profileId, issue, "install", target);
+    return { success: false, said: `${label} is not a file in the mods folder.` };
+  }
+  const b = await buildForFile(file.full, version, loader);
+  if (!b) return { success: false, said: `${label} has no build for ${version} (${loader}) on Modrinth or CurseForge.` };
+  await putBuild(file.dir, b, file);
+  return { success: true, said: `${label}: ${file.name} replaced with ${b.name} from ${b.from}.` };
+}
+
+/** What "fix it for me" does with each kind of problem. */
+async function autoFixModIssue(profileId, issue) {
+  if (issue.kind === "wrong-game") {
+    const r = await fixModIssue(profileId, issue, "replace", "mod");
+    if (r.success) return r;
+    const off = await fixModIssue(profileId, issue, "disable", "mod");
+    return off.success ? { success: true, said: `${r.said} Switched it off instead.` } : r;
+  }
+  if (issue.kind === "missing") {
+    if (/^(minecraft|java|fabricloader|quilt_loader|neoforge|forge)$/.test(issue.depId)) {
+      return { success: false, said: `${issue.modName} needs ${issue.depName} ${issue.need}, which is the game or the loader itself.` };
+    }
+    return fixModIssue(profileId, issue, "install", "dep");
+  }
+  if (issue.kind === "wrong-dep") {
+    const r = await fixModIssue(profileId, issue, "update", "dep");
+    if (r.success) return r;
+    return fixModIssue(profileId, issue, "replace", "mod");
+  }
+  // A conflict is a choice between two mods somebody put there on purpose.
+  return { success: false, choice: true, said: `${issue.modName} will not run beside ${issue.depName}: pick which to switch off.` };
+}
+
+ipcMain.handle("mods:fixIssue", async (event, { profileId, issue, action, target } = {}) => {
+  try {
+    const r = action === "auto" ? await autoFixModIssue(profileId, issue) : await fixModIssue(profileId, issue, action, target);
+    sendEverywhere("mods-changed", { type: "instance", id: profileId });
+    return r;
+  } catch (e) { return { success: false, said: e.message }; }
+});
 
 // Re-check every ".toupdate" file for a now-compatible release. Runs cheaply on
 // instance open.

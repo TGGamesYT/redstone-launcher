@@ -247,9 +247,24 @@
         chips.appendChild(c);
         return c;
       };
+      // A name that says the version or the loader follows a change to it,
+      // here, before it is saved: "Fabric 1.21" becomes "NeoForge 1.21.4"
+      // in the field as soon as they are picked. A name that says neither is
+      // left as it is. The same rule the save uses (renamedForChange).
+      const follow = async (next) => {
+        try {
+          const n = await ipcRenderer.invoke('profile:renamedFor', {
+            name: st.name, before: { version: st.version, loader: st.loader }, after: next,
+          });
+          if (typeof n === 'string' && n) st.name = n;
+        } catch { /* the name stays */ }
+      };
       const vChip = chip('Minecraft', st.version || '—', null, () => N.pickVersion({
         onBack: () => reopen('general'),
-        onPick: (v) => { if (v !== st.version) st.loaderVersion = ''; st.version = v; reopen('general'); },
+        onPick: async (v) => {
+          if (v !== st.version) { st.loaderVersion = ''; await follow({ version: v, loader: st.loader }); }
+          st.version = v; reopen('general');
+        },
       }));
       if (window.VersionIcon && st.version) {
         window.VersionIcon.get(st.version).then(u => {
@@ -263,7 +278,10 @@
       chip(server ? 'Runs' : 'Loader', kind ? kind.name : st.loader, kind && kind.icon, () => N.pickLoader({
         version: st.version, server,
         onBack: () => reopen('general'),
-        onPick: (l) => { if (l !== st.loader) st.loaderVersion = ''; st.loader = l; reopen('general'); },
+        onPick: async (l) => {
+          if (l !== st.loader) { st.loaderVersion = ''; await follow({ version: st.version, loader: l }); }
+          st.loader = l; reopen('general');
+        },
       }));
       fields.appendChild(field('Running', chips));
 
