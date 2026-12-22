@@ -84,7 +84,9 @@
     }
   };
 
-  function attach({ list, key, before, sortable = true } = {}) {
+  // `onApply` runs after every sort and filter -- groups.js gathers each
+  // group's cards back under its header there.
+  function attach({ list, key, before, sortable = true, onApply } = {}) {
     if (!list) return { apply() { } };
     style();
     const st = STATE.get(key) || { q: '', f: 'all', sort: 'name' };
@@ -146,6 +148,7 @@
       count.textContent = cards.length ? (shown.length === cards.length ? `${cards.length}` : `${shown.length} of ${cards.length}`) : '';
       clear.classList.toggle('shown', !!st.q);
       bar.style.display = cards.length ? '' : 'none';
+      if (typeof onApply === 'function') { try { onApply(); } catch { /* the list is still sorted */ } }
     };
     input.addEventListener('input', () => { st.q = input.value; apply(); });
     clear.onclick = () => { st.q = ''; input.value = ''; apply(); input.focus(); };

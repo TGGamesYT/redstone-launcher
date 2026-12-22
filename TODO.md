@@ -24,8 +24,15 @@ started.
   added. A CurseForge modpack file itself offers its page and the Import route.
   (The page link is `<project page>/download/<fileId>`. CurseForge blocks
   automated requests, so it was not opened from here.)
-- [ ] Grouping: instances in the list, and an instance's content per type;
-  groups collapse and hide; content groups switch on and off together.
+- [x] **Grouping.** There was none. Now the instance list has a "Group" button
+  beside its search, and each content tab (mods, packs, shaders…) has "Select"
+  in its search bar. Picked cards go into a new group or an existing one (or
+  out of one). A group's header folds it (click), renames it (double-click),
+  hides it (with "N hidden groups · Show" to bring it back) and ungroups it. In
+  a content tab the header also says how many are on, and its switch turns the
+  whole group on (if any are off) or off. Groups follow the search, filters and
+  order, and are kept in settings per list (`listGroups`); a mod is kept by its
+  file name without `.disabled`, so switching it does not drop it out.
 
 ## 0. Round 113
 

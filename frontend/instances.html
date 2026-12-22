@@ -2557,6 +2557,7 @@
     // that belongs to somebody else.
     let renderSeq = 0;
 
+    let instanceGrouping = null;
     async function renderListOrDetail() {
       const myRender = ++renderSeq;
       const overtaken = () => myRender !== renderSeq;
@@ -5962,9 +5963,31 @@
                   }
                   for (const p of items) ul.appendChild(createContentCard(p, tabName, renderContentTab, running, devMods, devOn, genPacks));
                   tabContent.appendChild(ul);
+                  // Groups of this tab's cards: picked together, folded and
+                  // hidden together, switched on and off together.
+                  const keyOf = (f) => String(f || "").replace(/\.disabled$/i, "");
+                  for (const c of ul.querySelectorAll(":scope > li[data-file]")) if (c.dataset.file) c.dataset.key = keyOf(c.dataset.file);
+                  const onByKey = new Map(items.map(p => [keyOf(p.filename), !(p.disabled || p.enabled === false)]));
+                  const fileByKey = new Map(items.map(p => [keyOf(p.filename), p.filename]));
+                  let grouping = null;
                   // Search, filters and order, as the mod browser has them;
                   // kept across the list being drawn again.
-                  if (window.ListFilter) window.ListFilter.attach({ list: ul, key: `${profile.id}:${tabName}` });
+                  const lf = window.ListFilter ? window.ListFilter.attach({ list: ul, key: `${profile.id}:${tabName}`, onApply: () => grouping && grouping.arrange() }) : null;
+                  if (window.Groups) {
+                    window.Groups.mount({
+                      list: ul, scope: `content:${profile.id}:${tabName}`, bar: lf && lf.bar,
+                      isOn: (k) => !!onByKey.get(k),
+                      onToggle: running ? null : async (keys, on) => {
+                        for (const k of keys) {
+                          const filename = fileByKey.get(k);
+                          if (!filename) continue;
+                          if (tabName === "resourcepacks") await ipcRenderer.invoke("set-resourcepack-enabled", { profileId: profile.id, filename, enabled: on });
+                          else await ipcRenderer.invoke("set-mod-enabled", { profileId: profile.id, tab: tabName, filename, enabled: on });
+                        }
+                        renderContentTab();
+                      },
+                    }).then(g => { grouping = g; });
+                  }
                   if (!ul.children.length) tabContent.appendChild(emptyNote(tabName));
                   tabContent.scrollTop = keepScroll;   // a refresh shouldn't jump to the top
                   if (window.fitHeights) window.fitHeights();
@@ -6680,6 +6703,7 @@
       (list || []).forEach(p => {
         const li = document.createElement("li");
         li.className = "profile-item";
+        li.dataset.key = String(p.id);
 
         const img = document.createElement("img");
         img.src = instanceIcon(p.icon);
@@ -6765,6 +6789,17 @@
 
         profilesList.appendChild(li);
       });
+
+      // Groups of instances: picked together, folded and hidden together.
+      // The Select button sits with the search and sort; mounted once, and
+      // asked to arrange the list again each time it is drawn.
+      if (window.Groups) {
+        if (!instanceGrouping) {
+          const bar = searchsort.querySelector(".ss-row") || searchsort;
+          instanceGrouping = window.Groups.mount({ list: profilesList, scope: "instances", bar, label: "Group" });
+        }
+        instanceGrouping.then(g => g && g.arrange());
+      }
 
       // fitheight.js owns this element's height (it carries data-fit-height).
       // A second max-height written here just fought with it; nudge it to
@@ -7051,6 +7086,7 @@
   <script src="filebrowser.js"></script>
   <script src="remod.js"></script>
   <script src="mod-resolve.js"></script>
+  <script src="groups.js"></script>
   <script src="updateall.js"></script>
   <script src="fitheight.js"></script>
   <script src="modpack-install.js"></script>
