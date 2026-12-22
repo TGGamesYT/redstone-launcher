@@ -9267,7 +9267,8 @@ async function openViaE4mc({ k, name, localPort, accountId, subdomain, domain })
     });
   } catch (err) {
     if (err && err.code === "NO_DETACH") {
-      devtoolsLog("[e4mc] this copy of the helper cannot outlive the launcher; sharing for as long as the launcher runs");
+      devtoolsLog("[e4mc] this copy of the e4mc helper was built before it could outlive the launcher, so the share ends with the launcher. "
+        + "A release built since has the new one; from a checkout, `npm run sidecar` rebuilds it (npm start now does when it is out of date).");
       try { session = await e4mc.share({ localPort, relay, onEvent }); }
       catch (e2) { return { success: false, error: String(e2 && e2.message || e2) }; }
     } else return { success: false, error: String(err && err.message || err) };
@@ -19298,7 +19299,6 @@ const readJsonOr = (file, dflt) => { try { return JSON.parse(fs.readFileSync(fil
 let genderSeen = readJsonOr(genderSeenPath, {});      // instance id -> last seen running
 let genderLive = {};                                   // uuid -> { config, at, instanceId }
 let genderSig = null;
-let genderLiveLogged = null;
 const genderJarCache = new Map();                      // jar path -> { sig, is }
 
 function genderMode() {
@@ -19346,13 +19346,6 @@ function genderTick() {
     for (const [uuid, e] of Object.entries(found)) {
       if (!live[uuid] || live[uuid].at < e.at) live[uuid] = { config: e.config, at: e.at, instanceId: id };
     }
-  }
-  // Said when it changes, so a render that does not show it can be traced:
-  // which instances count, and whose settings were found in them.
-  const liveSig = JSON.stringify(Object.keys(live).sort());
-  if (liveSig !== genderLiveLogged) {
-    genderLiveLogged = liveSig;
-    devtoolsLog(`[gender] mode ${genderMode()}; instances seen running: ${Object.keys(genderSeen).join(", ") || "none"}; with the mod: ${Object.keys(genderSeen).filter(i => instanceHasGenderMod(i)).join(", ") || "none"}; settings found for: ${Object.keys(live).join(", ") || "nobody"}`);
   }
   genderLive = live;
   // What was seen is kept, so "keep it on" has something to show once the
@@ -19416,17 +19409,12 @@ function genderConfigFor(who) {
   return null;
 }
 
-let genderAskLogged = "";
 ipcMain.handle("gender:get", (event, who = {}) => {
   try {
     const c = genderConfigFor(who);
-    // Once per different answer: who was asked for, as which ids, and what
-    // came of it.
-    const line = `[gender] asked for ${JSON.stringify(who)} as ${genderUuidsFor(who).join(", ") || "no ids"}: ${c ? (c.shows ? "shown" : `found, but ${c.gender} shows nothing`) : `nothing (mode ${genderMode()}, saved for ${Object.keys(readJsonOr(genderSavedPath, {})).join(", ") || "nobody"})`}`;
-    if (line !== genderAskLogged) { genderAskLogged = line; devtoolsLog(line); }
     return { config: c && c.shows ? c : null };
   }
-  catch (e) { devtoolsLog("[gender] the lookup failed:", e && e.message); return { config: null }; }
+  catch { return { config: null }; }
 });
 ipcMain.handle("gender:status", () => genderStatus());
 ipcMain.handle("gender:setMode", (event, { mode } = {}) => {

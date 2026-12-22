@@ -15,6 +15,14 @@ started.
       middle was at 18px on a 38px bar. The image sat on the text baseline
       inside its holder, leaving a 2px gap under it. The holder centres it
       now (19px, the same as the friends pill's icon).
+- [x] **The Female Gender Mod easter egg.** Confirmed working from the
+      "[gender]" log lines (the mod id change, female_gender_mod, was the
+      fix); the logging is removed.
+- [x] **"This copy of the helper cannot outlive the launcher".** The helper
+      in use was built before --detached existed: no release has been built
+      since the change, and a start from a checkout never rebuilt it. Release
+      builds compile it fresh; `npm start` now rebuilds it when its source is
+      newer than what is built, and the message says which of those applies.
 
 ---
 
@@ -210,7 +218,7 @@ started.
       in it and copied where it goes once the instance exists.
 - [x] **The Store upload after the release.** Its own job after the GitHub
       release, taking the MSIX the Windows build uploads.
-- [~] **The Female Gender Mod easter egg does not show.** Not reproduced:
+- [x] **The Female Gender Mod easter egg does not show.** Not reproduced:
       every page draws it once the main process returns settings, and the
       main process finds them end to end for an offline account with the
       current mod (5.1.1). Found and fixed on the way: the mod's id is now

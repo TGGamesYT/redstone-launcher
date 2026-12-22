@@ -7,6 +7,34 @@ const { spawn } = require("child_process");
 const path = require("path");
 const electron = require("electron");          // the path to its binary, from node
 
+// The e4mc helper is a Rust program built separately (npm run sidecar), and
+// a release build does that every time -- but a start from a checkout never
+// did, so the launcher kept running a helper older than its own source and
+// fell back for anything the source had gained since (outliving the
+// launcher, most recently). Built again here when its source is newer than
+// what is built; not having Rust only means a warning, as before.
+function freshSidecar() {
+  const fs = require("fs");
+  const crate = path.resolve(__dirname, "..", "sidecar", "quiclime");
+  const exe = process.platform === "win32" ? "quiclime.exe" : "quiclime";
+  const newest = (dir) => {
+    let t = 0;
+    try { for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, f.name);
+      t = Math.max(t, f.isDirectory() ? newest(p) : fs.statSync(p).mtimeMs);
+    } } catch { }
+    return t;
+  };
+  const src = Math.max(newest(path.join(crate, "src")), (() => { try { return fs.statSync(path.join(crate, "Cargo.toml")).mtimeMs; } catch { return 0; } })());
+  let built = 0;
+  try { built = fs.statSync(path.join(crate, "target", "release", exe)).mtimeMs; } catch { }
+  if (!src || (built && built >= src)) return;
+  console.log("[dev-run] the e4mc helper is older than its source; building it...");
+  const r = require("child_process").spawnSync(process.execPath, [path.resolve(__dirname, "build-sidecar.mjs")], { stdio: "inherit" });
+  if (r.status !== 0) console.log("[dev-run] the e4mc helper could not be built (is Rust installed?); the launcher falls back to what it can do without it.");
+}
+freshSidecar();
+
 const RESTART = 75;
 function run() {
   const child = spawn(electron, [path.resolve(__dirname, ".."), ...process.argv.slice(2)], {
