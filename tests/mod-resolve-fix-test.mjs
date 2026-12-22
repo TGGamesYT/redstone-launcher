@@ -65,6 +65,29 @@ fs.rmSync(tmp, { recursive: true, force: true });
   fs.rmSync(t, { recursive: true, force: true });
 }
 
+// Not a crash. Fabric shows its own window and exiting it is exit code 1:
+// the problems are offered from the log while that window is up, once, and
+// the exit afterwards is not reported as a crash.
+{
+  const lines = [];
+  const sent = [];
+  const instanceLogs = new Map([[7, lines]]);
+  const { default: modResolution } = await import("../backend/mod-resolution.js");
+  const W = new Function("modResolution", "instanceLogs", "loadProfiles", "sendEverywhere",
+    main.slice(main.indexOf("const _modIssuesSeen = new Map();"), main.indexOf("// \"Launch again\" from that window")) + "\nreturn watchModIssues;")(
+    modResolution, instanceLogs, async () => [{ id: 7, name: "Dev" }], (ch, x) => sent.push([ch, x]));
+  const say = (t) => { lines.push(t); W(7, t); };
+  say("[main/WARN] (FabricLoader/Resolution) Mod resolution failed");
+  say("More details:");
+  say("\t - Mod 'Sodium' (sodium) 0.9.4+mc26.4 requires any 26.4.x version of 'Minecraft' (minecraft), but only the wrong version is present: 26.3!");
+  say("[main/WARN] (FabricLoader/Resolution) Mod resolution failed");
+  await new Promise(r => setTimeout(r, 1500));
+  check("while the loader's window is up, its problems are sent once", sent.map(([ch, x]) => [ch, x.profileId, x.name, x.modIssues.map(i => i.modId)]),
+    [["instance-mod-issues", "7", "Dev", ["sodium"]]]);
+  const crash = main.slice(main.indexOf("async function reportInstanceCrash("), main.indexOf("function onInstanceExited("));
+  check("and the exit after it is not reported as a crash", [/if \(modResolution\.failed\(tail\.join\("\\n"\)\)\) return;/.test(crash), /modIssues/.test(crash)], [true, false]);
+}
+
 // The window.
 const src = fs.readFileSync(new URL("./pages-baseline.mjs", import.meta.url), "utf8");
 let STUB = src.slice(src.indexOf("const STUB = `") + 14, src.indexOf("`;", src.indexOf("const STUB = `")));
@@ -77,6 +100,7 @@ await p.addInitScript(() => {
   window.__inv = []; window.__sent = [];
   const ipc = require("electron").ipcRenderer; const real = ipc.invoke; const send = ipc.send;
   ipc.invoke = async (c, a, v) => {
+    if (c === "instance:relaunch") { window.__relaunch = a; return { success: true }; }
     if (c === "mods:fixIssue") { window.__inv.push(a); return { success: true, said: "Sodium: replaced with sodium-0.9.3+mc26.3.jar from Modrinth." }; }
     if (c === "get-profile-by-id") return { id: 7, version: "26.3" };
     if (c === "get-setting" && a === "autoFixMods") return false;
@@ -100,7 +124,7 @@ check("the fix is asked of the launcher for that mod", await p.evaluate(() => wi
 check("and the row says what was done", await p.evaluate(() => [document.querySelector(".mrv-said").textContent, document.getElementById("mrvAgain").disabled]),
   ["Sodium: replaced with sodium-0.9.3+mc26.3.jar from Modrinth.", false]);
 await p.click("#mrvAgain");
-check("Launch again launches it", await p.evaluate(() => window.__sent.filter(s => s[0] === "launch-profile").map(s => s[1].profileId)), ["7"]);
+check("Launch again closes the loader's window and starts it again", await p.evaluate(() => window.__relaunch), { profileId: "7" });
 check("no page errors", errs.filter(e => !/populateSelect|filter/.test(e)), []);
 await b.close();
 console.log(bad ? `\n${bad} FAILURES` : "\nall pass");

@@ -1,11 +1,11 @@
-// The game stopped because its mod loader refused the mods it was given --
+// The mod loader refused the mods it was given --
 // one for another Minecraft version, something one of them needs is not
 // there, two that will not run together. The loader says which in its log
 // (backend/mod-resolution.js reads it), so rather than a crash report this
 // shows each problem with what can be done about it, one click each, and a
 // button that does the obvious thing for all of them.
 //
-//   ModResolve.open(info, { onShowLog })   info is the instance-crashed payload
+//   ModResolve.open(info, { onShowLog })   info is { profileId, name, modIssues }
 (function () {
   const { ipcRenderer } = require('electron');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -85,10 +85,10 @@
     ov.innerHTML = `
       <div class="modal-content mrv">
         <div class="modal-header">
-          <h2>${esc(info.name)} could not start: its mods do not fit</h2>
+          <h2>${esc(info.name)}: the mods do not fit together</h2>
           <button class="modal-close" id="mrvX">✕</button>
         </div>
-        <p class="mrv-sub">The mod loader stopped before the game opened, and said why. Fix each one here, or let the launcher do it.</p>
+        <p class="mrv-sub">The mod loader will not load them, and says why in its own window. Fix each one here, or let the launcher do it; Launch again closes that window and starts it again.</p>
         <div class="mrv-list"></div>
         <label class="mrv-auto"><input type="checkbox" id="mrvAuto"${auto ? ' checked' : ''}> Fix problems like these by myself next time, without asking</label>
         <div class="modal-actions">
@@ -135,7 +135,7 @@
     ov.querySelector('#mrvLog').onclick = () => { if (opts.onShowLog) opts.onShowLog(); };
     again.onclick = () => {
       close();
-      ipcRenderer.send('launch-profile', { profileId: info.profileId });
+      ipcRenderer.invoke('instance:relaunch', { profileId: info.profileId }).catch(() => { });
     };
     const fixAll = async () => {
       const allBtn = ov.querySelector('#mrvAll');

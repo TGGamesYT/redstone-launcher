@@ -33,10 +33,11 @@ started.
   "This version" now also offers the dev project's icon, the dev mods' icons,
   and the icon of the mod the instance was made from. In the creator, the mod
   being started from goes there too.
-- [x] **Mod resolution failures: a window to fix them.** A loader refusing its
-  mods showed as a generic crash, if at all. Exit code 1 counted as a crash only
-  for exceptions, and Fabric's "Mod resolution failed" has none. Now the
-  loader's own list (Fabric/Quilt "More details:", NeoForge/Forge "Missing or
+- [x] **Mod resolution failures: a window to fix them.** Not a crash: Fabric
+  opens its own window listing the problems, and closing it exits with 1.
+  (Shipped first as a crash, which was wrong; it now never reaches the crash
+  report.) The launcher reads the list off the log as the loader prints it,
+  and offers its fixes while that window is still up. The loader's own list (Fabric/Quilt "More details:", NeoForge/Forge "Missing or
   unsupported mandatory dependencies") is read into problems:
   - for another Minecraft version
   - missing dependency
@@ -46,7 +47,8 @@ started.
   Each problem gets its own buttons: use the mod's build for this version
   (Modrinth by hash, then CurseForge by fingerprint), install the dependency,
   update it, or switch a mod off. "Fix all" does the obvious thing for each;
-  conflicts are left for a person to choose. "Launch again" follows a fix. A
+  conflicts are left for a person to choose. "Launch again" closes the loader's
+  window and starts the game again. A
   setting fixes them without asking next time. The project's own mod is never
   touched.
 - [x] **A project instance's branch changing the Minecraft version left its mods

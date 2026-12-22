@@ -309,7 +309,43 @@ function broadcastLog(profileId, msg, run = null) {
   scheduleLogFlush();
 
   detectLanOpen(profileId, text);
+  watchModIssues(profileId, text);
 }
+
+// The mod loader saying it will not load these mods, as it says it: Fabric
+// prints its list and opens a window of its own with the same list, and
+// waits there. The launcher offers its fixes at that moment -- once per
+// launch, a second after the first line, when the whole list is in.
+const _modIssuesSeen = new Map();     // profileId -> timer, or true once sent
+function watchModIssues(profileId, text) {
+  const key = String(profileId);
+  if (_modIssuesSeen.has(key) || !modResolution.failed(text)) return;
+  _modIssuesSeen.set(key, setTimeout(async () => {
+    _modIssuesSeen.set(key, true);
+    try {
+      const issues = modResolution.parse(instanceLogs.get(profileId) || instanceLogs.get(key) || []);
+      if (!issues.length) return;
+      let name = key;
+      try { const p = (await loadProfiles()).find(x => String(x.id) === key); if (p) name = p.name || key; } catch { }
+      sendEverywhere("instance-mod-issues", { profileId: key, name, modIssues: issues });
+    } catch { /* nothing offered */ }
+  }, 1200));
+}
+
+// "Launch again" from that window: the game is still up behind Fabric's
+// window, so it is closed first, then started.
+ipcMain.handle("instance:relaunch", async (event, { profileId } = {}) => {
+  const mine = [...runningInstances.values()].filter(i => String(i.id) === String(profileId));
+  for (const i of mine) { try { stopByPid(i.pid); } catch { } }
+  for (let t = 0; t < 50 && [...runningInstances.values()].some(i => String(i.id) === String(profileId)); t++) {
+    await new Promise(r => setTimeout(r, 200));
+  }
+  // As the page launches it: the profile's own id, the account selected now.
+  const p = (await loadProfiles()).find(x => String(x.id) === String(profileId));
+  if (!p) return { success: false, error: "No such instance" };
+  launchProfileCore({ profileId: p.id, playerId: storage.get("selectedPlayerId", null) });
+  return { success: true };
+});
 
 // When a running instance is opened to LAN, the game prints a SYSTEM chat line
 // with the port. The wording varies by version, e.g.:
@@ -696,11 +732,13 @@ async function reportInstanceCrash(profileId, cfg, code) {
     // as nothing to report -- which is why a loader that died before the
     // window opened said nothing at all: FML's fatal path exits with 1.
     // It is a crash when the log says so.
+    // The loader refusing its mods is not a crash: Fabric shows its own
+    // window saying what is wrong, and closing it exits. What to do about it
+    // was offered while that window was up (watchModIssues), not here.
+    if (modResolution.failed(tail.join("\n"))) return;
     if (code === 1) {
       const said = tail.join("\n");
-      const crashed = /Exception in thread|FATAL|displayFatalErrorAndExit|Caused by:|\bERROR\b.*(?:failed|cannot|could not)/i.test(said)
-        // The loader refusing the mods it was given exits with 1 too.
-        || modResolution.failed(said);
+      const crashed = /Exception in thread|FATAL|displayFatalErrorAndExit|Caused by:|\bERROR\b.*(?:failed|cannot|could not)/i.test(said);
       if (!crashed) return;
     }
 
@@ -774,17 +812,9 @@ async function reportInstanceCrash(profileId, cfg, code) {
     // and wrong often enough -- a server's packs blamed in a single-player
     // world -- to be worse than saying nothing. What is shown is what the
     // game and Java actually wrote.
-    // The loader's own list of what is wrong with the mods, when that is why
-    // it stopped: the window offers to fix those rather than only show them.
-    let modIssues = [];
-    try {
-      modIssues = modResolution.parse(lines.slice(-2000));
-      if (!modIssues.length) { const own = gameLogTail(dir); if (own) modIssues = modResolution.parse(own.lines); }
-    } catch { modIssues = []; }
     const payload = {
       profileId: String(profileId),
       name: (cfg && cfg.name) || String(profileId),
-      modIssues,
       code,
       tail,
       report,
@@ -4468,6 +4498,7 @@ async function launchProfileCore({ profileId, playerId, quickplaybool, quickplay
   // The old whole-instance log still starts fresh with the newest launch;
   // the per-run consoles are what keep the earlier ones.
   instanceLogs.delete(profileId);
+  { const t = _modIssuesSeen.get(String(profileId)); if (t && t !== true) clearTimeout(t); _modIssuesSeen.delete(String(profileId)); }
   // The mod or pack it was made from, on its newest build for this version,
   // when that was asked for.
   try {
