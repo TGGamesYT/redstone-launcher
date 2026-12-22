@@ -122,6 +122,7 @@
       if (typeof skinview3d === 'undefined') await load('skinview3d.bundle.js');
       if (!window.GenderRender) await load('gender-render.js');
       if (!window.SkinAnimations) await load('skin-animations.js');
+      if (!window.CapeCloth) await load('cape-cloth.js');
     })();
     return renderer;
   }

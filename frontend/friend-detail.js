@@ -100,7 +100,7 @@
       if (!f.ov.isConnected || !skin || !skin.base64 || typeof skinview3d === 'undefined') return;
       const canvas = document.createElement('canvas');
       viewer = new skinview3d.SkinViewer({ canvas, width: 214, height: 340 });
-      if (window.GenderRender) window.GenderRender.attach(viewer, { uuid, name });
+      if (window.GenderRender) window.GenderRender.attach(viewer);
       viewer.zoom = 0.9;
       viewer.autoRotate = false;
       try {

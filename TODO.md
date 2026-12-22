@@ -9,6 +9,13 @@ started.
 
 ---
 
+## 0. Round 111
+
+- [x] **Friend window: cape physics and the gender model.** The shell never
+  loaded cape-cloth.js, so the friend render had a stiff cape (AccountUI.loadRenderer
+  now loads it). The gender model asked for the friend's own settings, which this
+  computer doesn't have; it now uses the viewer's settings, like every other render.
+
 ## 0. Round 110
 
 - [x] **The account pill's face was not centred on the bar.** Measured: its
