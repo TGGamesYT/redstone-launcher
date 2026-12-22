@@ -123,7 +123,7 @@ await p.evaluate(() => document.querySelector('#ipAdjShadowKind button[data-kind
 const shad = await look();
 check("Soft: a round patch under it, with the cube lifted to stand on it",
   [shad.shadowPx > 200, shad.bottom < game.bottom - 0.04], [true, true]);
-check("and the choice is remembered for the next icon", await p.evaluate(() => JSON.parse(localStorage.getItem("iconRenderLight"))), { light: "strong", shadow: 80, kind: "soft", sun: { x: -0.25, y: 0.45 } });
+check("and the choice is remembered for the next icon", await p.evaluate(() => JSON.parse(localStorage.getItem("iconRenderLight"))), { light: "strong", shadow: 80, kind: "soft", sun: { x: -0.4, y: -0.4 }, centre: true });
 check("the sun only matters to a cast shadow", await p.$eval("#ipAdjLightWrap", e => e.classList.contains("off")), true);
 
 // ── Where the light comes from ──

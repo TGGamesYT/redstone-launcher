@@ -26,11 +26,31 @@ started.
   project's too.
 - [x] **The same "from files" on the Modded page.** There is now a button beside
   the search, for instances and servers.
-- [ ] Icon editor: shadow that does not move the centring (a toggle); default
-  light from halfway up, front left; "This version" renders with every option;
-  zooming out in framing; snaps to the render's and render+shadow's middle;
-  cast shadows for item renders; turning the render, with snaps; render lag
-  on tilt/turn.
+- [x] **Icon editor: the shadow moved the render off-centre.** Renders were
+  fitted to the model and its shadow together. "Keep it in the middle,
+  whatever the shadow does" (on by default) now keeps the camera on the model's
+  centre and sizes the square for the shadow on its furthest side. The soft
+  shadow does the same.
+- [x] **Cast shadow comes from halfway up, front left by default.** It was
+  behind-left. A saved light still equal to the old default counts as not moved.
+- [x] **"This version" icon had none of the render options.** It went straight
+  to framing. When it is a model, it now opens Adjust like any render in the grid.
+- [x] **Framing: zoom out with a transparent background, and more snaps.**
+  Zooming out below the square was only allowed with a colour behind. It is now
+  always allowed. Snapping also lands on the middle of the render itself (solid
+  pixels) and of the render with its shadow (everything drawn), read off the picture.
+- [x] **Flat items got no cast shadow.** Only 3D models had one. A flat item now
+  stands as a pane on the ground and its silhouette is thrown along the same light.
+- [x] **Turning the render by dragging it, with snaps.** Drag the picture: across
+  turns it, down tilts it. The sliders and the drag rest on the sides and the 45s
+  within 6°, and show the angle.
+- [x] **Lag between a slider and the render.** Every step of a slider started its
+  own render, each on a new WebGL context, all at once, so the picture trailed by
+  however many were queued. Now one renderer is kept and renders take turns. The
+  dialog draws one at a time, always the newest settings; while dragging it draws a
+  smaller, rougher one, and the full one on release. Measured in the test browser: a
+  burst of twelve slider steps now draws twice. (A cast shadow's GPU time is most of
+  a render there, in software GL; not measured on real hardware.)
 
 ## 0. Round 111
 

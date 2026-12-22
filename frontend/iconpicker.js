@@ -407,15 +407,17 @@
       <div class="ipx-head"><h2>Adjust the render</h2>${stepsHtml(['Choose', 'Adjust', 'Frame'], 1)}<button class="modal-close" id="ipAdjX">✕</button></div>
       <div class="ipx-body">
         <div class="ipx-stage" id="ipAdjStage">
-          <img id="ipAdjImg" alt="" class="ipx-preview">
+          <img id="ipAdjImg" alt="" class="ipx-preview" draggable="false">
           <div class="ipx-busy" id="ipAdjBusy"></div>
+          <p class="ipx-stagehint" id="ipAdjDragHint">Drag it to turn it · it snaps to the sides and the 45s</p>
         </div>
         <div class="ipx-panel ip-scroll">
           <section class="ipx-card">
             <h3><i class="material-icons">3d_rotation</i>View</h3>
             <div id="ipAdjTurnWrap">
-              <div class="ipx-row"><span class="lbl">Turn</span><input type="range" id="ipAdjYaw" min="-180" max="180" step="5" value="0"></div>
-              <div class="ipx-row"><span class="lbl">Tilt</span><input type="range" id="ipAdjPitch" min="-180" max="180" step="5" value="0"></div>
+              <div class="ipx-row"><span class="lbl">Turn</span><input type="range" id="ipAdjYaw" min="-180" max="180" step="1" value="0" list="ipAdjTicks"><span class="val" id="ipAdjYawLabel"></span></div>
+              <div class="ipx-row"><span class="lbl">Tilt</span><input type="range" id="ipAdjPitch" min="-180" max="180" step="1" value="0" list="ipAdjTicks"><span class="val" id="ipAdjPitchLabel"></span></div>
+              <datalist id="ipAdjTicks">${[-180, -135, -90, -45, 0, 45, 90, 135, 180].map(v => `<option value="${v}"></option>`).join('')}</datalist>
             </div>
             <div class="ipx-row"><span class="lbl">Detail</span><input type="range" id="ipAdjSize" min="0" max="3" step="1" value="1"><span class="val" id="ipAdjSizeLabel"></span></div>
           </section>
@@ -434,6 +436,7 @@
               <button type="button" data-kind="soft" title="A soft round patch of shade under it">Soft</button>
             </div>
             <div class="ipx-row" style="margin-top:10px;"><span class="lbl">How dark</span><input type="range" id="ipAdjShadow" min="0" max="100" step="5" value="0"><span class="val" id="ipAdjShadowLabel"></span></div>
+            <label class="ipx-row" style="cursor:pointer;" title="The shadow is fitted in around it rather than moving it off the middle"><input type="checkbox" id="ipAdjCentre" checked> Keep it in the middle, whatever the shadow does</label>
             <div class="ipx-lightrow" id="ipAdjLightWrap">
               <div class="ipx-pad" id="ipAdjLightPad" title="Drag the sun: where the light comes from"><span class="dot"></span></div>
               <div class="ipx-padnote">
@@ -503,6 +506,7 @@
     const showTurn = () => {
       const flatPicture = desc && desc.kind === 'layers';
       turnWrap.style.display = flatPicture ? 'none' : '';
+      try { paintTurnable(); } catch { /* not set up yet: it paints itself */ }
     };
 
     const partsWrap = ov.querySelector('#ipAdjPartsWrap');
@@ -847,9 +851,15 @@
       if (saved && Number.isFinite(saved.shadow)) shadowEl.value = String(saved.shadow);
       if (saved && ['cast', 'soft'].includes(saved.kind)) shadowKind = saved.kind;
     } catch { /* the defaults */ }
+    const centreEl = ov.querySelector('#ipAdjCentre');
+    try {
+      const saved = JSON.parse(localStorage.getItem('iconRenderLight') || 'null');
+      if (saved && saved.centre === false) centreEl.checked = false;
+    } catch { }
     const remember = () => {
-      try { localStorage.setItem('iconRenderLight', JSON.stringify({ light, shadow: +shadowEl.value, kind: shadowKind, sun })); } catch { }
+      try { localStorage.setItem('iconRenderLight', JSON.stringify({ light, shadow: +shadowEl.value, kind: shadowKind, sun, centre: centreEl.checked })); } catch { }
     };
+    centreEl.onchange = () => { remember(); redraw(); };
     // ── where the light comes from ──
     // A pad seen from above the model as you look at it: up is away from
     // you, right is right. The middle is straight overhead and the rim is
@@ -860,10 +870,13 @@
     const sunDot = pad.querySelector('.dot');
     const lightWrap = ov.querySelector('#ipAdjLightWrap');
     const lightLabel = ov.querySelector('#ipAdjLightLabel');
-    let sun = { x: -0.25, y: 0.45 };
+    // Halfway up, in front of it and to the left, unless it was moved. The
+    // old default (behind, left) counts as not moved.
+    let sun = { x: -0.4, y: -0.4 };
     try {
       const saved = JSON.parse(localStorage.getItem('iconRenderLight') || 'null');
-      if (saved && saved.sun && Number.isFinite(saved.sun.x) && Number.isFinite(saved.sun.y)) sun = saved.sun;
+      if (saved && saved.sun && Number.isFinite(saved.sun.x) && Number.isFinite(saved.sun.y)
+        && !(saved.sun.x === -0.25 && saved.sun.y === 0.45)) sun = saved.sun;
     } catch { }
     const lightFromSun = () => {
       const r = Math.min(1, Math.hypot(sun.x, sun.y));
@@ -932,7 +945,7 @@
       const v = +shadowEl.value;
       shadowLabel.textContent = v ? v + '%' : 'None';
       // The sun only matters to a shadow it casts.
-      if (lightWrap) lightWrap.classList.toggle('off', !(shadowKind === 'cast' && v > 0 && !(desc && desc.kind === 'layers')));
+      if (lightWrap) lightWrap.classList.toggle('off', !(shadowKind === 'cast' && v > 0));
     };
     lightBox.onclick = (e) => {
       const b = e.target.closest('button[data-light]');
@@ -943,17 +956,36 @@
     shadowEl.oninput = () => { remember(); paintLight(); redraw(); };
     paintLight();
 
-    let drawing = null;
-    async function redraw() {
+    // One render at a time, and the newest settings next. Every step of a
+    // slider used to start a render of its own, all of them at once, so the
+    // picture trailed behind the slider by however many were queued. While
+    // something is being dragged the render is a rougher, smaller one; the
+    // full one follows when it is let go.
+    let rendering = false, again = false, quick = false;
+    function redraw(opts) {
+      quick = !!(opts && opts.quick);
+      if (rendering) { again = true; return; }
+      rendering = true;
+      (async () => {
+        try {
+          do { again = false; await drawOnce(quick); } while (again && ov.isConnected);
+        } finally { rendering = false; }
+      })();
+    }
+    const busy = ov.querySelector('#ipAdjBusy');
+    async function drawOnce(rough) {
       if (!window.BlockRender || !desc) return;
-      const size = SIZES[+sizeEl.value] || 256;
-      sizeLabel.textContent = size + 'px';
+      const full = SIZES[+sizeEl.value] || 256;
+      const size = rough ? Math.min(full, 192) : full;
+      sizeLabel.textContent = full + 'px';
       const shown = off.size
         ? { ...desc, elements: desc.elements.filter(el => !off.has(el.group || '')) }
         : desc;
-      const cast = shadowKind === 'cast' && desc.kind !== 'layers' && +shadowEl.value > 0;
-      const job = window.BlockRender.render(shown, {
+      const cast = shadowKind === 'cast' && +shadowEl.value > 0;
+      const slow = setTimeout(() => { if (busy) busy.classList.add('on'); }, 150);
+      const out = await window.BlockRender.render(shown, {
         size,
+        quick: rough,
         // The model's own x rotation is the game's, about the world axis; the
         // slider's is a tilt towards the viewer, over whatever it is turned to.
         rotX: desc.rotX || 0,
@@ -968,19 +1000,64 @@
         light,
         castShadow: cast ? +shadowEl.value / 100 : 0,
         lightFrom: lightFromSun(),
-      }).then(u => (u && +shadowEl.value && !cast ? groundShadow(u, +shadowEl.value / 100) : u));
-      drawing = job;
-      const busy = ov.querySelector('#ipAdjBusy');
-      const slow = setTimeout(() => { if (drawing === job && busy) busy.classList.add('on'); }, 150);
-      const out = await job;
+        // Framed about the thing itself, the shadow fitted in around it.
+        centre: centreEl.checked,
+      }).then(u => (u && +shadowEl.value && !cast ? groundShadow(u, +shadowEl.value / 100, centreEl.checked) : u));
       clearTimeout(slow);
-      if (drawing !== job || !ov.isConnected) return;     // a later change won
+      if (!ov.isConnected) return;
       if (busy) busy.classList.remove('on');
       if (out) { url = out; img.src = out; }
     }
-    yaw.oninput = redraw;
-    pitch.oninput = redraw;
-    sizeEl.oninput = redraw;
+    // ── turning it ──
+    // By the sliders or by dragging the picture itself; either way it comes
+    // to rest on the sides and the diagonals when it is near one.
+    const yawLabel = ov.querySelector('#ipAdjYawLabel');
+    const pitchLabel = ov.querySelector('#ipAdjPitchLabel');
+    const SNAP_DEG = 6;
+    const snapAngle = (v) => {
+      const near = Math.round(v / 45) * 45;
+      return Math.abs(near - v) <= SNAP_DEG ? near : Math.round(v);
+    };
+    const wrap = (v) => ((((v + 180) % 360) + 360) % 360) - 180;
+    const paintAngles = () => {
+      yawLabel.textContent = yaw.value + '°';
+      pitchLabel.textContent = pitch.value + '°';
+    };
+    const turnTo = (y, t, rough) => {
+      yaw.value = String(snapAngle(wrap(y)));
+      pitch.value = String(snapAngle(Math.max(-180, Math.min(180, t))));
+      paintAngles();
+      redraw({ quick: rough });
+    };
+    yaw.oninput = () => turnTo(+yaw.value, +pitch.value, true);
+    pitch.oninput = () => turnTo(+yaw.value, +pitch.value, true);
+    yaw.onchange = pitch.onchange = () => redraw();
+    const stageEl = ov.querySelector('#ipAdjStage');
+    const dragHint = ov.querySelector('#ipAdjDragHint');
+    let spin = null;
+    stageEl.addEventListener('pointerdown', (e) => {
+      if (desc && desc.kind === 'layers') return;      // a flat picture has no other side
+      e.preventDefault();
+      spin = { x: e.clientX, y: e.clientY, yaw: +yaw.value, pitch: +pitch.value };
+      try { stageEl.setPointerCapture(e.pointerId); } catch { }
+      stageEl.classList.add('turning');
+    });
+    stageEl.addEventListener('pointermove', (e) => {
+      if (!spin) return;
+      // Half a degree a pixel: across the stage is most of a full turn.
+      const dx = (e.clientX - spin.x) * 0.5, dy = (e.clientY - spin.y) * 0.5;
+      turnTo(spin.yaw + dx, spin.pitch + dy, true);
+    });
+    const endSpin = () => { if (!spin) return; spin = null; stageEl.classList.remove('turning'); redraw(); };
+    stageEl.addEventListener('pointerup', endSpin);
+    stageEl.addEventListener('pointercancel', endSpin);
+    const paintTurnable = () => {
+      const flat = desc && desc.kind === 'layers';
+      stageEl.style.cursor = flat ? '' : 'grab';
+      if (dragHint) dragHint.style.display = flat ? 'none' : '';
+    };
+    paintAngles();
+    sizeEl.oninput = () => redraw();
     ov.querySelector('#ipAdjOk').onclick = () => close(url);
 
     paintParts();
@@ -1001,7 +1078,7 @@
    * from the render's angle is, darkest in the middle and fading out.
    * `strength` is 0..1.
    */
-  function groundShadow(src, strength) {
+  function groundShadow(src, strength, centred) {
     return new Promise((resolve) => {
       const im = new Image();
       im.onload = () => {
@@ -1032,11 +1109,14 @@
         // of the shadow.
         const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
         const room = H * 0.12;
-        const k = Math.min(1, (H - room * 1.6) / bh, (W * 0.96) / bw);
+        // Centred, there has to be the shadow's room both above and below.
+        const k = Math.min(1, (H - room * (centred ? 2.6 : 1.6)) / bh, (W * 0.96) / bw);
         const dw = W * k, dh = H * k;
-        const dx = (W - dw) / 2;
         const footNow = y1 + 1;
-        const dy = Math.min((H - dh) / 2, H - room - footNow * k);
+        // Centred: the thing's own middle on the square's, the shadow under it.
+        // Otherwise the picture as a whole is lifted to make room.
+        const dx = centred ? W / 2 - ((x0 + x1 + 1) / 2) * k : (W - dw) / 2;
+        const dy = centred ? H / 2 - ((y0 + y1 + 1) / 2) * k : Math.min((H - dh) / 2, H - room - footNow * k);
         const foot = dy + footNow * k;
         const midX = dx + ((x0 + x1 + 1) / 2) * k;
         const rx = Math.max(4, bw * k * 0.5 * 0.92);
@@ -1109,7 +1189,7 @@
             <div class="ipx-row"><span class="lbl">Zoom</span><input type="range" id="ipCropZoom" min="100" max="400" value="100"></div>
             <!-- Lining a picture up with the square by eye is a pixel-at-a-time
                  job, and being one pixel out is visible in a 32-pixel icon. -->
-            <label class="ipx-row" style="cursor:pointer;"><input type="checkbox" id="ipCropSnap"> Snap to the edges and the middle</label>
+            <label class="ipx-row" style="cursor:pointer;"><input type="checkbox" id="ipCropSnap"> Snap to the edges and the middle — of the square, of the render, and of the render with its shadow</label>
           </section>
           <section class="ipx-card">
             <h3><i class="material-icons">rounded_corner</i>Corners</h3>
@@ -1193,7 +1273,7 @@
       if (c && !was && (Number(roundEl.value) || 0) === 0) roundEl.value = '11';
       // With something to show round it, the picture may be made smaller
       // than the square.
-      minZoom = c ? Math.min(fitZoom(), 0.3) : fitZoom();
+      minZoom = Math.min(fitZoom(), 0.3);
       zoomEl.min = String(Math.floor(minZoom * 100));
       zoom = Math.max(minZoom, zoom);
       zoomEl.value = String(Math.round(zoom * 100));
@@ -1289,13 +1369,44 @@
       // rounding, and usually wants it; one that is already a cut-out shape
       // would just have its corners eaten.
       roundEl.value = isFullyOpaque(im) ? '50' : (backdrop ? '11' : '0');
-      minZoom = backdrop ? Math.min(fitZoom(), 0.3) : fitZoom();
+      // Smaller than the square is allowed whatever is behind it: a render
+      // moved off to one side needs room to come back into frame, and empty
+      // space round an icon is a choice like any other.
+      minZoom = Math.min(fitZoom(), 0.3);
       zoomEl.min = String(Math.floor(minZoom * 100));
+      measureCentres();
       draw();
     };
     im.onerror = () => bye(ov, () => onDone(null));
     im.src = src;
 
+    // Where the middles worth snapping to are, read off the picture: the
+    // middle of everything in it (a render with its shadow), and the middle
+    // of what is solid (the render alone -- a shadow is never fully opaque).
+    let centres = { whole: null, solid: null };
+    function measureCentres() {
+      centres = { whole: null, solid: null };
+      const W = im.naturalWidth, H = im.naturalHeight;
+      if (!W || !H || W * H > 4096 * 4096) return;
+      let d;
+      try {
+        const c = document.createElement('canvas'); c.width = W; c.height = H;
+        const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0);
+        d = x.getImageData(0, 0, W, H).data;
+      } catch { return; }
+      const box = (min) => {
+        let x0 = W, y0 = H, x1 = -1, y1 = -1;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          if (d[(y * W + x) * 4 + 3] < min) continue;
+          if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+        return x1 < 0 ? null : { x: (x0 + x1 + 1) / 2, y: (y0 + y1 + 1) / 2, full: x0 === 0 && y0 === 0 && x1 === W - 1 && y1 === H - 1 };
+      };
+      const whole = box(8), solid = box(240);
+      // A picture that fills itself has no middle but its own.
+      if (whole && !whole.full) centres.whole = whole;
+      if (solid && !solid.full && (!whole || Math.hypot(solid.x - whole.x, solid.y - whole.y) > 0.5)) centres.solid = solid;
+    }
     zoomEl.oninput = () => { zoom = Math.max(minZoom, zoomEl.value / 100); draw(); };
     roundEl.oninput = draw;
 
@@ -1348,8 +1459,12 @@
       if (!cropSnap || !im.naturalWidth) return;
       const s = Math.max(OUT / im.naturalWidth, OUT / im.naturalHeight) * zoom;
       const overX = (im.naturalWidth * s - OUT) / 2, overY = (im.naturalHeight * s - OUT) / 2;
-      ox = pull(ox, [0, overX, -overX]);
-      oy = pull(oy, [0, overY, -overY]);
+      // A point of the picture is in the middle of the square when the
+      // offset is how far it is from the picture's own middle, scaled.
+      const mid = (c) => c ? [(im.naturalWidth / 2 - c.x) * s, (im.naturalHeight / 2 - c.y) * s] : null;
+      const extra = [mid(centres.whole), mid(centres.solid)].filter(Boolean);
+      ox = pull(ox, [0, overX, -overX, ...extra.map(e => e[0])]);
+      oy = pull(oy, [0, overY, -overY, ...extra.map(e => e[1])]);
     };
 
     stage.addEventListener('pointermove', e => {
@@ -1691,7 +1806,25 @@
         if (window.VersionIcon) {
           window.VersionIcon.get(version, opts.instanceId ?? null).then(url => {
             if (!url || !ov.isConnected) return;
-            const cell = addVersionCell(`${version} icon`, url, () => editThenPick(url));
+            // It is a render like any in the grid below, so it gets the same
+            // Adjust step -- turn it, light it, a shadow -- before framing.
+            // Where it is not a model (an old version's picture), straight on.
+            const cell = addVersionCell(`${version} icon`, url, async () => {
+              let r = null;
+              try { r = await ipcRenderer.invoke('icon:versionIcon', { version, profileId: opts.instanceId ?? null }); } catch { }
+              if (r && r.kind === 'model' && r.name) {
+                const id = r.modelKind === 'item' ? `minecraft:item/${r.name}` : `minecraft:${r.name}`;
+                let desc = r.draw || null;
+                if (!desc) {
+                  try { desc = await ipcRenderer.invoke('model:describe', { profileId: opts.instanceId ?? null, version: r.from || version, id }); } catch { }
+                }
+                if (desc && !desc.error) {
+                  return openModelAdjust({ desc, item: { id, name: r.name, kind: r.modelKind === 'item' ? 'item' : 'block' }, state: '' },
+                    (out) => { if (out) editThenPick(out, true); });
+                }
+              }
+              editThenPick(url);
+            });
             const img = cell && cell.querySelector('img');
             if (img) { img.style.cssText = 'padding:4px;object-fit:contain;'; img.onerror = () => cell.remove(); }
           }).catch(() => { });

@@ -242,13 +242,31 @@
     return maxX < 0 ? null : { minX, minY, maxX, maxY };
   }
 
-  async function renderElements(THREE, flat, opts) {
-    const size = Math.max(16, Math.min(1024, opts.size || 256));
-    const canvas = document.createElement('canvas');
+  // One renderer, kept. A new WebGL context for every picture threw away
+  // every shader it had compiled, and compiling the shadow pass again was
+  // most of the time a render took (360 ms of software GL, 120 without a
+  // shadow) -- which is the lag between moving a slider and seeing it. Kept,
+  // a render after the first reuses them. Renders take turns on it.
+  let shared = null;
+  function sharedRenderer(THREE, size) {
+    if (shared && shared.renderer.getContext().isContextLost()) shared = null;
+    if (!shared) {
+      const canvas = document.createElement('canvas');
+      const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
+      shared = { canvas, renderer };
+    }
+    const { canvas, renderer } = shared;
     canvas.width = canvas.height = size;
-    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
     renderer.setClearColor(0x000000, 0);
     renderer.setSize(size, size, false);
+    renderer.shadowMap.enabled = false;
+    return shared;
+  }
+  let turn = Promise.resolve();
+
+  async function renderElements(THREE, flat, opts) {
+    const size = Math.max(16, Math.min(1024, opts.size || 256));
+    const { canvas, renderer } = sharedRenderer(THREE, size);
 
     const scene = new THREE.Scene();
     const root = new THREE.Group();
@@ -615,7 +633,9 @@
       sun.position.copy(centre).add(from.clone().multiplyScalar(reach * 4));
       sun.target.position.copy(centre);
       sun.castShadow = true;
-      sun.shadow.mapSize.set(1024, 1024);
+      // A rough pass while something is being dragged, the full one after.
+      const mapSide = opts.quick ? 512 : 1024;
+      sun.shadow.mapSize.set(mapSide, mapSide);
       sun.shadow.bias = -0.0004;
       sun.shadow.normalBias = 0.02;
       sun.shadow.radius = 3;
@@ -624,6 +644,8 @@
       sc.near = 0.1; sc.far = reach * 10;
       sc.updateProjectionMatrix();
       scene.add(sun, sun.target);
+      // Its shadow map is a render target on the kept renderer: freed with the rest.
+      disposables.push({ dispose: () => sun.shadow.dispose() });
     }
     // Far enough out to be outside the model, whatever size it is. A fixed 40
     // units is comfortably outside a 16-unit block and comfortably INSIDE the
@@ -703,7 +725,26 @@
     // four times magnified and soft — the alpha box is measured, turned back
     // into camera-space units, and the scene is rendered AGAIN through a
     // frustum that frames it. The second render is at full resolution.
-    if (opts.fit !== 'model' && !spanHalf) {
+    if (opts.fit !== 'model' && !spanHalf && opts.centre && castShadow > 0) {
+      // Kept in the middle: the camera stays on the model's own centre, which
+      // is the middle of the picture, and the picture is made just big
+      // enough for the shadow on whichever side it reaches furthest. Fitting
+      // to what was drawn (below) slid the model over to make room for it.
+      const box2 = contentBox(canvas);
+      if (box2) {
+        const c = size / 2;
+        const hw = Math.max(c - box2.minX, box2.maxX + 1 - c), hh = Math.max(c - box2.minY, box2.maxY + 1 - c);
+        const side = 2 * Math.max(hw, hh);
+        if (side < size * 0.94) {
+          const perPx = (2 * half) / size;
+          const half2 = Math.max(0.001, (side * perPx) / 2 * 1.04);
+          camera.left = -half2; camera.right = half2;
+          camera.top = half2; camera.bottom = -half2;
+          camera.updateProjectionMatrix();
+          renderer.render(scene, camera);
+        }
+      }
+    } else if (opts.fit !== 'model' && !spanHalf) {
       const box2 = contentBox(canvas);
       if (box2) {
         const w = box2.maxX - box2.minX + 1, h = box2.maxY - box2.minY + 1;
@@ -732,7 +773,7 @@
 
     for (const d of disposables) { try { d.dispose(); } catch { } }
     for (const p of texCache.values()) { try { (await p)?.dispose(); } catch { } }
-    try { renderer.dispose(); renderer.forceContextLoss(); } catch { }
+    try { renderer.renderLists.dispose(); } catch { }
     return url;
   }
 
@@ -785,8 +826,80 @@
       im.onerror = () => res();
       im.src = spec.url;
     })), Promise.resolve()).then(() => {
-      try { return canvas.toDataURL('image/png'); } catch { return null; }
+      const out = Number(opts.castShadow) > 0 ? castPane(canvas, opts) : canvas;
+      try { return out.toDataURL('image/png'); } catch { return null; }
     });
+  }
+
+  /**
+   * A flat item's shadow: the picture stood upright on the ground, as a
+   * pane, and its silhouette thrown along the light onto the floor.
+   *
+   * The floor is seen from above at an angle, so depth on it is drawn at
+   * half height; a light from behind throws the shadow forward (down the
+   * picture), from in front back behind it, and from one side across to the
+   * other. Then the whole is fitted into the square -- or, `centre`, the item
+   * kept in the middle and the square made big enough for the shadow round it.
+   */
+  function castPane(canvas, opts) {
+    const size = canvas.width;
+    const box = contentBox(canvas);
+    if (!box) return canvas;
+    const v = Array.isArray(opts.lightFrom) && opts.lightFrom.length === 3 ? opts.lightFrom : [-0.55, 1.5, -0.2];
+    const len = Math.hypot(v[0], v[1], v[2]) || 1;
+    const lx = v[0] / len, ly = Math.max(0.12, v[1] / len), lz = v[2] / len;
+    // The light in the picture's own terms (the camera looks down the (1,1,1)
+    // diagonal, so screen right is (1,0,-1) and away is (-1,0,-1)).
+    const right = (lx - lz) / Math.SQRT2, away = (-lx - lz) / Math.SQRT2;
+    const kx = -right / ly;              // sideways, per pixel of height
+    let ks = (away / ly) * 0.5;          // towards you, at half height
+    // A light exactly from the side would lay it down as a line.
+    if (Math.abs(ks) < 0.08) ks = ks < 0 ? -0.08 : 0.08;
+    const base = box.maxY + 1;           // where it stands
+    const a = Math.max(0, Math.min(1, Number(opts.castShadow) || 0));
+    // The silhouette, black.
+    const sil = document.createElement('canvas');
+    sil.width = sil.height = size;
+    const sc = sil.getContext('2d');
+    sc.drawImage(canvas, 0, 0);
+    sc.globalCompositeOperation = 'source-in';
+    sc.fillStyle = '#000';
+    sc.fillRect(0, 0, size, size);
+    // Where the shadow reaches, to size the picture by.
+    const H = base - box.minY;
+    const xs = [box.minX, box.maxX + 1, box.minX + kx * H, box.maxX + 1 + kx * H];
+    const ys = [box.minY, base, base + ks * H];
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    const midX = (box.minX + box.maxX + 1) / 2, midY = (box.minY + base) / 2;
+    let w, h, cx0, cy0;
+    if (opts.centre) {
+      const hw = Math.max(midX - minX, maxX - midX), hh = Math.max(midY - minY, maxY - midY);
+      w = h = 2 * Math.max(hw, hh) * 1.04;
+      cx0 = midX; cy0 = midY;
+    } else {
+      w = (maxX - minX) * 1.04; h = (maxY - minY) * 1.04;
+      cx0 = (minX + maxX) / 2; cy0 = (minY + maxY) / 2;
+    }
+    const k = Math.min(1, size / Math.max(w, h, 1));
+    const out = document.createElement('canvas');
+    out.width = out.height = size;
+    const o = out.getContext('2d');
+    o.imageSmoothingEnabled = false;
+    // Into the square: scaled about where it is framed, then put in the middle.
+    o.translate(size / 2, size / 2);
+    o.scale(k, k);
+    o.translate(-cx0, -cy0);
+    // The shadow: a point h above the ground line lands kx*h across and
+    // ks*h down from where the pane meets the floor.
+    o.save();
+    o.globalAlpha = 0.25 + a * 0.6;
+    o.imageSmoothingEnabled = true;
+    if ('filter' in o) o.filter = `blur(${Math.max(1, size / 160)}px)`;
+    o.transform(1, 0, -kx, -ks, kx * base, base * (1 + ks));
+    o.drawImage(sil, 0, 0);
+    o.restore();
+    o.drawImage(canvas, 0, 0);
+    return out;
   }
 
   async function render(flat, opts = {}) {
@@ -794,7 +907,9 @@
     if (flat.kind === 'layers') return renderLayers(flat, opts);
     if (flat.kind !== 'elements' || !Array.isArray(flat.elements) || !flat.elements.length) return null;
     const THREE = await loadThree();
-    return renderElements(THREE, flat, opts);
+    const run = turn.then(() => renderElements(THREE, flat, opts));
+    turn = run.catch(() => { });
+    return run;
   }
 
   // Is there anything in this model the tint colour would change? A flat item
