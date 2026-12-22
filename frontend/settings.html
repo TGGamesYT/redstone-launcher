@@ -4028,6 +4028,17 @@
       const autoUpdates = document.getElementById('auto-updates');
       autoUpdates.checked = getSetting('autoUpdates');
       autoUpdates.addEventListener('change', () => ipcRenderer.send('save-settings', { autoUpdates: autoUpdates.checked }));
+      // From the Microsoft Store, the Store updates it and the launcher may
+      // not: the switch would do nothing, so it says who does instead.
+      ipcRenderer.invoke('check-for-updates').then((r) => {
+        if (!r || !r.managedBy) return;
+        const row = autoUpdates.closest('label');
+        if (!row) return;
+        row.removeAttribute('data-tip');
+        row.style.opacity = '0.75';
+        row.style.cursor = 'default';
+        row.textContent = `Launcher updates come from the ${r.managedBy}`;
+      }).catch(() => { });
 
       const discordPresence = document.getElementById('discord-presence');
       discordPresence.checked = getSetting('discordPresence');
