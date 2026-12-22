@@ -24,8 +24,20 @@ started.
       on its Summary's Players card: the game's own commands while it runs,
       the lists it reads written while it is stopped (UUIDs looked up, or
       the offline ones on an offline server).
-- [x] **Dev mods were a switch in the server's three-dot menu.** It is on the
-      Mods / Plugins tab now, beside Manage, where the things it is about are.
+- [x] **Dev mods were a switch in the server's three-dot menu.** First moved
+      to the Mods / Plugins tab, which was wrong too: an instance has it as a
+      "Dev mods" switch on the Developer tab of its settings, with only the
+      Manage button on its Mods tab once it is on. A server is the same now.
+- [x] **Closing, restarting or updating the launcher took a shared server
+      down.** The e4mc helper was a child of the launcher on a pipe, built
+      to exit when that pipe closed, and nothing remembered it -- so a new
+      launcher never knew it was there. Not reproduced on Windows here; the
+      design is what changed. The helper now runs on its own (--detached,
+      output to a log file, from a copy outside the install folder so an
+      update can replace the original), the launcher writes the share down
+      and picks it back up when it starts (address shown, events heard, Stop
+      works), and servers outlive the launcher by default (switched on once
+      for everybody; turning it off again is kept).
 
 ---
 

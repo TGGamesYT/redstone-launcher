@@ -125,9 +125,18 @@ check("Create makes the server and applies it",
 // An existing server.
 await p.evaluate(() => openDetail({ name: "Lobby", version: "1.21.4", type: "paper", status: "stopped" }));
 await p.waitForTimeout(800);
-check("dev mods are not in the three-dot menu", await p.$$eval("#dMenu #dDevMods, #dMenu #srvDevModsEnable", x => x.length), 0);
-check("they are on the Plugins tab, beside what they are about",
-  await p.evaluate(() => { const t = document.getElementById("dDevMods"); return [!!t.closest('[data-panel="mods"]'), getComputedStyle(t).display !== "none", t.textContent.trim()]; }), [true, true, "Dev plugins"]);
+check("dev mods are in neither the three-dot menu nor on the Plugins tab",
+  await p.$$eval("#dMenu #dDevMods, #srvDevModsEnable, [data-panel='mods'] input[type=checkbox]", x => x.length), 0);
+await p.click("#dEdit");
+await p.waitForTimeout(800);
+const devTab = await p.evaluate(() => [...document.querySelectorAll(".ni-set-tabs button, .ni-set-tabs [data-tab], .ni-set .tabstrip button")].map(b => b.textContent.trim()));
+check("they are on the Developer tab of the server's settings, as an instance's are", devTab.includes("Developer"), true);
+await p.evaluate(() => [...document.querySelectorAll(".ni-set-tabs button, .ni-set .tabstrip button")].find(b => b.textContent.trim() === "Developer").click());
+await p.waitForTimeout(200);
+check("as a Dev plugins switch", await p.evaluate(() => [...document.querySelectorAll(".ni-switch .t")].map(t => t.textContent).includes("Dev plugins")), true);
+await p.evaluate(() => window.NewInstance.closeAll());
+await p.keyboard.press("Escape");
+await p.waitForTimeout(300);
 await p.evaluate(() => selectTab("summary"));
 await p.waitForTimeout(800);
 await p.evaluate(() => document.querySelector("#srvSummary .sm-manage").click());

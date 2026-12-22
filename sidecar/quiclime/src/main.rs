@@ -36,6 +36,12 @@
 //! gone: a tunnel outliving the thing that opened it would leave a world
 //! published with nobody able to close it.
 //!
+//! Except with `--detached`: then it is meant to outlive the launcher -- a
+//! server shared to friends keeps running through the launcher being closed,
+//! restarted or updated -- and the launcher keeps its process id, finds it
+//! again when it starts, and stops it by ending the process. Its stdin is not
+//! connected to anything then, so it is not watched.
+//!
 //! ## The wire format
 //!
 //! The first bidirectional stream the host opens is the control stream. The
@@ -444,8 +450,10 @@ async fn main() {
     });
 
     // Stdin closing means the launcher has gone. A published world outliving
-    // the thing that published it is a world nobody can un-publish.
-    tokio::spawn(async move {
+    // the thing that published it is a world nobody can un-publish -- unless
+    // the launcher asked for exactly that, and keeps track of it itself.
+    let detached = args.iter().any(|a| a == "--detached");
+    if !detached { tokio::spawn(async move {
         let mut stdin = tokio::io::stdin();
         let mut buf = [0u8; 256];
         loop {
@@ -456,7 +464,7 @@ async fn main() {
                 Ok(_) => { /* nothing is sent to us yet; this only watches */ }
             }
         }
-    });
+    }); }
 
     if let Err(e) = run(relay, sni, local_port, arg(&args, "--ca")).await {
         fail(&e);

@@ -1014,7 +1014,7 @@ const DEFAULT_SETTINGS = {
   // then comes from the log the server writes itself, and commands go over
   // RCON -- which the launcher switches on per server with a password of that
   // server's own, bound to the loopback.
-  serversOutliveLauncher: false,
+  serversOutliveLauncher: true,
   // Which relay carries a shared world. "e4mc" is e4mc's, dialled through the
   // quiclime sidecar; "own" is the launcher's own, which the owner runs.
   // "auto" is e4mc when the sidecar is there and the launcher's own when it is
@@ -1025,6 +1025,14 @@ const DEFAULT_SETTINGS = {
 };
 for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
   if (!settings.has(k)) settings.set(k, v);
+}
+// Servers outlive the launcher now -- closing, restarting or updating it
+// must not take a server (and the players on it) down. It was a setting that
+// was off by default, so it is switched on once for everybody; turning it off
+// again afterwards is kept.
+if (!settings.get("serversOutliveMigrated", false)) {
+  settings.set("serversOutliveLauncher", true);
+  settings.set("serversOutliveMigrated", true);
 }
 // A save from before the Background section had a gradient toggle and nothing
 // else. Carry it across once, so turning the gradient on long ago still shows
@@ -1867,6 +1875,7 @@ if (!gotTheLock) {
     // And servers. One left running on purpose has to be found again, or it is
     // a process nobody can see, stop or read the console of.
     try { adoptRunningServers(); } catch (e) { devtoolsLog("[Server] adopt failed:", e.message); }
+    try { adoptE4mcShares(); } catch (e) { devtoolsLog("[e4mc] adopt failed:", e.message); }
 
     // Keep "latest release/snapshot" instances on the newest version while the
     // launcher is open, instead of only when their page is opened.
@@ -9198,6 +9207,44 @@ ipcMain.handle("relay:setBackend", (event, { backend } = {}) => {
   return { success: true, setting: want, inUse: relayBackendInUse() };
 });
 
+// Everything an e4mc share says, as it says it: the relay's own broadcasts
+// are messages for the person, and a player arriving is worth showing.
+function e4mcOnEvent(k) {
+  return (event) => {
+    for (const w of BrowserWindow.getAllWindows()) {
+      try { if (!w.isDestroyed()) w.webContents.send("e4mc-event", { key: k, ...event }); } catch { /* gone */ }
+    }
+    if (event.type === "broadcast" && event.message) devtoolsLog(`[e4mc] ${event.message}`);
+    if (event.type === "stopped") { activeRelays.delete(k); forgetE4mc(k); }
+  };
+}
+// The shares left running, so a launcher started again -- after being
+// closed, restarted or updated -- carries on with them rather than leaving
+// a tunnel nobody can see or close.
+function rememberE4mc(k, entry) {
+  try { const all = storage.get("e4mcShares", {}) || {}; all[k] = entry; storage.set("e4mcShares", all); } catch { }
+}
+function forgetE4mc(k) {
+  try { const all = storage.get("e4mcShares", {}) || {}; if (k in all) { delete all[k]; storage.set("e4mcShares", all); } } catch { }
+}
+function adoptE4mcShares() {
+  let all = {};
+  try { all = storage.get("e4mcShares", {}) || {}; } catch { all = {}; }
+  const kept = [];
+  for (const [k, s] of Object.entries(all)) {
+    if (!s || !s.pid || !e4mc.alive(s.pid) || activeRelays.has(k)) { if (!activeRelays.has(k)) forgetE4mc(k); continue; }
+    const stopFollow = e4mc.follow({ pid: s.pid, logFile: s.logFile, onEvent: e4mcOnEvent(k), fromEnd: true });
+    activeRelays.set(k, {
+      shownAddr: s.domain, directAddress: null, localPort: s.localPort, upnpMapped: false,
+      port: 25565, backend: "e4mc", e4mcDomain: s.domain, ourName: null, aliasAccount: null, note: null,
+      addresses: [s.domain], adopted: true,
+      close: () => { try { stopFollow(); } catch { } e4mc.stopPid(s.pid); forgetE4mc(k); },
+    });
+    kept.push(`${k} (${s.domain})`);
+  }
+  if (kept.length) devtoolsLog(`[e4mc] Picked up still-shared: ${kept.join(", ")}`);
+}
+
 async function openViaE4mc({ k, name, localPort, accountId, subdomain, domain }) {
   if (!e4mc.available()) {
     return { success: false, error: "The part of the launcher that talks to e4mc is not installed in this copy." };
@@ -9207,22 +9254,25 @@ async function openViaE4mc({ k, name, localPort, accountId, subdomain, domain })
     devtoolsLog(`[e4mc] the broker could not be reached (${relay.why}); using ${relay.host}`);
   }
 
-  // Everything it says, as it says it: the relay's own broadcasts are
-  // messages for the person, and a player arriving is worth showing.
-  const onEvent = (event) => {
-    for (const w of BrowserWindow.getAllWindows()) {
-      try { if (!w.isDestroyed()) w.webContents.send("e4mc-event", { key: k, ...event }); } catch { /* gone */ }
-    }
-    if (event.type === "broadcast" && event.message) devtoolsLog(`[e4mc] ${event.message}`);
-    if (event.type === "stopped") activeRelays.delete(k);
-  };
-
+  const onEvent = e4mcOnEvent(k);
+  // Run so that it outlives the launcher (see shareDetached), and written
+  // down so the next launcher finds it. A helper built before it could do
+  // that falls back to the kind that ends with the launcher.
   let session;
   try {
-    session = await e4mc.share({ localPort, relay, onEvent });
+    session = await e4mc.shareDetached({
+      localPort, relay, onEvent,
+      runDir: path.join(dataDir, "sidecar-run"),
+      logFile: path.join(dataDir, "shares", `${String(k).replace(/[^\w.-]+/g, "_")}.log`),
+    });
   } catch (err) {
-    return { success: false, error: String(err && err.message || err) };
+    if (err && err.code === "NO_DETACH") {
+      devtoolsLog("[e4mc] this copy of the helper cannot outlive the launcher; sharing for as long as the launcher runs");
+      try { session = await e4mc.share({ localPort, relay, onEvent }); }
+      catch (e2) { return { success: false, error: String(e2 && e2.message || e2) }; }
+    } else return { success: false, error: String(err && err.message || err) };
   }
+  if (session.pid) rememberE4mc(k, { name, pid: session.pid, logFile: session.logFile, domain: session.domain, localPort, startedAt: Date.now() });
 
   // What their name actually resolves to. They hand out a hostname on the
   // default port, but they do not have to, and a CNAME cannot carry a port --
@@ -9248,7 +9298,7 @@ async function openViaE4mc({ k, name, localPort, accountId, subdomain, domain })
     ourName: ours, aliasAccount: ours ? account : null, note: aliasNote,
     aliasSub: ours ? sub : null, aliasDomain: ours ? (domain || DOMAIN_BASE) : null,
     addresses,
-    close: () => { try { session.close(); } catch { /* already gone */ } },
+    close: () => { try { session.close(); } catch { /* already gone */ } forgetE4mc(k); },
   });
   return {
     success: true, address: shownAddr, port: shownPort, directAddress: null, addresses,
@@ -19060,7 +19110,12 @@ function headProfilesChanged() {
   if (_headSaveSoon) return;
   _headSaveSoon = setTimeout(() => { _headSaveSoon = null; saveHeadProfiles(); }, 2000);
 }
-app.on("will-quit", () => { try { saveHeadProfiles(); } catch { /* going away anyway */ } });
+app.on("will-quit", () => {
+  try { saveHeadProfiles(); } catch { /* going away anyway */ }
+  // However the launcher is going -- closed, restarted, updated -- the
+  // servers it leaves running are written down for the next one to pick up.
+  try { rememberRunningServers(); } catch { /* nothing to be done now */ }
+});
 
 // Quitting within the moment between an icon change and its shortcut
 // rewrite (the settle delay) would drop that change: finish it first, for

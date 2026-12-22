@@ -194,6 +194,151 @@ function share({ localPort, relay, onEvent, readyTimeoutMs = 25000, exe: given }
   });
 }
 
+// ── A share that outlives the launcher ─────────────────────────────────────
+//
+// A server shared to friends has to keep running when the launcher is
+// closed, restarted or updated -- players should not notice any of it. So the
+// helper is started on its own (detached, `--detached` so it does not stop
+// when nothing is attached to its input), its output goes to a log file
+// rather than a pipe that dies with the launcher, and the launcher keeps its
+// process id to find it again and to stop it.
+//
+// It is run from a copy outside the install folder: on Windows a running
+// program cannot be replaced, so the original would block an update for as
+// long as a world was shared.
+
+const alive = (pid) => {
+  if (!pid) return false;
+  try { process.kill(pid, 0); } catch (e) { if (e.code !== "EPERM") return false; }
+  // A process that has ended but not been collected yet (its launcher is
+  // gone, so nobody waits on it) still answers a signal; it is not running.
+  if (process.platform === "linux") {
+    try { if (/^\d+ \(.*\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8"))) return false; } catch { /* no /proc entry: gone */ return false; }
+  }
+  return true;
+};
+
+function runnableCopy(exe, runDir) {
+  try {
+    fs.mkdirSync(runDir, { recursive: true });
+    const st = fs.statSync(exe);
+    const ext = path.extname(exe);
+    const name = `quiclime-${st.size}-${Math.round(st.mtimeMs)}${ext}`;
+    const dest = path.join(runDir, name);
+    if (!fs.existsSync(dest)) {
+      fs.copyFileSync(exe, dest);
+      try { fs.chmodSync(dest, 0o755); } catch { /* Windows */ }
+    }
+    // Older copies go when nothing is running them (a running one cannot be
+    // deleted on Windows, and the unlink simply fails).
+    for (const f of fs.readdirSync(runDir)) {
+      if (f !== name && /^quiclime-\d+-\d+/.test(f)) { try { fs.unlinkSync(path.join(runDir, f)); } catch { /* in use */ } }
+    }
+    return dest;
+  } catch { return exe; }
+}
+
+/**
+ * Read a detached helper's log as it is written: each JSON line is an
+ * event, anything else is its own logging. Calls onEvent, and once with
+ * { type: "stopped" } when the process is gone. Returns stop().
+ */
+function follow({ pid, logFile, onEvent, fromEnd = false, onOther }) {
+  let pos = 0, held = "", done = false;
+  if (fromEnd) { try { pos = fs.statSync(logFile).size; } catch { pos = 0; } }
+  const read = () => {
+    let size = 0;
+    try { size = fs.statSync(logFile).size; } catch { return; }
+    if (size < pos) pos = 0;                      // started again over it
+    if (size === pos) return;
+    const fd = fs.openSync(logFile, "r");
+    try {
+      const buf = Buffer.alloc(size - pos);
+      fs.readSync(fd, buf, 0, buf.length, pos);
+      pos = size;
+      held += buf.toString("utf8");
+    } finally { fs.closeSync(fd); }
+    const lines = held.split(/\r?\n/);
+    held = lines.pop();
+    for (const l of lines) {
+      const t = l.trim();
+      if (!t) continue;
+      let ev = null;
+      try { ev = JSON.parse(t); } catch { if (onOther) onOther(t); continue; }
+      try { if (onEvent) onEvent(ev); } catch { /* a listener's problem */ }
+    }
+  };
+  const tick = setInterval(() => {
+    if (done) return;
+    read();
+    if (!alive(pid)) {
+      read();
+      done = true;
+      clearInterval(tick);
+      try { if (onEvent) onEvent({ type: "stopped", code: null }); } catch { }
+    }
+  }, 400);
+  if (tick.unref) tick.unref();
+  read();
+  return () => { done = true; clearInterval(tick); };
+}
+
+function stopPid(pid) {
+  if (!pid) return;
+  try { process.kill(pid); } catch { /* already gone */ }
+}
+
+/**
+ * share(), detached. Resolves with { domain, relay, address, pid, logFile,
+ * close } once a hostname is assigned. A helper too old to know --detached
+ * exits at once with nothing said; that rejects with code "NO_DETACH" so the
+ * caller can fall back to the attached kind.
+ */
+function shareDetached({ localPort, relay, onEvent, runDir, logFile, readyTimeoutMs = 25000, exe: given } = {}) {
+  return new Promise((resolve, reject) => {
+    const orig = given || sidecarPath();
+    if (!orig) { reject(new Error("The part of the launcher that talks to e4mc is not installed in this copy.")); return; }
+    if (!localPort) { reject(new Error("There is no local port to share")); return; }
+    if (!relay || !relay.host || !relay.port) { reject(new Error("No e4mc relay to dial")); return; }
+    const exe = given ? given : runnableCopy(orig, runDir);
+    let settled = false, saidAnything = false;
+    const problems = [];
+    fs.mkdirSync(path.dirname(logFile), { recursive: true });
+    const out = fs.openSync(logFile, "w");
+    let child;
+    try {
+      child = spawn(exe, ["--relay", `${relay.host}:${relay.port}`, "--local-port", String(localPort), "--detached"],
+        { detached: true, stdio: ["ignore", out, out], windowsHide: true });
+    } catch (err) { fs.closeSync(out); reject(new Error(`The e4mc helper would not start: ${err.message}`)); return; }
+    fs.closeSync(out);
+    child.on("error", (err) => { if (!settled) { settled = true; reject(new Error(`The e4mc helper would not start: ${err.message}`)); } });
+    child.unref();
+    const pid = child.pid;
+    const close = () => { stopFollow(); stopPid(pid); };
+    const stopFollow = follow({
+      pid, logFile,
+      onOther: (t) => { saidAnything = true; problems.push(t); },
+      onEvent: (ev) => {
+        if (ev.type !== "stopped") saidAnything = true;
+        try { if (onEvent) onEvent(ev); } catch { }
+        if (ev.type === "domain" && ev.domain && !settled) {
+          settled = true;
+          resolve({ domain: ev.domain, relay, address: ev.domain, pid, logFile, close, stopFollow });
+        }
+        if (ev.type === "error" && !settled) { settled = true; close(); reject(new Error(ev.error || "e4mc could not be reached")); }
+        if (ev.type === "stopped" && !settled) {
+          settled = true;
+          const e = new Error(saidAnything ? `The e4mc helper stopped: ${problems.slice(-3).join(" / ")}` : "The e4mc helper stopped at once");
+          if (!saidAnything) e.code = "NO_DETACH";
+          reject(e);
+        }
+      },
+    });
+    const timer = setTimeout(() => { if (!settled) { settled = true; close(); reject(new Error("e4mc did not assign a hostname in time")); } }, readyTimeoutMs);
+    if (timer.unref) timer.unref();
+  });
+}
+
 /**
  * Everything needed to point a name of our own at an e4mc hostname.
  *
@@ -225,5 +370,5 @@ async function resolveTarget(domain, resolver) {
   return out;
 }
 
-export { available, sidecarPath, pickRelay, share, resolveTarget };
-export default { available, sidecarPath, pickRelay, share, resolveTarget };
+export { available, sidecarPath, pickRelay, share, shareDetached, follow, stopPid, alive, resolveTarget };
+export default { available, sidecarPath, pickRelay, share, shareDetached, follow, stopPid, alive, resolveTarget };

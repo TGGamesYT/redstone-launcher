@@ -95,8 +95,7 @@
     /* The look is `.tabstrip` in server.css. */
     .srv-tabs { margin-bottom: 10px; }
     .srv-tab { cursor: pointer; }
-    .srv-devtoggle { display:flex; align-items:center; gap:6px; margin:0 0 0 auto; padding:0 10px; font-size:12.5px; cursor:pointer;
-      border-radius:var(--border-radius); background:rgba(255,255,255,0.05); white-space:nowrap; }
+
     .srv-panel { display: none; flex: 1; min-height: 0; }
     .srv-panel.active { display: flex; flex-direction: column; }
     /* Console mirrors the instance Logs view (themed, selectable text) rather
@@ -315,11 +314,6 @@
           <button id="srvOpenModsFolder"><i class="material-icons" style="font-size:16px;vertical-align:middle;">folder</i> Open folder</button>
           <!-- Only shown when something can actually be updated. -->
           <button id="srvModsUpdateAll" style="display:none;"></button>
-          <!-- Developer mode only: whether this server hot-swaps something you
-               are building into it, with the mods (or plugins) it is about. -->
-          <label id="dDevMods" class="srv-devtoggle" style="display:none;" title="Hot-swap a jar you are building into this server">
-            <input type="checkbox" id="srvDevModsEnable"> <span id="dDevModsLabel">Dev mods</span>
-          </label>
           <button id="srvDevMods" style="display:none;"><i class="material-icons" style="font-size:16px;vertical-align:middle;">construction</i> Manage dev mods</button>
         </div>
         <ul id="srvModsList" style="list-style:none; margin:0; padding:0; flex:1; min-height:0; overflow-y:auto;"></ul>
@@ -807,8 +801,34 @@
       try { if (window.LauncherPlugins) await window.LauncherPlugins.ready; } catch { }
       if (!(window.InstanceSettings && window.NewInstance)) return openServerModal(srv);
       $('dMenu').classList.remove('open');
+      // The Developer tab, as an instance's settings have it.
+      const extraTabs = [];
+      const devOn = !!(await ipcRenderer.invoke('get-setting', 'devMode').catch(() => false));
+      if (devOn && srvContentDir(srv)) {
+        let dm = null;
+        try { dm = await ipcRenderer.invoke('devmod:get', { type: 'server', id: srv.name }); } catch { }
+        const word = srvContentDir(srv) === 'plugins' ? 'plugin' : 'mod';
+        extraTabs.push({ id: 'dev', label: 'Developer', build: (el) => {
+          const f = document.createElement('div'); f.className = 'ni-form'; el.appendChild(f);
+          const row = document.createElement('label');
+          row.className = 'ni-switch';
+          row.innerHTML = '<input type="checkbox"><span class="ni-sw-body"><span class="t"></span><span class="d"></span></span>';
+          row.querySelector('.t').textContent = `Dev ${word}s`;
+          row.querySelector('.d').textContent = `Hot-swap a locally built ${word}; adds a Dev ${word}s button to the ${word === 'plugin' ? 'Plugins' : 'Mods'} tab.`;
+          const cb = row.querySelector('input');
+          cb.checked = !!(dm && dm.enabled);
+          cb.onchange = async () => {
+            dm = { ...(dm || {}), enabled: cb.checked };
+            await ipcRenderer.invoke('devmod:setEnabled', { type: 'server', id: srv.name, enabled: cb.checked });
+            refreshDevMods();
+          };
+          f.appendChild(row);
+          const h = document.createElement('div'); h.className = 'hint'; h.textContent = 'This applies straight away.';
+          f.appendChild(h);
+        } });
+      }
       window.InstanceSettings.open({
-        kind: 'server', profile: srv,
+        kind: 'server', profile: srv, extraTabs,
         onSave: async (st) => {
           const type = st.loader || 'vanilla';
           const version = st.version || srv.version;
@@ -1361,39 +1381,21 @@
       ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
     }
 
-    // Dev mods, asked the way an instance asks.
-    //
-    // A switch per server on its Mods (or Plugins) tab, beside the things it
-    // is about, shown with developer mode on; Manage appears once THIS server
-    // has said yes. It spent a while in the server's three-dot menu, which is
-    // for doing things to the server, not for a setting of one of its tabs --
-    // and a server with no mods or plugins has nowhere to hot-swap a jar into
-    // anyway, so it needs no other home.
+    // Dev mods, asked the way an instance asks: a "Dev mods" switch on the
+    // Developer tab of the server's settings (with developer mode on), and on
+    // its Mods / Plugins tab only the Manage button, once THIS server has
+    // said yes.
     async function refreshDevMods() {
       if (!selectedServer) return;
       const devOn = !!(await ipcRenderer.invoke('get-setting', 'devMode'));
-      const row = $('dDevMods'), enableCb = $('srvDevModsEnable'), manageBtn = $('srvDevMods');
-      if (!row || !enableCb || !manageBtn) return;
-      // A server with nowhere to put a jar cannot hot-swap one into it.
-      row.style.display = (devOn && srvContentDir(selectedServer)) ? '' : 'none';
-      // A plugin being worked on is the same arrangement as a mod being
-      // worked on -- a folder that builds a jar, hot-swapped in -- so it is
-      // the same tool, called what it is on this server.
-      $('dDevModsLabel').textContent = `Dev ${srvWord()}s`;
+      const manageBtn = $('srvDevMods');
+      if (!manageBtn) return;
       manageBtn.innerHTML = `<i class="material-icons" style="font-size:16px;vertical-align:middle;">construction</i> Manage dev ${srvWord()}s`;
       const dm = await ipcRenderer.invoke('devmod:get', { type: 'server', id: selectedServer.name });
       if (!selectedServer) return;
-      enableCb.checked = !!(dm && dm.enabled);
-      manageBtn.style.display = (devOn && enableCb.checked) ? '' : 'none';
+      manageBtn.style.display = (devOn && srvContentDir(selectedServer) && dm && dm.enabled) ? '' : 'none';
       manageBtn.onclick = () => openDevModsModal('server', selectedServer.name, () => loadServerMods());
     }
-    $('srvDevModsEnable').onchange = async () => {
-      if (!selectedServer) return;
-      await ipcRenderer.invoke('devmod:setEnabled',
-        { type: 'server', id: selectedServer.name, enabled: $('srvDevModsEnable').checked });
-      await refreshDevMods();
-      loadServerMods();
-    };
 
     async function loadServerMods() {
       if (!selectedServer) return;
