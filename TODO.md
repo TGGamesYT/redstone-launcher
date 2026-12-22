@@ -9,6 +9,24 @@ started.
 
 ---
 
+## 0. Round 114
+
+- [x] **CurseForge projects that do not allow downloads by other apps.** When
+  CurseForge would not name a link, the install just failed ("Failed",
+  "Unavailable", or a modpack quietly missing those mods). Now each such file is
+  queued and a window says so: "Open its page" goes to the file's download page
+  on CurseForge, and the launcher watches the Downloads folder. It takes the file
+  once it has finished: no .crdownload/.part beside it, size steady, and the size
+  and fingerprint CurseForge has for it. A "(1)" copy counts. "Select the
+  file…" takes it from anywhere, and says so if it is not that file. Covered:
+  modpack installs (carry on, the rest fetched by hand), the mod browser, the
+  CurseForge project page, worlds, and what a new instance is made from or has
+  added. A CurseForge modpack file itself offers its page and the Import route.
+  (The page link is `<project page>/download/<fileId>`. CurseForge blocks
+  automated requests, so it was not opened from here.)
+- [ ] Grouping: instances in the list, and an instance's content per type;
+  groups collapse and hide; content groups switch on and off together.
+
 ## 0. Round 113
 
 - [x] **Dragging the render turned it the wrong way.** The angle went up as the

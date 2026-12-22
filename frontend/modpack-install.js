@@ -155,8 +155,16 @@
           if (!url) {
             goBtn.disabled = false;
             goBtn.textContent = 'Install';
-            return uiAlert((r && r.error)
-              || 'CurseForge would not hand out a download link for that file.', 'Nothing to install');
+            // The pack's author does not allow downloads from other apps. It
+            // is still a file: downloaded from its page, it imports like any
+            // pack file.
+            const page = `https://www.curseforge.com/projects/${encodeURIComponent(file.cf.projectID)}`;
+            const go = window.uiConfirm
+              ? await window.uiConfirm('This modpack does not allow downloads from other apps, so CurseForge will not hand it to the launcher. Download it from its page, then import the file (New instance > Import > A pack or an instance file).',
+                { title: 'Download it yourself', ok: 'Open its page' })
+              : confirm('This modpack does not allow downloads from other apps. Open its page to download it?');
+            if (go) { try { require('electron').shell.openExternal(page); } catch { window.open(page); } }
+            return;
           }
         }
         // The caller may want a last page before anything is downloaded --

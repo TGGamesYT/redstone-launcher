@@ -537,9 +537,13 @@
       const loaderOk = installType !== 'mod' || want === 'vanilla' || !named.length || named.includes(want);
       return versionOk && loaderOk;
     }
-    async function cfUrlFor(modId, fileId, fileName) {
-      const r = await ipcRenderer.invoke('curseforge:downloadUrl', { projectID: modId, fileID: fileId, fileName });
-      return (r && r.success) ? r.url : null;
+    // `manual`: where it was going, so a file whose author has switched off
+    // downloads by other apps is queued to be downloaded by hand instead
+    // (curse-manual.js) -- answered as { manual: true }.
+    async function cfUrlFor(modId, fileId, fileName, manual) {
+      const r = await ipcRenderer.invoke('curseforge:downloadUrl', { projectID: modId, fileID: fileId, fileName, manual });
+      if (r && r.success) return r.url;
+      return r && r.manual ? { manual: true } : null;
     }
     async function installCfToInstance(proj, btn) {
       btn.textContent = "Installing...";
@@ -552,7 +556,11 @@
         // newest one at all, when none names this version.
         const pick = fits[0] || (installType !== 'mod' ? files.sort((a, b) => new Date(b.fileDate) - new Date(a.fileDate))[0] : null);
         if (!pick) { btn.textContent = "Unavailable"; return; }
-        const url = await cfUrlFor(proj.id, pick.id, pick.fileName);
+        const url = await cfUrlFor(proj.id, pick.id, pick.fileName, {
+          title: proj.title, where: installInstance.name,
+          dest: { server: !!installInstance.isServer, id: installInstance.id, projectType: installType },
+        });
+        if (url && url.manual) { btn.textContent = "Download it yourself"; btn.title = "Its author does not allow downloads from other apps: see the window that opened"; btn.disabled = false; btn.onclick = () => window.top.CurseManual && window.top.CurseManual.show(); return; }
         if (!url) { btn.textContent = "Failed"; btn.disabled = false; return; }
         const result = await ipcRenderer.invoke("mod-download", {
           server: !!installInstance.isServer, id: installInstance.id, fileUrl: url, projectType: installType,
@@ -598,7 +606,9 @@
         const files = res.ok ? ((await res.json()).data || []) : [];
         const pick = files.slice().sort((a, b) => new Date(b.fileDate) - new Date(a.fileDate))[0];
         if (!pick) { btn.textContent = "Unavailable"; return; }
-        const url = await cfUrlFor(proj.id, pick.id, pick.fileName);
+        const url = await cfUrlFor(proj.id, pick.id, pick.fileName,
+          { title: proj.title, where: into.name, dest: { server: false, id: into.id, projectType: 'world' } });
+        if (url && url.manual) { btn.textContent = "Download it yourself"; btn.disabled = false; btn.onclick = () => window.top.CurseManual && window.top.CurseManual.show(); return; }
         const r = url ? await ipcRenderer.invoke('world:installFromUrl', { profileId: into.id, url }) : { success: false, error: 'No download' };
         if (r && r.success) {
           btn.textContent = "Installed";

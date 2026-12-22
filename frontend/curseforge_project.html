@@ -89,10 +89,10 @@ const { ipcRenderer, shell } = require('electron');
 // and the main process falls back to the derived CDN path -- so ask it rather
 // than hitting the proxy directly from here, and show the reason when there
 // genuinely isn't one.
-async function cfDownloadUrl(projectID, fileID, fileName) {
+async function cfDownloadUrl(projectID, fileID, fileName, manual) {
   try {
-    const r = await ipcRenderer.invoke('curseforge:downloadUrl', { projectID, fileID, fileName });
-    return (r && r.success) ? { url: r.url } : { url: null, error: r && r.error };
+    const r = await ipcRenderer.invoke('curseforge:downloadUrl', { projectID, fileID, fileName, manual });
+    return (r && r.success) ? { url: r.url } : { url: null, error: r && r.error, manual: !!(r && r.manual) };
   } catch (e) {
     return { url: null, error: e.message || String(e) };
   }
@@ -370,8 +370,15 @@ async function openInstallScreenCF(mod) {
       (async () => {
         const fileUrl = (await cfDownloadUrl(mod.id, compatibleFile.id, compatibleFile.fileName)).url;
         if (!fileUrl) {
-          installBtn.textContent = "Unavailable";
-          installBtn.disabled = true;
+          // Its author does not allow downloads from other apps: it can still
+          // be fetched by hand, and the launcher puts it in place.
+          installBtn.textContent = "Download it yourself";
+          installBtn.title = "This project does not allow downloads from other apps";
+          installBtn.onclick = async () => {
+            await cfDownloadUrl(mod.id, compatibleFile.id, compatibleFile.fileName,
+              { title: mod.name, where: p.name, dest: { server: false, id: p.id, projectType: selectedType } });
+            installBtn.textContent = "Waiting for the download…";
+          };
           return;
         }
 
@@ -491,10 +498,11 @@ async function openInstallScreenCF(mod) {
         installBtn.textContent = "Installing...";
         installBtn.disabled = true;
 
-        const dlRes2 = await cfDownloadUrl(mod.id, matchedFile.id, matchedFile.fileName);
+        const dlRes2 = await cfDownloadUrl(mod.id, matchedFile.id, matchedFile.fileName,
+          { title: mod.name, where: s.name, dest: { server: true, id: s.name, projectType: selectedType } });
         const fileUrl = dlRes2.url;
         if (!fileUrl) {
-          installBtn.textContent = "Failed";
+          installBtn.textContent = dlRes2.manual ? "Waiting for the download…" : "Failed";
           installBtn.title = dlRes2.error || "";
           return;
         }

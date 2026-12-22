@@ -3802,14 +3802,180 @@ async function getDownloadUrl(projectID, fileID, fileName) {
 
 // One place for the renderer to ask, instead of three copies of the same fetch
 // to the proxy with no fallback and no error to show the user.
-ipcMain.handle("curseforge:downloadUrl", async (event, { projectID, fileID, fileName }) => {
+ipcMain.handle("curseforge:downloadUrl", async (event, { projectID, fileID, fileName, manual }) => {
   const url = await getDownloadUrl(projectID, fileID, fileName);
   if (url) return { success: true, url };
+  // Told where it was going: then it can still get there, by hand.
+  if (manual && manual.dest) {
+    const key = await queueManualCurse({ projectID, fileID, fileName, title: manual.title, dest: manual.dest, where: manual.where });
+    return { success: false, manual: true, key, error: "This project does not allow downloads from other apps. Download it from its page and the launcher will pick it up." };
+  }
   return {
     success: false,
     // The overwhelmingly common cause, and one the user can act on.
     error: "CurseForge won't hand out a download link for this file — the author has usually disabled third-party downloads. Get it from the CurseForge website instead.",
   };
+});
+
+// ── CurseForge files that can only be downloaded by hand ─────────────────────
+//
+// An author can switch off third-party downloads, and then CurseForge will not
+// name a link for the file at all: the only way to it is the website, in a
+// browser, by a person. So that is what happens. The file is put on a list,
+// the user is told which and why, and offered its page; the launcher watches
+// the Downloads folder, and when the file is there and finished -- no
+// .crdownload or .part beside it, its size steady, the size and fingerprint
+// CurseForge has for it -- it is copied to where it was going. Or the user
+// points at it themselves, wherever it ended up.
+const manualCurse = new Map();      // key -> item
+let _manualTimer = null;
+const _manualSeen = new Map();      // path -> "size:mtime" last tick
+
+function manualCurseList() {
+  return [...manualCurse.values()].map(i => ({
+    key: i.key, title: i.title, fileName: i.fileName, page: i.page, state: i.state,
+    where: i.where || null, error: i.error || null, size: i.fileLength || null,
+  }));
+}
+function tellManualCurse() { sendEverywhere("curse-manual", manualCurseList()); }
+
+/** Queue a file for downloading by hand. `dest` is { dir } or { server, id, projectType }. */
+async function queueManualCurse({ projectID, fileID, fileName, title, dest, where }) {
+  const key = `${projectID}:${fileID}:${dest && (dest.dir || `${dest.server ? "s" : "i"}${dest.id}/${dest.projectType}`)}`;
+  if (manualCurse.has(key) && manualCurse.get(key).state === "waiting") return key;
+  const item = { key, projectID, fileID, fileName: fileName || null, title: title || null, dest, where: where || null, state: "waiting", at: Date.now() };
+  manualCurse.set(key, item);
+  // What CurseForge knows about the file and the project: the name to look
+  // for, its size and fingerprint to be sure, and the page to send the user to.
+  try {
+    const r = await fetch(`${WORKER_URL}/files?projectID=${encodeURIComponent(projectID)}`, { signal: AbortSignal.timeout(10000) });
+    const f = r.ok ? ((await r.json()).data || []).find(x => String(x.id) === String(fileID)) : null;
+    if (f) { item.fileName = f.fileName; item.fileLength = f.fileLength || null; item.fingerprint = f.fileFingerprint || null; }
+  } catch { /* by name alone */ }
+  try {
+    const m = await getModInfo(projectID);
+    if (!item.title) item.title = m.name;
+    const site = m.links && m.links.websiteUrl;
+    if (site) item.page = `${site.replace(/\/$/, "")}/download/${fileID}`;
+  } catch { /* no page to offer */ }
+  if (!item.page) item.page = `https://www.curseforge.com/projects/${projectID}`;
+  if (!item.title) item.title = item.fileName || `CurseForge file ${fileID}`;
+  tellManualCurse();
+  watchDownloads();
+  return key;
+}
+
+function manualDestDir(dest) {
+  if (dest.dir) return dest.dir;
+  const base = dest.server ? path.join(dataDir, "servers", String(dest.id)) : instanceRoot(dest.id);
+  const folder = (!dest.server && dest.projectType === "datapack") ? "datapacks" : getTypeFolder(dest.projectType || "mod");
+  return path.join(base, folder);
+}
+
+function installManualCurse(item, src) {
+  // A world is a zipped save, unpacked into the saves folder.
+  if (item.dest.projectType === "world" && !item.dest.server && !item.dest.dir) {
+    importWorldInto(item.dest.id, src);
+    item.state = "done";
+    tellManualCurse();
+    sendEverywhere("mods-changed", { type: "instance", id: item.dest.id });
+    return;
+  }
+  const dir = manualDestDir(item.dest);
+  fs.mkdirSync(dir, { recursive: true });
+  const name = item.fileName || path.basename(src);
+  fs.copyFileSync(src, path.join(dir, name));
+  const type = item.dest.projectType;
+  if (!item.dest.dir && (type === "mod" || type === "plugin")) { try { replaceSameModId(dir, name); } catch { } }
+  if (item.dest.server && type === "resourcepack") {
+    try { const cfg = loadPackCfg(item.dest.id); if (!cfg.order.includes(name)) { cfg.order.push(name); savePackCfg(item.dest.id, cfg); } } catch { }
+  }
+  item.state = "done";
+  item.installedFrom = src;
+  tellManualCurse();
+  if (item.dest.id != null) sendEverywhere("mods-changed", { type: item.dest.server ? "server" : "instance", id: item.dest.id });
+}
+
+/** Is this file the one CurseForge has? By size, then by fingerprint. */
+function isTheCurseFile(item, file) {
+  try {
+    const st = fs.statSync(file);
+    if (item.fileLength && st.size !== item.fileLength) return false;
+    if (item.fingerprint) return Number(getFingerprint(file)) === Number(item.fingerprint);
+    return true;
+  } catch { return false; }
+}
+
+function watchDownloads() {
+  if (_manualTimer) return;
+  _manualTimer = setInterval(() => {
+    const waiting = [...manualCurse.values()].filter(i => i.state === "waiting" && i.fileName);
+    if (!waiting.length) { clearInterval(_manualTimer); _manualTimer = null; _manualSeen.clear(); return; }
+    let dir;
+    try { dir = app.getPath("downloads"); } catch { return; }
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch { return; }
+    const busy = new Set(names.filter(n => /\.(crdownload|part|download|opdownload|tmp)$/i.test(n)).map(n => n.replace(/\.(crdownload|part|download|opdownload|tmp)$/i, "")));
+    for (const item of waiting) {
+      const ext = path.extname(item.fileName), base = item.fileName.slice(0, -ext.length || undefined);
+      // The name, or the name the browser gave a second copy: "x (1).jar".
+      const re = new RegExp(`^${escapeRe(base)}(?: \\(\\d+\\))?${escapeRe(ext)}$`, "i");
+      for (const n of names.filter(n => re.test(n))) {
+        if (busy.has(n)) continue;
+        const full = path.join(dir, n);
+        let sig;
+        try { const st = fs.statSync(full); sig = `${st.size}:${st.mtimeMs}`; } catch { continue; }
+        // Unchanged since the last look: finished being written.
+        const was = _manualSeen.get(full);
+        _manualSeen.set(full, sig);
+        if (was !== sig) continue;
+        if (!isTheCurseFile(item, full)) continue;
+        try { installManualCurse(item, full); } catch (e) { item.error = e.message; tellManualCurse(); }
+        break;
+      }
+    }
+  }, 1500);
+}
+
+ipcMain.handle("curse-manual:list", () => manualCurseList());
+ipcMain.handle("curse-manual:open", async (event, { key } = {}) => {
+  const item = manualCurse.get(key);
+  if (!item) return { success: false };
+  await shell.openExternal(item.page);
+  return { success: true };
+});
+ipcMain.handle("curse-manual:pick", async (event, { key, force } = {}) => {
+  const item = manualCurse.get(key);
+  if (!item) return { success: false, error: "Nothing waiting" };
+  const win = BrowserWindow.fromWebContents(event.sender) || undefined;
+  let downloads; try { downloads = app.getPath("downloads"); } catch { }
+  const r = await dialog.showOpenDialog(win, {
+    title: `Where is ${item.fileName || item.title}?`,
+    defaultPath: downloads && item.fileName ? path.join(downloads, item.fileName) : downloads,
+    properties: ["openFile"],
+  });
+  if (r.canceled || !r.filePaths || !r.filePaths[0]) return { success: false, canceled: true };
+  const file = r.filePaths[0];
+  if (!force && !isTheCurseFile(item, file)) {
+    return { success: false, mismatch: true, file, error: `That is not ${item.fileName}: it is not the file CurseForge has for this.` };
+  }
+  try { installManualCurse(item, file); return { success: true }; }
+  catch (e) { return { success: false, error: e.message }; }
+});
+ipcMain.handle("curse-manual:useAnyway", (event, { key, file } = {}) => {
+  const item = manualCurse.get(key);
+  if (!item || !file) return { success: false };
+  try { installManualCurse(item, file); return { success: true }; } catch (e) { return { success: false, error: e.message }; }
+});
+ipcMain.handle("curse-manual:skip", (event, { key } = {}) => {
+  const item = manualCurse.get(key);
+  if (item) { item.state = "skipped"; tellManualCurse(); }
+  return { success: true };
+});
+ipcMain.handle("curse-manual:clear", () => {
+  for (const [k, i] of manualCurse) if (i.state !== "waiting") manualCurse.delete(k);
+  tellManualCurse();
+  return { success: true };
 });
 
 // Pick an image and hand back a data: URL. The wrap-an-image mode opens its file
@@ -4180,7 +4346,15 @@ async function curseforgeImport(zipPath, onProgress, hooks) {
         // to build a path from.
         const known = (modInfo.latestFiles || []).find(f => String(f.id) === String(fileObj.fileID));
         const url = await getDownloadUrl(fileObj.projectID, fileObj.fileID, known && known.fileName);
-        if (!url) throw new Error("CurseForge would not hand out a download link for this file");
+        if (!url) {
+          // Downloads by other apps switched off: the user fetches it by hand
+          // (queueManualCurse), and the install carries on without waiting.
+          queueManualCurse({ projectID: fileObj.projectID, fileID: fileObj.fileID, fileName: known && known.fileName,
+            title: modInfo.name, dest: { dir: targetFolder }, where: newProfile && newProfile.name }).catch(() => { });
+          cfDone++;
+          if (typeof onProgress === "function") onProgress(cfDone, cfList.length, `mod ${cfDone}/${cfList.length}`);
+          continue;
+        }
         const fileName = path.basename(url.split("?")[0]);
         const dest = path.join(targetFolder, fileName);
 
@@ -9616,6 +9790,12 @@ async function installExtras(profile, extras, progress) {
         }).sort(newest);
         const pick = fits[0] || (type !== "mod" ? files.slice().sort(newest)[0] : null);
         if (pick) fileUrl = await getDownloadUrl(x.id, pick.id, pick.fileName);
+        if (pick && !fileUrl && type !== "world") {
+          queueManualCurse({ projectID: x.id, fileID: pick.id, fileName: pick.fileName, title: x.title,
+            dest: { server: false, id: profile.id, projectType: type }, where: profile.name }).catch(() => { });
+          progress && progress(++done, extras.length, x.title || "");
+          continue;
+        }
       } else {
         const q = `?game_versions=${encodeURIComponent(JSON.stringify([profile.version]))}`
           + (type === "mod" ? `&loaders=${encodeURIComponent(JSON.stringify([profile.loader]))}`

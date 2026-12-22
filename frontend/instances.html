@@ -2125,7 +2125,9 @@
       return (file && file.url) ? { url: file.url, version: first } : null;
     }
 
-    async function curseforgeModUrl(projectId, version, loader, type = 'mod') {
+    // `manual`: where the file is going, so one its author will not let other
+    // apps download is queued to be fetched by hand (curse-manual.js).
+    async function curseforgeModUrl(projectId, version, loader, type = 'mod', manual = null) {
       // CurseForge has no version/loader filter on this endpoint: it lists
       // every file with its game versions, and the loader is in that same
       // list as a word rather than a number.
@@ -2146,7 +2148,8 @@
         ? files.slice().sort((a, b) => new Date(b.fileDate) - new Date(a.fileDate))[0] : null);
       if (!pick) return null;
       const r = await ipcRenderer.invoke('curseforge:downloadUrl',
-        { projectID: projectId, fileID: pick.id, fileName: pick.fileName });
+        { projectID: projectId, fileID: pick.id, fileName: pick.fileName, manual });
+      if (r && r.manual) return { manual: true, file: pick };
       return (r && r.success) ? { url: r.url, file: pick } : null;
     }
     const cfUrl = async (modId, fileId, fileName) => {
@@ -2223,9 +2226,12 @@
                 continue;
               }
               const got = x.source === 'curseforge'
-                ? await curseforgeModUrl(x.id, newProfile.version, newProfile.loader, x.type)
+                ? await curseforgeModUrl(x.id, newProfile.version, newProfile.loader, x.type,
+                  { title: x.title, where: newProfile.name, dest: { server: false, id: newProfile.id, projectType: x.type || 'mod' } })
                 : await modrinthModUrl(x.id, newProfile.version, newProfile.loader, x.type);
               if (!got) { missed.push(x.title); continue; }
+              // Queued to be downloaded by hand: counted as on its way.
+              if (got.manual) { done++; continue; }
               // A world is a zipped save, unpacked into the saves folder.
               const r = x.type === 'world'
                 ? await ipcRenderer.invoke('world:installFromUrl', { profileId: newProfile.id, url: got.url })
@@ -2247,9 +2253,12 @@
       if (from) {
         try {
           const got = from.source === 'curseforge'
-            ? await curseforgeModUrl(from.curseId, newProfile.version, newProfile.loader)
+            ? await curseforgeModUrl(from.curseId, newProfile.version, newProfile.loader, 'mod',
+              { title: newProfile.name, where: newProfile.name, dest: { server: false, id: newProfile.id, projectType: 'mod' } })
             : await modrinthModUrl(from.projectId, newProfile.version, newProfile.loader);
-          if (got) {
+          if (got && got.manual) {
+            if (window.notify) window.notify('That mod has to be downloaded by hand: see the window that opened', 'info');
+          } else if (got) {
             await ipcRenderer.invoke('mod-download', {
               server: false, id: newProfile.id, fileUrl: got.url, projectType: 'mod',
             });
