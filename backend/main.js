@@ -36,6 +36,7 @@ import credits from './credits.js';
 import git from './git.js';
 import githubAuth from './github-auth.js';
 import genderMod from './gender-mod.js';
+import localMods from './local-mods.js';
 import totem from './totem.js';
 import AdmZip from 'adm-zip';
 import Store from 'electron-store';
@@ -18072,6 +18073,76 @@ ipcMain.handle("files:pickLocal", async (event, opts = {}) => {
     files.push({ path: f, name: path.basename(f), title: path.basename(f).replace(/\.(jar|zip)$/i, ""), ...k });
   }
   return { files, unknown };
+});
+// What picked mod files can be made into an instance around: the Minecraft
+// versions each says it takes, its own icon, and -- when it is a file
+// Modrinth (by sha1) or CurseForge (by fingerprint) knows -- that project and
+// every version and loader it has builds for, so a version the file itself
+// does not take can still be offered and filled from there.
+async function localFileInfo(file) {
+  const out = { path: file, name: null, icon: null, mc: null, versions: null, remote: null };
+  let zip = null, bytes = null;
+  try { bytes = fs.readFileSync(file); zip = new AdmZip(bytes); } catch { return out; }
+  try { Object.assign(out, localMods.readModMeta(zip)); } catch { /* nothing declared */ }
+  const manifest = await getVersionManifest();
+  const releases = manifest ? manifest.versions.filter(v => v.type === "release").map(v => v.id) : [];
+  if (out.mc && releases.length) out.versions = releases.filter(v => localMods.mcAccepts(out.mc, v));
+  const kind = localKindOf(file);
+  const ownLoaders = (kind && kind.loaders) || null;
+  const sha1 = crypto.createHash("sha1").update(bytes).digest("hex");
+  const signal = () => AbortSignal.timeout(8000);
+  try {
+    const r = await fetch(`https://api.modrinth.com/v2/version_file/${sha1}?algorithm=sha1`, { signal: signal() });
+    if (r.ok) {
+      const v = await r.json();
+      const [pr, vr] = await Promise.all([
+        fetch(`https://api.modrinth.com/v2/project/${v.project_id}`, { signal: signal() }),
+        fetch(`https://api.modrinth.com/v2/project/${v.project_id}/version`, { signal: signal() }),
+      ]);
+      const proj = pr.ok ? await pr.json() : {};
+      const all = vr.ok ? await vr.json() : [];
+      const fits = all.filter(x => !ownLoaders || !(x.loaders || []).length || (x.loaders || []).some(l => ownLoaders.includes(l)));
+      out.remote = {
+        source: "modrinth", id: v.project_id, title: proj.title || null, icon: proj.icon_url || null,
+        versions: [...new Set(fits.flatMap(x => x.game_versions || []))],
+        loaders: [...new Set(fits.flatMap(x => x.loaders || []))],
+      };
+    }
+  } catch { /* on to CurseForge */ }
+  if (!out.remote) {
+    try {
+      const fp = getFingerprint(file);
+      const r = await fetch(`${WORKER_URL}/fingerprints`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fingerprints: [fp] }), signal: signal(),
+      });
+      const m = r.ok ? ((await r.json())?.data?.exactMatches || [])[0] : null;
+      const modId = m && (m.id || (m.file && m.file.modId));
+      if (modId) {
+        const fr = await fetch(`${WORKER_URL}/files?projectID=${encodeURIComponent(modId)}`, { signal: signal() });
+        const files = fr.ok ? ((await fr.json()).data || []) : [];
+        const gv = (f) => (f.gameVersions || []).map(String);
+        const named = (f) => gv(f).filter(x => !/^\d/.test(x)).map(x => x.toLowerCase());
+        const fits = files.filter(f => !ownLoaders || !named(f).length || named(f).some(l => ownLoaders.includes(l)));
+        let title = null, icon = null;
+        try {
+          const mr = await fetch(`${WORKER_URL}/mods?modId=${encodeURIComponent(modId)}`, { headers: { accept: "application/json" }, signal: signal() });
+          if (mr.ok) { const d = (await mr.json()).data || {}; title = d.name || null; icon = (d.logo && (d.logo.thumbnailUrl || d.logo.url)) || null; }
+        } catch { /* named after the file */ }
+        out.remote = {
+          source: "curseforge", id: String(modId), title, icon,
+          versions: [...new Set(fits.flatMap(f => gv(f).filter(x => /^\d/.test(x))))],
+          loaders: [...new Set(fits.flatMap(named))],
+        };
+      }
+    } catch { /* known nowhere */ }
+  }
+  return out;
+}
+ipcMain.handle("files:localInfo", async (event, { paths } = {}) => {
+  const list = (Array.isArray(paths) ? paths : []).map(p => path.resolve(String(p || ""))).filter(p => localPicked.has(p));
+  const infos = await Promise.all(list.map(p => localFileInfo(p).catch(() => ({ path: p }))));
+  return { files: infos };
 });
 // Into the instance that has now been made, each where its kind goes.
 ipcMain.handle("instance:addLocalFiles", async (event, { profileId, files } = {}) => {

@@ -4932,7 +4932,7 @@
               e.stopPropagation();
               window.Remod.open({
                 type: "instance", id: profile.id, tab: tabName, filename: p.filename,
-                onSaved: () => refresh(),
+                onSaved: () => refresh(), button: ed,
               });
             };
             actions.appendChild(ed);

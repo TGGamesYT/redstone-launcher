@@ -9,6 +9,29 @@ started.
 
 ---
 
+## 0. Round 112
+
+- [x] **Remod: the edit button could be clicked again while a big mod was
+  still unpacking.** Nothing stopped it, so each click opened another. Remod.open
+  now runs one at a time, and the button is disabled with a spinner until the
+  editor shows.
+- [x] **Making an instance from mod files: only versions they run on, their
+  online builds, their icons.** The version step used to offer every version.
+  Each picked file is now read for the Minecraft range it declares
+  (fabric.mod.json / quilt / mods.toml / mcmod.info), plus its in-file icon. It
+  is also looked up on Modrinth by sha1, or on CurseForge by fingerprint. The
+  versions offered are what every mod runs on, its own file or a build of its
+  project. A file that does not take the version picked is swapped for that
+  project's build. The icon picker offers each file's own icon, and the
+  project's too.
+- [x] **The same "from files" on the Modded page.** There is now a button beside
+  the search, for instances and servers.
+- [ ] Icon editor: shadow that does not move the centring (a toggle); default
+  light from halfway up, front left; "This version" renders with every option;
+  zooming out in framing; snaps to the render's and render+shadow's middle;
+  cast shadows for item renders; turning the render, with snaps; render lag
+  on tilt/turn.
+
 ## 0. Round 111
 
 - [x] **Friend window: cape physics and the gender model.** The shell never

@@ -771,8 +771,79 @@
       window.notify(`Not added -- ${server ? 'for players, not a server' : 'a server plugin'}: ${wrong.map(f => f.title).join(', ')}`, 'error');
     }
     files = files.filter(fits);
+    // What each mod says it runs on, its own icon, and the Modrinth or
+    // CurseForge project it is a build of, when it is one.
+    const mods = files.filter(f => f.type === 'mod' || f.type === 'resourcepack' || f.type === 'shader');
+    if (mods.length) {
+      if (window.notify) window.notify(`Reading ${mods.length === 1 ? mods[0].title : mods.length + ' files'}…`, 'info');
+      const info = await ipcRenderer.invoke('files:localInfo', { paths: mods.map(f => f.file) }).catch(() => null);
+      const by = new Map(((info && info.files) || []).map(i => [i.path, i]));
+      for (const f of mods) {
+        const i = by.get(f.file) || [...by.values()].find(x => x && x.path && x.path.replace(/\\/g, '/').endsWith('/' + String(f.file).split(/[\\/]/).pop()));
+        if (!i) continue;
+        if (i.name) f.title = i.name;
+        f.icon = i.icon || (i.remote && i.remote.icon) || null;
+        // Both, when the file and its project look different.
+        if (i.icon && i.remote && i.remote.icon) f.altIcon = i.remote.icon;
+        f.ownVersions = Array.isArray(i.versions) ? i.versions : null;
+        f.remote = i.remote || null;
+      }
+    }
     return files;
   }
+
+  // What a set of picked files can be made into: the Minecraft versions and
+  // loaders every mod among them runs on -- its own file, or failing that a
+  // build of the same project on Modrinth or CurseForge, which is then what
+  // goes in instead (see swapForVersion). null where nothing limits it.
+  function localLimits(picked) {
+    const mods = picked.filter(f => f.type === 'mod');
+    let versions = null, loaders = null;
+    const meet = (a, b) => (a === null ? b : b === null ? a : a.filter(x => b.includes(x)));
+    for (const f of mods) {
+      const own = f.ownVersions;
+      const remote = f.remote && f.remote.versions && f.remote.versions.length ? f.remote.versions : null;
+      const vs = own && remote ? [...new Set([...own, ...remote])] : (own || remote || null);
+      versions = meet(versions, vs);
+      const ownL = Array.isArray(f.loaders) && f.loaders.length ? f.loaders : null;
+      const remL = f.remote && f.remote.loaders && f.remote.loaders.length ? f.remote.loaders : null;
+      const ls = ownL && remL ? [...new Set([...ownL, ...remL])] : (ownL || remL || null);
+      loaders = meet(loaders, ls);
+    }
+    return {
+      ...(versions && versions.length ? { supportedVersions: versions } : {}),
+      ...(loaders && loaders.length ? { supportedLoaders: loaders } : {}),
+    };
+  }
+
+  // A picked file the version it is going into does not take: its project's
+  // build for that version instead, from wherever the file was found.
+  function swapForVersion(extras, version) {
+    return extras.map((x) => {
+      if (!x || !x.local || !x.remote || !Array.isArray(x.ownVersions)) return x;
+      if (x.ownVersions.includes(String(version))) return x;
+      return { source: x.remote.source, id: x.remote.id, type: x.type, title: x.title, icon: x.icon, instead: x.file };
+    });
+  }
+
+  // Pick mods (and the rest) on this computer and go on to the version and
+  // loader pages, limited to what they run on. Offered on the Import page
+  // and, beside the search, on the Modded one.
+  async function startFromLocalFiles(opts, back, close) {
+    const server = opts.target === 'server';
+    const picked = await pickLocalFiles(server);
+    if (!picked.length) return;
+    if (close) close();
+    const lim = localLimits(picked);
+    if (server && picked.some(f => f.type === 'plugin') && !picked.some(f => f.type === 'mod')) {
+      lim.supportedLoaders = ['paper', 'purpur', 'folia', 'spigot', 'bukkit'];
+    }
+    buildFlow(server ? opts : { ...opts, target: 'instance' }, back, { extras: picked, ...lim });
+  }
+  const filesAction = (opts, back) => ({
+    icon: 'folder_open', label: 'From files on this computer',
+    onClick: (close) => startFromLocalFiles(opts, back, close),
+  });
 
   // ── A new server: the same cards as an instance's ────────────────────────
   // Modded (a modpack, plugin or mod), Custom (by hand), Import (files on
@@ -786,7 +857,7 @@
       {
         name: 'Modded', sub: 'A modpack, a plugin or a mod from Modrinth or CurseForge.',
         icon: 'assets/loaders/fabric.png',
-        go: () => { close(); openSearch({ ...opts, onBack: reopen }); },
+        go: () => { close(); openSearch({ ...opts, onBack: reopen, extraActions: [filesAction(opts, () => openSearch({ ...opts, onBack: reopen }))] }); },
       },
       {
         name: 'Custom', sub: 'Pick the version, what it runs and the rest yourself.',
@@ -805,19 +876,9 @@
         icon: 'folder_open',
         title: 'Mods, plugins and worlds from this computer',
         desc: 'Mod or plugin jars, worlds or data packs: pick them, then the version and what the server runs, and they are copied in.',
-        onClick: async () => {
-          const picked = await pickLocalFiles(true);
-          if (!picked.length) return;
-          close();
-          // Plugins want a plugin server, mods a loader -- and when the mods
-          // say which loaders, only those.
-          const plugins = picked.some(f => f.type === 'plugin');
-          const sets = picked.filter(f => f.type === 'mod' && Array.isArray(f.loaders) && f.loaders.length).map(f => f.loaders);
-          const common = sets.length ? sets.reduce((a, b) => a.filter(x => b.includes(x))) : null;
-          const only = plugins && !picked.some(f => f.type === 'mod') ? ['paper', 'purpur', 'folia', 'spigot', 'bukkit']
-            : common && common.length ? common : null;
-          buildFlow(opts, openImport, { extras: picked, ...(only ? { supportedLoaders: only } : {}) });
-        },
+        // Plugins want a plugin server, mods a loader -- and only the
+        // versions and loaders the mods run on.
+        onClick: () => startFromLocalFiles(opts, openImport, close),
       });
       row(list, {
         icon: 'folder_zip',
@@ -933,7 +994,7 @@
         go: () => { close(); openImportKinds(); },
       },
     ];
-    function openModded() { openSearch({ ...opts, onBack: reopen }); }
+    function openModded() { openSearch({ ...opts, onBack: reopen, extraActions: [filesAction({ ...opts, target: 'instance' }, openModded)] }); }
     // Import: a file -- a .mrpack, a CurseForge pack, or a Prism / MultiMC
     // instance (one that runs unsup is kept up to date by unsup itself at
     // every launch) -- or an instance from another launcher on this
@@ -944,18 +1005,7 @@
         icon: 'folder_open',
         title: 'Mods and packs from this computer',
         desc: 'Mod jars, resource packs, shader packs, data packs, worlds or schematics: pick them, then the version and loader, and they are copied in.',
-        onClick: async () => {
-          const picked = await pickLocalFiles();
-          if (!picked.length) return;
-          close();
-          // Only the loaders every picked mod is for, when they say.
-          const sets = picked.filter(f => f.type === 'mod' && Array.isArray(f.loaders) && f.loaders.length).map(f => f.loaders);
-          const common = sets.length ? sets.reduce((a, b) => a.filter(x => b.includes(x))) : null;
-          buildFlow({ ...opts, target: 'instance' }, openImportKinds, {
-            extras: picked,
-            ...(common && common.length ? { supportedLoaders: common } : {}),
-          });
-        },
+        onClick: () => startFromLocalFiles({ ...opts, target: 'instance' }, openImportKinds, close),
       });
       row(list, {
         icon: 'folder_zip',
@@ -1759,7 +1809,10 @@
       const projects = [];
       if (opts.pack && pre.icon) projects.push({ name: pre.name || 'The pack', icon: pre.icon, from: true });
       for (const c of coming) projects.push(ref(c, c.why === 'base'));
-      for (const x of extras) projects.push(ref(x, false));
+      for (const x of extras) {
+        projects.push(ref(x, false));
+        if (x.altIcon) projects.push({ ...ref(x, false), icon: x.altIcon, name: `${x.title} (${x.remote && x.remote.source === 'curseforge' ? 'CurseForge' : 'Modrinth'})` });
+      }
       window.IconPicker.open({ version, projects, onPick: (d) => { icon = d; showIcon(d); } });
     };
 
@@ -2166,7 +2219,7 @@
           keepProjectUpdated: keepProject,
         } : {}),
         ...(packProject ? { keepProjectUpdated: keepProject } : {}),
-      }, extras.length ? { ...pre, extras: extras.slice() } : pre);
+      }, extras.length ? { ...pre, extras: swapForVersion(extras, version) } : pre);
     };
     actions.appendChild(make);
     setTimeout(() => name.focus(), 0);

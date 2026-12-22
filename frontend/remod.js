@@ -21,6 +21,9 @@
       .rm-modal .rm-scroll { flex:1; min-height:0; overflow-y:auto; padding-right:4px; }
       .rm-modal .rm-files { flex:1; min-height:0; display:none; }
       .rm-modal .modal-actions { flex:0 0 auto; margin-top:12px; }
+      @keyframes rm-spin { to { transform: rotate(360deg); } }
+      .rm-spin { display:inline-block; animation: rm-spin 0.9s linear infinite; }
+      button.rm-busy { cursor: progress; }
       .rm-row { display:flex; flex-direction:column; gap:4px; margin-bottom:10px; }
       .rm-row label { font-size:12px; opacity:0.8; }
       .rm-row input, .rm-row textarea { width:100%; box-sizing:border-box; }
@@ -78,13 +81,41 @@
     return '';
   }
 
+  // A big archive takes a while to unpack before the editor can show, and the
+  // edit button stays clickable meanwhile: one open at a time, and the button
+  // that asked says it is working.
+  let opening = null;
+
   window.Remod = {
-    // { type:'instance'|'server', id, tab, filename, onSaved }
-    async open(opts) {
+    // { type:'instance'|'server', id, tab, filename, onSaved, button }
+    open(opts) {
+      if (opening) return opening;
       ensureStyle();
-      const info = await ipcRenderer.invoke('remod:open', {
-        type: opts.type, id: opts.id, tab: opts.tab, filename: opts.filename,
-      });
+      const btn = opts && opts.button;
+      let was = null;
+      if (btn) {
+        was = { html: btn.innerHTML, disabled: btn.disabled, title: btn.title };
+        btn.disabled = true;
+        btn.classList.add('rm-busy');
+        btn.title = 'Opening…';
+        btn.innerHTML = '<i class="material-icons rm-spin">autorenew</i>';
+      }
+      const done = () => {
+        opening = null;
+        if (btn && was) { btn.innerHTML = was.html; btn.disabled = was.disabled; btn.title = was.title; btn.classList.remove('rm-busy'); }
+      };
+      opening = this._open(opts, done).catch((e) => { done(); throw e; });
+      return opening;
+    },
+
+    async _open(opts, ready) {
+      ensureStyle();
+      let info;
+      try {
+        info = await ipcRenderer.invoke('remod:open', {
+          type: opts.type, id: opts.id, tab: opts.tab, filename: opts.filename,
+        });
+      } finally { ready(); }
       if (!info || info.error) {
         if (window.uiAlert) await uiAlert((info && info.error) || 'Could not open that file', { title: 'Remod' });
         return false;

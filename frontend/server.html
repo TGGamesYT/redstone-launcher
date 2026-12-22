@@ -1505,7 +1505,7 @@
             ev.stopPropagation();
             window.Remod.open({
               type: 'server', id: selectedServer.name, tab: srvDir(), filename: e.name,
-              onSaved: () => loadServerMods(),
+              onSaved: () => loadServerMods(), button: ed,
             });
           };
           li.appendChild(ed);
