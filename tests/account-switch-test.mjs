@@ -94,6 +94,20 @@ check("its shadow and name tag shrink and grow with it", [ex.has, ex.follow], [[
 check("it winds up the other way first, and springs round to the front on the way back in", [ex.windup, ex.past], [true, true]);
 check("with Bob's skin asked for", await p.evaluate(() => window.__skinAsked.at(-1)), "bbbb");
 check("and Bob's friends, without a reload", await p.evaluate(() => [...document.querySelectorAll(".hs-friends-body .t")].map(t => t.textContent)), ["BobFriend", "BobFriend2"]);
+// Turned away when the switch starts -- the player itself and the view --
+// the new one still comes in centred, facing the front.
+await p.evaluate(() => {
+  const SA = window.SkinAnimations; const real = SA.swap;
+  SA.swap = (v, change, o) => {
+    v.playerWrapper.rotation.y = 0.9;
+    const r = v.camera.position.length();
+    v.camera.position.set(Math.sin(1.1) * r, 0, Math.cos(1.1) * r); v.controls.update();
+    return real(v, change, o).finally(() => { window.__centred = [+v.playerWrapper.rotation.y.toFixed(3), +Math.atan2(v.camera.position.x, v.camera.position.z).toFixed(3)]; });
+  };
+});
+await p.evaluate(() => { window.__acc = 1; window.__fire("selected-player-changed", 1); });
+await p.waitForTimeout(2500);
+check("turned away when it starts, the new player still comes in centred, facing front", await p.evaluate(() => window.__centred), [0, 0]);
 check("no page errors (home)", errs.filter(e => !/WebGL|context/i.test(e)), []);
 await p.close();
 

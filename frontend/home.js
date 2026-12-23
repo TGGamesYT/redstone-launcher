@@ -1028,6 +1028,8 @@
             momentum: physics,
             returnAfter: settles ? (Number(seg.settleAfter) || 3500) : null,
           });
+          // The account swap puts it back to the front through this.
+          v._physics = phys;
           onGone(node, () => { try { phys.stop(); } catch { /* gone */ } });
         } catch { /* a drag with no weight behind it, then */ }
       }

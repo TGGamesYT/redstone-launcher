@@ -9,6 +9,18 @@ started.
 
 ---
 
+## 0. Round 122
+
+- [x] **After an account swap the new player came back at the old angle.**
+  The swap spun back in to the rotation the player had when it started, and
+  left the view wherever it had been turned. Now, while the player is
+  shrunk to nothing, the view is put back to the front at once
+  (orbitPhysics.snapHome, which also stops any spin or return under way). The
+  new player comes in centred, facing forward. The home page's render now
+  hands its physics to the swap the way the skins page's does
+  (viewer._physics). account-switch-test turns both the player and the view
+  before a switch: it got 0.9 and 1.1 back before, and 0 and 0 now.
+
 ## 0. Round 121
 
 - [x] **Let go of, a small card floated on for a while.** Leaving a card

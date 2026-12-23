@@ -1152,6 +1152,21 @@
       restingFor: () => (restingSince ? nowMs() - restingSince : 0),
       // Bring it home now, without waiting.
       home() { cancelReturn(); homing = true; startLoop(); },
+      // Put it home at once, with nothing still moving: for when nobody can
+      // see it go there (the account swap, while the player is shrunk away).
+      snapHome() {
+        stopLoop(); cancelReturn();
+        homing = false; spinEnd = null; half();
+        velTheta = velPhi = 0; lastTheta = lastPhi = null;
+        try {
+          const r = v.camera.position.length() || 1;
+          camFromSpherical(v.camera.position, 0, HOME_PHI, r);
+          v.controls.target.set(0, 0, 0);
+          v.controls.update();
+        } catch { }
+        reportSpin(0);
+        if (!hovering) restingSince = nowMs();
+      },
       // Spin it as a flick would, `turns` turns on from wherever it would
       // have stopped anyway, slowing on the flick's own friction and stopping
       // exactly facing the front. Already turning, it carries on the way it
@@ -1428,7 +1443,7 @@
     const reduced = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } })();
     if (reduced) return Promise.resolve(change && change());
     const setScale = scaler(viewer, w);
-    const base = w.rotation.y;
+    let base = w.rotation.y;
     const MAX = 0.3;                         // rad a frame: under the limbs' JUMP
     // The arms, the cape and the head on the home page and the skins page
     // react to the rate they are told (setSpin), not to the model's own
@@ -1466,6 +1481,19 @@
         setScale(s);
         return s > 0;
       });
+      // Gone: put the view back to the front, so the new player comes in
+      // centred and facing forward -- not at whatever angle the old one had
+      // been turned to when the swap started.
+      try {
+        if (viewer._physics && viewer._physics.snapHome) viewer._physics.snapHome();
+        else if (viewer.camera && viewer.controls) {
+          const r = viewer.camera.position.length() || 1;
+          camFromSpherical(viewer.camera.position, 0, HOME_PHI, r);
+          viewer.controls.target.set(0, 0, 0);
+          viewer.controls.update();
+        }
+      } catch { }
+      base = 0;
       try { if (change) await change(); } catch { /* the old one comes back */ }
       // In: the other way round, growing, a spring bringing it to the front.
       // Starting three radians round at 0.22 a frame, this spring brings it
