@@ -9,6 +9,26 @@ started.
 
 ---
 
+## 0. Round 121
+
+- [x] **Let go of, a small card floated on for a while.** Leaving a card
+  coasted it on its own momentum with only friction until it had nearly
+  stopped, and only then started the spring home. It now goes straight onto
+  the spring, starting from the speed it had.
+- [x] **…and the spring threw it back.** With the coast gone it showed: the
+  pull grows with the distance, and a hovered card can be half a turn from
+  the front, so it came back at up to 20 rad/s (measured 6 from where the
+  test lets go). This was the "goes back too fast" of the last rounds. The
+  pull now stops growing past 0.4 rad. From half a turn out it peaks near 7
+  rad/s and takes about 2.4 s instead of 2.1. Inside 0.4 rad, where it swings
+  and settles, the spring is unchanged.
+- [x] **Hovered again while swinging back, it coasted the wrong way.**
+  Hovered, the coast had only friction, so a card caught going back towards
+  the front at several rad/s kept going that way for two seconds before the
+  hover spin took it. A hovered card now also has a pull towards the hover
+  spin's speed. It stops in about 0.4 s and eases up into the hover spin. A
+  fling faster than the hover spin still bleeds off as before.
+
 ## 0. Round 120
 
 - [x] **Hovered and left, a small card lost its turn, then went on the same

@@ -274,6 +274,8 @@
   // the front again -- it just comes to rest. The pull is not made any
   // stronger there: a stiffer one (tried in Round 117) snapped the last bit in.
   const LAND_ZONE = 0.06, LAND_SPEED = 0.01;
+  const PULL_REACH = 0.4;      // rad; see easeHome
+  const HOVER_DRIVE = 0.06;    // per frame; see cardFreeSpin
   const LAND_DAMP = 0.78;
   const CARD_MAX_VEL = 0.8;     // see MAX_VEL in skin-animations.js
   const CARD_FPS = 60;
@@ -357,6 +359,13 @@
         const cur = camSpherical(cam.position);
         const home = L.home ? L.home.phi : Math.PI / 2;
         L.velTheta *= Math.pow(CARD_SPIN_DAMP, k);
+        // Hovered, the hover spin is driving it: a pull toward that speed on
+        // top of the friction. With friction alone, a card hovered again
+        // while it swung back towards the front coasted on that way for a
+        // couple of seconds before the hover spin got it. A fling faster than
+        // the hover spin still bleeds off as before; this only matters when
+        // it is slower or going the other way.
+        if (opts.handoff) L.velTheta += (-AUTO_RATE - L.velTheta) * HOVER_DRIVE * k;
         if (opts.handoff && L.velTheta <= 0 && -L.velTheta <= AUTO_RATE) {
           const from = -L.velTheta / AUTO_RATE;
           L.velTheta = 0;
@@ -456,7 +465,14 @@
           if (!L.landing && Math.abs(dT) + Math.abs(dP) < LAND_ZONE
               && Math.abs(L.velTheta) + Math.abs(L.velPhi) < LAND_SPEED) L.landing = true;
           const K = HOME_SPRING, D = L.landing ? LAND_DAMP : HOME_DAMP;
-          L.velTheta = (L.velTheta + dT * K * k) * Math.pow(D, k);
+          // The pull stops growing past PULL_REACH. A hovered card can be
+          // half a turn from the front when it is let go of, and a pull that
+          // keeps growing with the distance threw it back at up to 20 rad/s
+          // -- "goes back too fast". Capped, it comes back at a third of that;
+          // inside PULL_REACH, which is where it swings and settles, the
+          // spring is exactly what it was.
+          const pullT = Math.max(-PULL_REACH, Math.min(PULL_REACH, dT));
+          L.velTheta = (L.velTheta + pullT * K * k) * Math.pow(D, k);
           L.velPhi = (L.velPhi + dP * K * k) * Math.pow(D, k);
           // The arms and the cape react to the turn home too -- they were
           // told nothing here, so a card coming back did it with its limbs
@@ -696,9 +712,12 @@
         }
       } catch { }
       if (!L.freeRaf && Math.abs(L.velTheta || 0) < AUTO_RATE) L.velTheta = -AUTO_RATE * Math.max(0, Math.min(1, L.v.autoRotateSpeed || 0));
-      // Let whatever the drag gave it play out — turning on, slowing down and
-      // levelling its own pitch — and only then ease back to the front.
-      cardFreeSpin(L, holder, () => easeHome(L, holder));
+      // Straight onto the spring home, with the speed it had. It used to
+      // coast first -- turning on, slowly bleeding off -- and only then come
+      // home, which read as floating on for a while after the pointer left.
+      // The spring carries the speed itself: it runs on a little the way it
+      // was going, swings back and settles. easeHome stops any coast.
+      easeHome(L, holder);
     });
   }
 

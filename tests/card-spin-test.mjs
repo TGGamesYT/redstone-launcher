@@ -30,7 +30,7 @@ const code = [
   line(anim, "const LEVEL_PULL ="), line(anim, "const LEVEL_FULL ="), line(anim, "const LEVEL_DAMP ="), line(anim, "const SPIN_DAMP ="),
   line(anim, "const levelPull ="), fnA(anim, "function camSpherical("), fnA(anim, "function camFromSpherical("),
   line(page, "const PITCH_LIMIT ="), line(page, "const MIN_POLAR ="), line(page, "const MAX_POLAR ="),
-  line(page, "const CARD_SPIN_DAMP ="), line(page, "const CARD_MAX_VEL ="), line(page, "const CARD_FPS ="),
+  line(page, "const CARD_SPIN_DAMP ="), line(page, "const HOVER_DRIVE ="), line(page, "const CARD_MAX_VEL ="), line(page, "const CARD_FPS ="),
   line(page, "const AUTO_RATE ="), line(page, "const nowMs ="), fnA(page, "function cardFrames("),
   fnA(page, "function resumeHoverSpin("), fnA(page, "function cardFreeSpin("),
   "return { cardFreeSpin, resumeHoverSpin, AUTO_RATE, camSpherical };",

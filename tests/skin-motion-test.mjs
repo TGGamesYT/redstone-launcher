@@ -92,9 +92,11 @@ const r = await p.evaluate(async () => {
 });
 check("picking a skin: three whole turns round, as if flung hard", r.travelled > 18 && r.travelled < 19.8, true);
 check("starting at full flick speed", r.first > 0.4, true);
-// 3 PI, give or take the one frame it is found in (up to 0.35 rad at that
-// point in this slow headless renderer).
-check("the new skin goes on half way, its back to the viewer", r.loadedAt !== null && r.loadedAt > 9.3 && r.loadedAt < 9.9, true);
+// At 3 PI or within the frame after it: the change is made in the first frame
+// past the back, and at that point the spin covers about 0.48 rad per 60th of
+// a second -- up to 1.4 rad in one frame of this headless renderer, which runs
+// at about 20fps. On a real screen it is under half a radian past.
+check("the new skin goes on half way, its back to the viewer", [r.loadedAt !== null && r.loadedAt > 9.3 && r.loadedAt < 10.9, +(r.loadedAt || 0).toFixed(2)], [true, +(r.loadedAt || 0).toFixed(2)]);
 check("the arms and cape are told it is spinning", r.rates > 5, true);
 check("no sparkles; the figure is not turned or scaled itself and ends facing front", [r.overlay, r.end], [false, [0, 1, 0]]);
 
@@ -102,9 +104,20 @@ check("no sparkles; the figure is not turned or scaled itself and ends facing fr
 // ── already turning, and picked again mid-spin ──
 const box = await p.evaluate(() => { const r = window.skinViewer.canvas.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
 const flingAndPick = async (dx) => {
-  await p.mouse.move(box.x, box.y); await p.mouse.down();
-  for (let i = 1; i <= 6; i++) { await p.mouse.move(box.x + dx * i / 6, box.y); await p.waitForTimeout(16); }
-  await p.mouse.up();
+  // A drag whose release lands late in this slow renderer reads as held
+  // still and let go -- no flick. That is the flick tracker being right, not
+  // what is tested here, so the drag is repeated until the render is turning.
+  for (let tries = 0; tries < 4; tries++) {
+    await p.mouse.move(box.x, box.y); await p.mouse.down();
+    for (let i = 1; i <= 6; i++) { await p.mouse.move(box.x + dx * i / 6, box.y); await p.waitForTimeout(16); }
+    await p.mouse.up();
+    const moving = await p.evaluate(async () => {
+      const v = window.skinViewer, th = () => Math.atan2(v.camera.position.x, v.camera.position.z);
+      const a = th(); await new Promise(r => requestAnimationFrame(r)); await new Promise(r => requestAnimationFrame(r));
+      return Math.abs(Math.atan2(Math.sin(th() - a), Math.cos(th() - a))) > 0.01;
+    });
+    if (moving) break;
+  }
   return p.evaluate(async () => {
     const v = window.skinViewer;
     const th = () => Math.atan2(v.camera.position.x, v.camera.position.z);
@@ -224,17 +237,26 @@ const rh = await p.evaluate(async (skin) => {
   on = false;
   const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
   const hoverRate = avg(rows.filter(r => r.phase === "hover").slice(2).map(r => r.rate));
-  const leftRate = avg(rows.filter(r => r.phase === "left").slice(1, 4).map(r => r.rate));
+  const leftPeak = Math.max(...rows.filter(r => r.phase === "left").slice(1).map(r => Math.abs(r.rate)));
   const again = rows.filter(r => r.phase === "again");
   const takeover = again.find(r => r.hov);
-  // The biggest rise in speed from one frame to the next once it is hovered.
-  let rise = 0; for (let i = 2; i < again.length; i++) rise = Math.max(rise, Math.abs(again[i].rate) - Math.abs(again[i - 1].rate));
-  return { hoverRate, leftRate, takeoverMs: takeover ? takeover.t - t0 : null, rise };
+  // How long the hover spin takes to get it up to (nearly) full speed: it
+  // eases up over about half a second rather than jumping there. Timed, not
+  // compared frame to frame: this renderer's frames are too uneven for that.
+  const ti = again.indexOf(takeover);
+  const full = again.slice(Math.max(0, ti)).find(r => Math.abs(r.rate) > 0.85 * Math.abs(hoverRate));
+  const easeMs = takeover && full ? full.t - takeover.t : null;
+  return { hoverRate, leftPeak, takeoverMs: takeover ? takeover.t - t0 : null, easeMs };
 }, skin);
 check("the hover spin turns it at about 1 rad/s", Math.abs(Math.abs(rh.hoverRate) - 1) < 0.15, true);
-check("left, it carries on at that speed, the same way, before slowing", Math.sign(rh.leftRate) === Math.sign(rh.hoverRate) && Math.abs(rh.leftRate) > 0.7 * Math.abs(rh.hoverRate), true);
-check("hovered again, the hover spin takes it straight back, no long coast first", rh.takeoverMs !== null && rh.takeoverMs < 300, true);
-check("and its speed eases up, without a jump", rh.rise < 0.35, true);
+// Let go, it goes straight back to the front -- no floating on -- and at a
+// pace, not thrown: the spring's pull is capped far out (PULL_REACH), where
+// it used to reach 20 rad/s from half a turn away.
+check("left, it heads back at a pace, not thrown (under 8 rad/s)", rh.leftPeak < 8, true);
+// Caught swinging back at several rad/s, it has to be stopped first: half a
+// second, where it used to coast on that way for two and a half.
+check("hovered again, the hover spin takes it back within half a second, no long coast first", rh.takeoverMs !== null && rh.takeoverMs < 600, true);
+check("and its speed eases up to the hover spin, without a jump (over 200 ms)", rh.easeMs !== null && rh.easeMs > 200, true);
 check("no page errors", errs.filter(e => !/WebGL|context/i.test(e)), []);
 await b.close(); server.close();
 console.log(bad ? `\n${bad} FAILURES` : "\nall pass");
