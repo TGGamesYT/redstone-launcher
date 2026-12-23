@@ -6,7 +6,8 @@
 //   there were made everything above it grow and shrink.
 // - On the creator's last page the instance does not exist yet, so the
 //   picker had none of the icons an existing instance shows: not the mod or
-//   pack it is made from, not what was added. They are handed in now.
+//   pack it is made from, not what was added. They are handed in now, what
+//   it is made from beside the version's own icon.
 import { chromium } from "playwright";
 import fs from "fs";
 
@@ -42,7 +43,10 @@ await p.evaluate((pix) => window.IconPicker.open({
 }), PIX);
 await p.waitForTimeout(400);
 const section = (sel) => p.$eval(sel, (w) => w.style.display === "none" ? null : [...w.querySelectorAll(".ip-cell")].map(c => c.title));
-check("what it is made from is under This project", await section("#ipProjectWrap"), ["Sodium"]);
+// Beside its version's own icon -- there is no separate "This project"
+// section any more: it only ever showed the same icon a second time.
+check("what it is made from is under This version", ((await section("#ipVersionWrap")) || []).filter(t => /made from/.test(t)), ["Sodium (made from)"]);
+check("and there is no separate This project section", await p.$("#ipProjectWrap"), null);
 check("what was added is under Mods and Resource packs, as on an instance that exists",
   [await section("#ipModsWrap"), await section("#ipPacksWrap")], [["JEI"], ["Faithful 32x"]]);
 

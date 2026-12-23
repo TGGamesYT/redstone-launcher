@@ -9,6 +9,34 @@ started.
 
 ---
 
+## 0. Round 123
+
+- [x] **Mobs from mods did not show up in the icon renderer.** Mob models
+  were only ever read out of the client jar, by running the game's
+  LayerDefinitions.createRoots, so a mod's mobs were never seen. They are
+  found in the instance's mod jars now (backend/mod-entities.js), two ways:
+  - GeckoLib models, on every version. GeckoLib keeps the model as a
+    Bedrock .geo.json, read and turned into the game's own model tree so the
+    same code draws it. GeckoLib draws a geometry as (x, 24 - y, z) of the
+    game's model space with rotations unchanged. Checked against the game's
+    pig, which ships in both formats, and on the real Mowzie's Mobs jar,
+    rendered (bluff, umvuthana, umvuthi, sculptor, elokosa). Only geometry
+    under an entity folder or wearing a textures/entity/ texture counts as a
+    mob, not the masks, staffs and boulders kept beside them.
+  - Models written in Java, the game's way, on 26.1 and later: a static
+    method returning a LayerDefinition, run by the same interpreter as the
+    game's, with the mod's classes in front of the client's. Before 26.1 a
+    Fabric mod names the game's classes in intermediary and the client jar
+    is obfuscated, and nothing maps between the two, so older versions get
+    only the GeckoLib ones. mod-entities-test compiles such a model and runs
+    it against the real 26.4.1 client.
+  The texture is the file named for the mob under the mod's textures. Other
+  files named for it in the same folder are offered as its skins.
+- [x] **"This project" showed the same icon as "This version".** A dev
+  instance's project icon and its dev mods' icons were already offered under
+  "This version" (icon:projectIcons), and also in a "This project" section
+  of their own. That section is gone.
+
 ## 0. Round 122
 
 - [x] **After an account swap the new player came back at the old angle.**

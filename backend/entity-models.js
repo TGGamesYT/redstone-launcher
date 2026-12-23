@@ -917,6 +917,12 @@ function buildNativeTable() {
 // The player's head, at texOffs(0, 0) on a 64x64 skin, lands exactly on the
 // skin's head squares, which is the check that this is the right way round.
 function boxUv(b) {
+  // A box that says where each face is on the texture, rather than being
+  // unwrapped from one corner: a Bedrock / GeckoLib model's per-face UVs
+  // (mod-entities.js). The regions are in the same terms as the unwrap's --
+  // pixels, [u0, v0, u1, v1], down already flipped -- and a face that is
+  // left out is not drawn.
+  if (b.faceUv) return b.faceUv;
   const { u, v, w, h, d } = b;
   const su = b.texScaleU || 1, sv = b.texScaleV || 1;
   const U = (n) => n / su, V = (n) => n / sv;
@@ -934,6 +940,7 @@ function boxUv(b) {
 // unwrap is 2(w+d) across and h+d down from (u, v) -- see boxUv -- against a
 // texture of texW x texH, after the box's own texture scale.
 function boxFits(b, texW, texH) {
+  if (b.faceUv) return true;
   const su = b.texScaleU || 1, sv = b.texScaleV || 1;
   const right = (b.u + 2 * (b.w + b.d)) / su;
   const bottom = (b.v + b.h + b.d) / sv;
@@ -1016,6 +1023,7 @@ function flatten(layer, poses) {
       // undoes it.
       const TURN = new Set(['north', 'south', 'east', 'west']);
       for (const dir of ['up', 'down', 'north', 'south', 'east', 'west']) {
+        if (!uv[dir]) continue;                  // a face the model leaves out
         let [u0, v0, u1, v1] = uv[dir];
         if (TURN.has(dir)) { [u0, v0, u1, v1] = [u1, v1, u0, v0]; }
         faces[SLOT[dir]] = {
@@ -1029,7 +1037,7 @@ function flatten(layer, poses) {
       if (b.mirror) {
         for (const dir of ['up', 'down', 'north', 'south']) {
           const f = faces[dir];
-          [f.uv[0], f.uv[2]] = [f.uv[2], f.uv[0]];
+          if (f) [f.uv[0], f.uv[2]] = [f.uv[2], f.uv[0]];
         }
         const w = faces.west, e = faces.east;
         faces.west = e; faces.east = w;

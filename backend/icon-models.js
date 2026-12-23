@@ -25,6 +25,7 @@ import { pathToFileURL } from 'url';
 import * as MA from './model-assets.js';
 import * as VI from './version-icons.js';
 import { EntityModels } from './entity-models.js';
+import { modEntityLayers } from './mod-entities.js';
 import { parseMappings, identityMappings } from './mc-mappings.js';
 
 const fsp = fs.promises;
@@ -865,8 +866,14 @@ export async function listModels({
       items.push({ kind: 'item', id: m.id, name: m.name, ns: m.ns, from: m.from });
     }
   }
-  // Every entity model is read out of the client jar's own classes, so there
-  // are no modded ones to list: with vanilla off there is nothing to show.
+  // The mobs the instance's mods add (mod-entities.js): GeckoLib models on
+  // any version, models written in Java on 26.1 and later.
+  if (want.has('entity') && modded && profileId != null) {
+    for (const [key, L] of await modEntitiesFor(st, version)) {
+      items.push({ kind: 'entity', id: 'entity:' + key, name: L.name, ns: L.ns, from: L.from });
+    }
+  }
+  // The game's own are read out of the client jar's classes.
   if (want.has('entity') && vanilla) {
     const ents = await entityLayers(version);
     for (const name of ents.keys()) {
@@ -1184,6 +1191,10 @@ export async function entityLayers(version) {
 // which is which -- so a saddle would otherwise end up on every pig.
 
 export async function describeEntity({ profileId, version, name, texture, textureFor, overrides }) {
+  // A mod's mob: "<ns>:<name>". The game's are bare names.
+  if (/^[a-z0-9_.-]+:/.test(String(name)) && !/^minecraft:/.test(String(name))) {
+    return describeModEntity({ profileId, version, name, texture, overrides });
+  }
   const both = await doubleChest({ profileId, version, name, texture, overrides })
     || await bedModel({ profileId, version, name, texture, textureFor, overrides })
     || await piecesModel({ profileId, version, name, texture, overrides });
@@ -1424,6 +1435,58 @@ export async function describeEntity({ profileId, version, name, texture, textur
     // cow is not quite a cow -- so that picking it brings that model too.
     variants,
     parts: groups.length > 1 ? groups : null,
+  };
+}
+
+// ── A mod's mobs ────────────────────────────────────────────────────────────
+// Worked out once per stack: a stack is rebuilt when the instance's mods
+// change (see STACK_TTL), and then so are these.
+const _modEntities = new WeakMap();
+async function modEntitiesFor(st, version) {
+  if (!st) return new Map();
+  if (_modEntities.has(st)) return _modEntities.get(st);
+  const p = (async () => {
+    try {
+      const clientJar = await jarSource(st.version || version);
+      return await modEntityLayers({ sources: st.models.sources, clientJar, log });
+    } catch (err) { log('icon models: mod entities: ' + (err && err.stack || err)); return new Map(); }
+  })();
+  _modEntities.set(st, p);
+  return p;
+}
+
+async function describeModEntity({ profileId, version, name, texture, overrides }) {
+  const st = await stackFor({ profileId, version, overrides });
+  const L = (await modEntitiesFor(st, version)).get(String(name));
+  if (!L) return { error: `no entity layer called ${name}` };
+  const tx = st.textures;
+  let url = null, texPath = null;
+  if (/^data:image\//.test(String(texture || ''))) { url = String(texture); texPath = url; }
+  const wanted = texture && !url ? [String(texture)] : [];
+  for (const p of [...wanted, ...L.textures.map(t => t.path)]) {
+    if (url) break;
+    const hit = await tx.get(p);
+    if (hit) { url = asDataUrl(hit.buf); texPath = p; }
+  }
+  if (!url) return { error: `no texture for ${name}` };
+  // Its other skins: files named for it and a little more ("_red", "_baby"),
+  // not the ones that merely share a word.
+  // Only from where its own texture is -- the same entity folder -- since
+  // the mod's GUI, boss bar and items are often named for the mob as well.
+  const dirOf = (p) => String(p).slice(0, String(p).lastIndexOf('/'));
+  const home = L.textures[0] ? dirOf(L.textures[0].path) : null;
+  const variants = L.textures.filter(t => dirOf(t.path) === home).slice(0, 12).map(t => ({
+    path: t.path, key: t.path,
+    label: t.path.split('/').pop().replace(/\.png$/, '').replace(/_/g, ' '),
+  }));
+  return {
+    kind: 'elements', space: L.blockSpace ? 'block' : 'entity',
+    elements: L.elements,
+    textures: { 0: { url, width: L.texWidth, height: L.texHeight, frames: 1 } },
+    rotY: L.blockSpace ? 0 : 180,
+    texture: texPath, layer: String(name),
+    variantKey: texPath, variants,
+    parts: null,
   };
 }
 
