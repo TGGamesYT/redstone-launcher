@@ -15691,6 +15691,11 @@ function pingMinecraft(host, port, timeout = 4000, sayHost = null) {
     });
     sock.on("timeout", () => done({ online: false }));
     sock.on("error", () => done({ online: false }));
+    // Accepted and then closed without an answer: neither a timeout nor an
+    // error follows that, so without this the ping never settled and the
+    // server stayed on "Pinging…" for good. (After an answer the promise is
+    // already settled and this changes nothing.)
+    sock.on("close", () => done({ online: false }));
   });
 }
 

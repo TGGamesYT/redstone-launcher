@@ -11,6 +11,12 @@ started.
 
 ## 0. Round 115
 
+- [x] **A server could stay on "Pinging…" for good.** One that accepted the
+  connection and closed it without answering fired neither `timeout` nor
+  `error`, so pingMinecraft never settled. It now also settles as offline on
+  `close` (the fix given with the report; tests/ping-close-test.mjs fails
+  without it).
+
 - [x] **Grouping: which instances were picked was unclear, and grid view
   showed no grouping at all.** A picked card had only a thin outline, which the
   card's own border and hover covered. In grid view a group was a small
