@@ -264,6 +264,14 @@
   // its own pitch level as it goes — the same as the big render — and only
   // then does it ease home.
   const CARD_SPIN_DAMP = 0.96;
+  // The spring that brings a card home. The big render's (HOME_SPRING 0.022,
+  // HOME_DAMP 0.94) is barely damped -- a damping ratio near 0.2 -- which on
+  // the big figure reads as weight, and on a card the size of a thumbnail
+  // read as wiggling: half a turn's overshoot each way before it settled.
+  // Stiffer and much more damped (a ratio near 0.6): it comes back, runs a
+  // little past, and is still.
+  const CARD_HOME_SPRING = 0.03;
+  const CARD_HOME_DAMP = 0.79;
   const CARD_MAX_VEL = 0.8;     // see MAX_VEL in skin-animations.js
   const CARD_FPS = 60;
 
@@ -345,7 +353,11 @@
         // until it is down to that speed; stopping it first, below the
         // usual threshold, made it hand over from a standstill.
         const handingOver = opts.handoff && L.velTheta < 0;
-        if (!handingOver && Math.abs(L.velTheta) + Math.abs(L.velPhi) < 0.004 && offP < 0.02) {
+        // Done when it is slower than a fraction of the hover spin, not a
+        // flat 0.004: the hover spin itself is under half that, so a card
+        // that had only been hovered counted as already stopped and never
+        // coasted at all.
+        if (!handingOver && Math.abs(L.velTheta) + Math.abs(L.velPhi) < AUTO_RATE * 0.15 && offP < 0.02) {
           L.spin.camRate = 0;
           done();
           return;
@@ -354,7 +366,7 @@
       L.freeRaf = requestAnimationFrame(step);
     };
     // Nothing to carry: go straight home.
-    if (Math.abs(L.velTheta) < 0.004 && Math.abs(L.velPhi) < 0.004) { done(); return; }
+    if (Math.abs(L.velTheta) < AUTO_RATE * 0.15 && Math.abs(L.velPhi) < AUTO_RATE * 0.15) { done(); return; }
     L.freeRaf = requestAnimationFrame(step);
   }
 
@@ -415,8 +427,12 @@
           const cur = camSpherical(cam.position);
           const dT = norm(L.home.theta - cur.theta);
           const dP = L.home.phi - cur.phi;
-          L.velTheta = (L.velTheta + dT * HOME_SPRING) * HOME_DAMP;
-          L.velPhi = (L.velPhi + dP * HOME_SPRING) * HOME_DAMP;
+          L.velTheta = (L.velTheta + dT * CARD_HOME_SPRING) * CARD_HOME_DAMP;
+          L.velPhi = (L.velPhi + dP * CARD_HOME_SPRING) * CARD_HOME_DAMP;
+          // The arms and the cape react to the turn home too -- they were
+          // told nothing here, so a card coming back did it with its limbs
+          // hanging still.
+          L.spin.camRate = -L.velTheta * CARD_FPS;
           const speed = Math.abs(L.velTheta) + Math.abs(L.velPhi);
           if (speed > 0.0015 || Math.abs(dT) > 0.01 || Math.abs(dP) > 0.01) {
             camFromSpherical(cam.position, cur.theta + L.velTheta, cur.phi + L.velPhi, L.home.dist);
@@ -424,6 +440,7 @@
           } else {
             camFromSpherical(cam.position, L.home.theta, L.home.phi, L.home.dist);
             L.velTheta = L.velPhi = 0;
+            L.spin.camRate = 0;
           }
           if (tgt.distanceTo(L.home.target) > 0.01) { tgt.lerp(L.home.target, 0.25); settled = false; }
           L.v.controls.update();
@@ -587,6 +604,7 @@
             L._dragWired = true;
             try {
               L.v.controls.addEventListener("start", () => {
+                L.dragging = true;
                 if (L.freeRaf) { cancelAnimationFrame(L.freeRaf); L.freeRaf = null; }
                 L.easing = false;
                 L.velTheta = L.velPhi = 0; L.lastTheta = L.lastPhi = null;
@@ -595,8 +613,14 @@
                 if (!L.flick && window.SkinAnimations && window.SkinAnimations.flickTracker) L.flick = window.SkinAnimations.flickTracker();
                 if (L.flick) { L.flick.reset(); try { const c = camSpherical(L.v.camera.position); L.flick.add(c.theta, c.phi); } catch { } }
               });
-              L.v.controls.addEventListener("change", () => { if (L.owner) sampleCardDrag(L); });
+              // Only a drag is measured. The coast and the spring home move the
+              // camera too and call controls.update(), which says "change" as
+              // well -- and measuring those overwrote the spring's own speed
+              // with a stale jump each time: the extra swings past the front
+              // a card made coming home. That was the wiggle.
+              L.v.controls.addEventListener("change", () => { if (L.owner && L.dragging) sampleCardDrag(L); });
               L.v.controls.addEventListener("end", () => {
+                L.dragging = false;
                 // Held still and let go is no flick; a fast drag is a fast one.
                 if (L.flick) { const o = L.flick.release(); L.velTheta = o.theta; L.velPhi = o.phi; }
                 // Still hovered: spin on from the flick and level out, but

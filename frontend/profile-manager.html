@@ -1712,7 +1712,7 @@
       const capeList = (profile.capes || []).filter(c => { if (seenCapes.has(c.id)) return false; seenCapes.add(c.id); return true; });
       // Sort by the launcher's remembered order (Mojang's own order isn't stable).
       let savedCapeOrder = [];
-      try { savedCapeOrder = (await ipcRenderer.invoke("capes:getOrder", { uuid })) || []; } catch { }
+      try { const got = await ipcRenderer.invoke("capes:getOrder", { uuid }); if (Array.isArray(got)) savedCapeOrder = got; } catch { }
       const capeRank = new Map(savedCapeOrder.map((id, i) => [String(id), i]));
       capeList.sort((a, b) => {
         const ra = capeRank.has(String(a.id)) ? capeRank.get(String(a.id)) : 1e9;
@@ -1771,8 +1771,14 @@
     // ---- Local selection (preview only, no Mojang until Apply) ----
     function selectSkin(skin) {
       pendingSelection = { id: skin.id, base64: skin.base64, variant: skin.variant, name: skin.name, pixelHash: skin.pixelHash };
-      if (window.skinViewer) window.skinViewer.loadSkin("data:image/png;base64," + skin.base64, { model: skin.variant === "slim" ? "slim" : "default" });
       refreshSelectionUI();
+      if (!window.skinViewer) return;
+      const put = () => window.skinViewer.loadSkin("data:image/png;base64," + skin.base64, { model: skin.variant === "slim" ? "slim" : "default" });
+      // A short turn and a burst of sparkles, the new skin on by the time it
+      // comes back round (SkinAnimations.sparkleSwap).
+      const SA = window.SkinAnimations;
+      if (SA && SA.sparkleSwap) SA.sparkleSwap(window.skinViewer, window.skinViewer.canvas, put);
+      else put();
     }
 
     // Highlight exactly ONE card: the pending selection if any, otherwise the

@@ -21,10 +21,19 @@ started.
 - [x] **The friends pill jumped to its new width**, and the running-instances
   pill beside it jumped with it. The pill's width now slides from the old to
   the new.
-- [ ] Skins page: picking a skin gives the main render a short spin with
-  sparkles before it changes.
-- [ ] Small skin renders: settling after a fling wiggles too much; a card only
-  hovered (not dragged) has no settling physics.
+- [x] **Picking a skin on the skins page.** The render turns a little over
+  a quarter, dipping slightly in size, with a burst of four-pointed sparkles
+  in the theme's colours. The new skin goes on at the middle of the turn, so
+  it is wearing it as it comes back round (SkinAnimations.sparkleSwap).
+- [x] **Small skin renders wiggled settling after a fling.** The spring home
+  called controls.update(), whose "change" event was wired to the drag
+  measurement. Each step overwrote the spring's speed with a stale jump: the
+  extra swings past the front. Only a real drag is measured now. The cards
+  also have their own, more damped spring (the big render's is barely damped).
+- [x] **A card only hovered had no settling physics.** The hover's spin was
+  handed on, but below a flat 0.004 cut-off, so it skipped the coast; and the
+  limbs were told nothing during the settle. The cut-offs are now relative to
+  the hover spin's speed, so it coasts. The arms and cape follow the turn home.
 
 ## 0. Round 115
 

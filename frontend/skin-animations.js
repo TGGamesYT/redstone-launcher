@@ -1371,8 +1371,95 @@
     })();
   }
 
+  // A new skin picked: a short turn -- a little over a quarter -- with a dip
+  // in size, sparkles bursting out round the figure, and the new skin put on
+  // at the middle of the turn, so it is wearing it as it comes back round.
+  // The sparkles are four-pointed stars in the theme's colours and white,
+  // drawn on a canvas laid over the render for the moment they last.
+  //   await SkinAnimations.sparkleSwap(viewer, canvas, async () => { ...loadSkin... })
+  function sparkleSwap(viewer, canvas, change, { duration = 520 } = {}) {
+    const w = viewer && (viewer.playerWrapper || viewer.playerObject);
+    const reduced = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } })();
+    if (!w || reduced) return Promise.resolve(change && change());
+    try { sparkles(canvas); } catch { /* the turn without the sparkles */ }
+    const base = w.rotation.y;
+    const TURN = Math.PI * 0.6;
+    const ease = (t) => 1 - Math.pow(1 - t, 3);
+    let changed = null;
+    return new Promise((res) => {
+      const t0 = performance.now();
+      const step = (now) => {
+        const t = Math.min(1, (now - t0) / duration);
+        // Out and back: turned away by the middle, home by the end.
+        const k = t < 0.5 ? ease(t * 2) : 1 - ease((t - 0.5) * 2);
+        w.rotation.y = base + TURN * k;
+        const sc = 1 - 0.08 * Math.sin(Math.PI * t);
+        w.scale.set(sc, sc, sc);
+        if (t >= 0.5 && !changed) changed = Promise.resolve().then(() => change && change()).catch(() => { });
+        if (t < 1) requestAnimationFrame(step);
+        else { w.rotation.y = base; w.scale.set(1, 1, 1); Promise.resolve(changed).then(res); }
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
+  function sparkles(canvas, { count = 26, duration = 900 } = {}) {
+    if (!canvas || !canvas.getBoundingClientRect) return;
+    const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const css = getComputedStyle(document.documentElement);
+    const colors = [css.getPropertyValue('--secondary-color'), css.getPropertyValue('--base-color'), '#ffffff', '#fff3a0']
+      .map(c => String(c || '').trim()).filter(Boolean);
+    const over = document.createElement('canvas');
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    over.width = Math.round(r.width * dpr); over.height = Math.round(r.height * dpr);
+    over.style.cssText = `position:fixed; left:${r.left}px; top:${r.top}px; width:${r.width}px; height:${r.height}px; pointer-events:none; z-index:50;`;
+    document.body.appendChild(over);
+    const g = over.getContext('2d');
+    g.scale(dpr, dpr);
+    const cx = r.width / 2, cy = r.height * 0.45;
+    const parts = Array.from({ length: count }, (_, i) => {
+      const a = (i / count) * Math.PI * 2 + Math.random() * 0.5;
+      const sp = 0.08 + Math.random() * 0.22;
+      return {
+        x: cx + (Math.random() - 0.5) * r.width * 0.25, y: cy + (Math.random() - 0.5) * r.height * 0.45,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.05,
+        size: 3 + Math.random() * 6, delay: Math.random() * 220, spin: Math.random() * Math.PI,
+        color: colors[i % colors.length],
+      };
+    });
+    const star = (x, y, s, rot) => {
+      g.save(); g.translate(x, y); g.rotate(rot);
+      g.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const rr = i % 2 ? s * 0.28 : s;
+        const a = (i / 8) * Math.PI * 2;
+        g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      g.closePath(); g.fill(); g.restore();
+    };
+    const t0 = performance.now();
+    const step = (now) => {
+      const el = now - t0;
+      g.clearRect(0, 0, r.width, r.height);
+      for (const p of parts) {
+        const t = (el - p.delay) / (duration - p.delay);
+        if (t <= 0 || t >= 1) continue;
+        const d = el - p.delay;
+        const life = Math.sin(Math.PI * t);               // in, bright, out
+        g.globalAlpha = life;
+        g.fillStyle = p.color;
+        g.shadowColor = p.color; g.shadowBlur = 8;
+        star(p.x + p.vx * d, p.y + p.vy * d + 0.00012 * d * d, p.size * (0.5 + life * 0.5), p.spin + d * 0.004);
+      }
+      if (el < duration) requestAnimationFrame(step); else over.remove();
+    };
+    requestAnimationFrame(step);
+  }
+
   window.SkinAnimations = {
     swap,
+    sparkleSwap,
     revealWhenSkinned,
     // "It has just been caught": the next sharp stop throws the limbs on.
     catchSpin,
