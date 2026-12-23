@@ -9,6 +9,16 @@ started.
 
 ---
 
+## 0. Round 127
+
+- [x] **The Sort dropdown opened onto a white list.** The select is
+  transparent so it sits in the bar, and Chromium draws the open list from
+  the select's own background: white, under the theme's white text. Only
+  the highlighted row could be read. Every dropdown's options now have the
+  theme's menu colour and text colour: in common.css, and from uimodal.js for
+  the pages that do not load it. The other transparent selects (the list
+  filters) had the same problem.
+
 ## 0. Round 126
 
 - [x] **In grid view a folded group left a strip that vanished after the

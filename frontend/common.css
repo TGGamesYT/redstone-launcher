@@ -215,3 +215,9 @@ textarea.fnd-over {
 
 .pe-tools { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .pe-tools input[type="search"] { flex: 1; margin: 0; }
+
+/* A dropdown's open list, in the theme. Chromium draws the list from the
+   select's own background, and a select made transparent to sit in a bar
+   (the instance list's Sort, the list filters) opened onto a plain white list
+   in the theme's white text -- nothing readable but the highlighted row. */
+select option, select optgroup { background-color: var(--menu-bg); color: var(--text-color); }

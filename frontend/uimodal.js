@@ -136,3 +136,14 @@
     window.addEventListener(type, (e) => { if (isBackdrop(e.target)) e.stopPropagation(); }, true);
   }
 })();
+
+// Every dropdown's open list in the theme, on the pages that do not load
+// common.css as well (see the same rule there): a select made transparent
+// opened onto a white list in white text.
+(function themedOptions() {
+  if (document.getElementById('rl-themed-options')) return;
+  const st = document.createElement('style');
+  st.id = 'rl-themed-options';
+  st.textContent = 'select option, select optgroup { background-color: var(--menu-bg); color: var(--text-color); }';
+  (document.head || document.documentElement).appendChild(st);
+})();

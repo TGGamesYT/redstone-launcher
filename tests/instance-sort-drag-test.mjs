@@ -107,6 +107,13 @@ for (const w of [1280, 1000, 820]) {
 }
 await p.setViewportSize({ width: 1280, height: 800 });
 await p.screenshot({ path: "/tmp/claude-0/sortbar.png", clip: { x: 70, y: 40, width: 1210, height: 160 } });
+// The Sort dropdown's open list: the select is transparent to sit in the bar,
+// and its list came out white with the theme's white text on it.
+check("the Sort dropdown's list is readable: its own background, not white under white text", await p.evaluate(() => {
+  const o = getComputedStyle(document.getElementById("sortKey").options[0]);
+  const white = (c) => /^rgb\(255, 255, 255\)$/.test(c) || /^color\(srgb 1 1 1\)$/.test(c);
+  return [white(o.backgroundColor), o.backgroundColor === o.color, o.backgroundColor === "rgba(0, 0, 0, 0)"];
+}), [false, false, false]);
 check("no page errors", errs, []);
 await b.close();
 console.log(bad ? `\n${bad} FAILURES` : "\nall pass");
