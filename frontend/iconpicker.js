@@ -380,9 +380,53 @@
 
   // Where you are in making an icon: Choose, (Adjust, for a render,) Frame.
   // The same bar on all three windows, so they read as one tool.
+  // A step already done is a way back to it: clicked, the window it belongs
+  // to comes back (see wireSteps). There was no way back at all -- only
+  // using the icon as it was or cancelling the whole thing.
   function stepsHtml(steps, at) {
-    return `<ol class="ipx-steps">${steps.map((t, i) =>
-      `<li class="${i < at ? 'done' : i === at ? 'on' : ''}">${i < at ? '<i class="material-icons">check</i>' : `<b>${i + 1}</b>`}${t}</li>`).join('')}</ol>`;
+    return `<ol class="ipx-steps">${steps.map((t, i) => (i < at
+      ? `<li class="done go" data-step="${i}" role="button" tabindex="0" title="Back to ${t}"><i class="material-icons">check</i>${t}</li>`
+      : `<li class="${i === at ? 'on' : ''}"><b>${i + 1}</b>${t}</li>`)).join('')}</ol>`;
+  }
+  function wireSteps(root, onStep) {
+    for (const li of root.querySelectorAll('.ipx-steps li.go')) {
+      const go = () => onStep(+li.dataset.step);
+      li.addEventListener('click', go);
+      li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+    }
+  }
+
+  // ── How an icon was made, to make it again ──────────────────────────────
+  // When an icon is picked, what it was made from -- the model, its render
+  // settings and its framing, or the picture and its framing -- is kept,
+  // filed under the finished picture. Opening the picker on an instance whose
+  // icon is one of those then offers to edit it from where it was left,
+  // rather than starting again from the flat result.
+  const RECIPES = 'iconRecipes';
+  const RECIPE_MAX = 40;
+  const pictureKey = (dataUrl) => {
+    // FNV-1a over the whole picture, with its length: two different icons
+    // would have to collide on both.
+    let h = 0x811c9dc5;
+    const str = String(dataUrl || '');
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return str.length + ':' + (h >>> 0).toString(16);
+  };
+  function saveRecipe(dataUrl, recipe) {
+    if (!dataUrl || !recipe) return;
+    try {
+      const all = JSON.parse(localStorage.getItem(RECIPES) || '{}');
+      // A picture that is too big to keep is still worth its framing.
+      if (recipe.src && recipe.src.length > 1500000) recipe = { ...recipe, src: null };
+      all[pictureKey(dataUrl)] = { ...recipe, at: Date.now() };
+      const keys = Object.keys(all).sort((a, b) => (all[b].at || 0) - (all[a].at || 0));
+      for (const k of keys.slice(RECIPE_MAX)) delete all[k];
+      localStorage.setItem(RECIPES, JSON.stringify(all));
+    } catch { /* full or unavailable: the icon is still picked */ }
+  }
+  function loadRecipe(dataUrl) {
+    try { return JSON.parse(localStorage.getItem(RECIPES) || '{}')[pictureKey(dataUrl)] || null; }
+    catch { return null; }
   }
 
   /**
@@ -397,9 +441,13 @@
    *
    * `info` is { desc, item, state } from the model picker.
    */
-  function openModelAdjust(info, onDone) {
+  function openModelAdjust(info, onDone, how = {}) {
     ensureStyle();
     const base = info.desc;
+    // Where it was left, when it is being made again (see saveRecipe).
+    const was = info.adjust || {};
+    let curState = info.state || '';
+    let curVariant = info.variant || null;
     const ov = document.createElement('div');
     ov.className = 'modal-overlay active';
     ov.style.zIndex = 6150;
@@ -414,6 +462,10 @@
         <div class="ipx-panel ip-scroll">
           <section class="ipx-card">
             <h3><i class="material-icons">3d_rotation</i>View</h3>
+            <div class="ip-seg" id="ipAdjDepth" role="radiogroup" style="display:none; margin-bottom:10px;">
+              <button type="button" data-depth="flat" title="The picture, as in the inventory">Flat</button>
+              <button type="button" data-depth="3d" title="Solid, as the game draws it in the hand or on the ground: it can be turned, and casts a real shadow">3D</button>
+            </div>
             <div id="ipAdjTurnWrap">
               <div class="ipx-row"><span class="lbl">Turn</span><input type="range" id="ipAdjYaw" min="-180" max="180" step="1" value="0"><input type="number" class="ipx-num" id="ipAdjYawNum" min="-180" max="180" step="1" value="0" title="Degrees"></div>
               <div class="ipx-row"><span class="lbl">Tilt</span><input type="range" id="ipAdjPitch" min="-180" max="180" step="1" value="0"><input type="number" class="ipx-num" id="ipAdjPitchNum" min="-180" max="180" step="1" value="0" title="Degrees"></div>
@@ -435,13 +487,16 @@
               <button type="button" data-kind="soft" title="A soft round patch of shade under it">Soft</button>
             </div>
             <div class="ipx-row" style="margin-top:10px;"><span class="lbl">How dark</span><input type="range" id="ipAdjShadow" min="0" max="100" step="5" value="0"><span class="val" id="ipAdjShadowLabel"></span></div>
+            <div class="ipx-row"><span class="lbl">Edge</span><input type="range" id="ipAdjBlur" min="0" max="100" step="5" value="25" title="From a hard edge to a very soft one"><span class="val" id="ipAdjBlurLabel"></span></div>
             <label class="ipx-row" style="cursor:pointer;" title="The shadow is fitted in around it rather than moving it off the middle"><input type="checkbox" id="ipAdjCentre" checked> Keep it in the middle, whatever the shadow does</label>
             <div class="ipx-lightrow" id="ipAdjLightWrap">
               <div class="ipx-pad" id="ipAdjLightPad" title="Drag the sun: where the light comes from"><span class="dot"></span></div>
               <div class="ipx-padnote">
                 <b>Light from</b>
                 <span id="ipAdjLightLabel"></span>
-                <small>Drag the sun. The middle is straight above; the edge is low, for a long shadow. The sides it lights and the shadow it casts follow it.</small>
+                <div class="ipx-row" style="margin-top:6px;"><span class="lbl">Around</span><input type="number" class="ipx-num" id="ipAdjSunAround" min="-180" max="180" step="1" title="Degrees round from the front: 0 in front, 90 right, 180 behind, -90 left"><span class="val">°</span></div>
+                <div class="ipx-row"><span class="lbl">Height</span><input type="number" class="ipx-num" id="ipAdjSunHeight" min="15" max="85" step="1" title="Degrees above the ground: 85 is nearly overhead, 15 low for a long shadow"><span class="val">°</span></div>
+                <small>Drag the sun, or type where it is. The middle is straight above; the edge is low, for a long shadow. The sides it lights and the shadow it casts follow it.</small>
               </div>
             </div>
           </section>
@@ -482,10 +537,15 @@
     const sizeEl = ov.querySelector('#ipAdjSize');
     const sizeLabel = ov.querySelector('#ipAdjSizeLabel');
     const SIZES = [128, 256, 512, 1024];
+    if (Number.isFinite(was.yaw)) yaw.value = String(was.yaw);
+    if (Number.isFinite(was.pitch)) pitch.value = String(was.pitch);
+    if (Number.isFinite(was.size)) sizeEl.value = String(was.size);
     const close = (v) => bye(ov, () => onDone(v));
     ov.querySelector('#ipAdjX').onclick = () => close(null);
     ov.querySelector('#ipAdjCancel').onclick = () => close(null);
     ov.addEventListener('mousedown', e => { if (e.target === ov) close(null); });
+    // Back to Choose: the picker is still open underneath.
+    wireSteps(ov, () => close(null));
 
     // Which parts are drawn. Everything the mob is made of, and none of the
     // things it only wears sometimes -- an iron golem's cracks, a creeper's
@@ -495,15 +555,45 @@
       for (const p of ((d && d.parts) || [])) if (p.off) off.add(p.key);
     };
     let desc = base;
-    startOff(desc);
+    if (Array.isArray(was.off)) for (const k of was.off) off.add(k);
+    else startOff(desc);
     let url = null;
 
     // A flat item is a picture, not a shape: the game draws a stick by
     // stacking its texture layers and so does this, with no camera involved.
     // Turning and tilting one did nothing at all, so they are not offered.
     const turnWrap = ov.querySelector('#ipAdjTurnWrap');
+    // ...unless it is shown solid, the way the game draws an item in the hand
+    // or on the ground (BlockRender.extrude): then it is a shape like any
+    // block, and turns, and casts a real shadow.
+    const depthBox = ov.querySelector('#ipAdjDepth');
+    let solidItem = false;
+    try { solidItem = localStorage.getItem('iconItem3d') === 'on'; } catch { }
+    if (info.adjust && typeof info.adjust.solid === 'boolean') solidItem = info.adjust.solid;
+    let solidOf = null, solidDesc = null;
+    const asDrawn = async () => {
+      if (!(desc && desc.kind === 'layers' && solidItem && window.BlockRender && window.BlockRender.extrude)) return desc;
+      if (solidOf !== desc) { solidOf = desc; solidDesc = await window.BlockRender.extrude(desc); }
+      return solidDesc || desc;
+    };
+    const paintDepth = () => {
+      depthBox.style.display = desc && desc.kind === 'layers' ? '' : 'none';
+      for (const b of depthBox.querySelectorAll('button')) {
+        const on = (b.dataset.depth === '3d') === solidItem;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+      }
+    };
+    depthBox.onclick = (e) => {
+      const b = e.target.closest('button[data-depth]');
+      if (!b) return;
+      solidItem = b.dataset.depth === '3d';
+      try { localStorage.setItem('iconItem3d', solidItem ? 'on' : 'off'); } catch { }
+      showTurn(); redraw();
+    };
     const showTurn = () => {
-      const flatPicture = desc && desc.kind === 'layers';
+      paintDepth();
+      const flatPicture = desc && desc.kind === 'layers' && !solidItem;
       turnWrap.style.display = flatPicture ? 'none' : '';
       try { paintTurnable(); } catch { /* not set up yet: it paints itself */ }
     };
@@ -655,6 +745,7 @@
         // they belong to, and it is asked for instead, or the new skin goes on
         // the old shape.
         const pick = (list || []).find(v => keyOf(v) === variantSel.value);
+        curVariant = pick ? { path: pick.path || variantSel.value, layer: pick.layer || null, key: keyOf(pick) } : null;
         const next = info.item && info.item.kind === 'entity'
           ? await ipcRenderer.invoke('model:entity', {
             profileId: opts0.instanceId ?? null, version: opts0.version || null, overrides: !!info.overrides,
@@ -823,6 +914,7 @@
 
       async function useState(state) {
         current = state;
+        curState = state;
         show(state);
         const next = await ipcRenderer.invoke('model:describe', {
           profileId: opts0.instanceId ?? null, version: opts0.version || null, overrides: !!info.overrides,
@@ -851,13 +943,30 @@
       if (saved && ['cast', 'soft'].includes(saved.kind)) shadowKind = saved.kind;
     } catch { /* the defaults */ }
     const centreEl = ov.querySelector('#ipAdjCentre');
+    // How soft the shadow's edge is, 0 (hard) to 100.
+    const blurEl = ov.querySelector('#ipAdjBlur');
+    const blurLabel = ov.querySelector('#ipAdjBlurLabel');
     try {
       const saved = JSON.parse(localStorage.getItem('iconRenderLight') || 'null');
       if (saved && saved.centre === false) centreEl.checked = false;
+      if (saved && Number.isFinite(saved.blur)) blurEl.value = String(saved.blur);
     } catch { }
+    // Made again: as it was made, whatever the last icon used.
+    if (was.light && ['flat', 'game', 'strong'].includes(was.light)) light = was.light;
+    if (Number.isFinite(was.shadow)) shadowEl.value = String(was.shadow);
+    if (was.kind && ['cast', 'soft'].includes(was.kind)) shadowKind = was.kind;
+    if (typeof was.centre === 'boolean') centreEl.checked = was.centre;
+    if (Number.isFinite(was.blur)) blurEl.value = String(was.blur);
     const remember = () => {
-      try { localStorage.setItem('iconRenderLight', JSON.stringify({ light, shadow: +shadowEl.value, kind: shadowKind, sun, centre: centreEl.checked })); } catch { }
+      try { localStorage.setItem('iconRenderLight', JSON.stringify({ light, shadow: +shadowEl.value, kind: shadowKind, sun, centre: centreEl.checked, blur: +blurEl.value })); } catch { }
     };
+    const paintBlur = () => {
+      const v = +blurEl.value;
+      blurLabel.textContent = v === 0 ? 'Sharp' : v >= 100 ? 'Softest' : v + '%';
+    };
+    blurEl.oninput = () => { paintBlur(); remember(); redraw({ quick: true }); };
+    blurEl.onchange = () => redraw();
+    paintBlur();
     centreEl.onchange = () => { remember(); redraw(); };
     // ── where the light comes from ──
     // A pad seen from above the model as you look at it: up is away from
@@ -877,6 +986,7 @@
       if (saved && saved.sun && Number.isFinite(saved.sun.x) && Number.isFinite(saved.sun.y)
         && !(saved.sun.x === -0.25 && saved.sun.y === 0.45)) sun = saved.sun;
     } catch { }
+    if (was.sun && Number.isFinite(was.sun.x) && Number.isFinite(was.sun.y)) sun = { x: was.sun.x, y: was.sun.y };
     const lightFromSun = () => {
       const r = Math.min(1, Math.hypot(sun.x, sun.y));
       const el = (85 - r * 70) * Math.PI / 180;
@@ -896,11 +1006,37 @@
         .filter(Boolean).join(', ');
       return `${r < 0.4 ? 'High' : r < 0.75 ? 'Halfway up' : 'Low'}${side ? ', ' + side : ''}`;
     };
+    // The same sun as two numbers: how far round from the front (0 in
+    // front, 90 to the right, 180 behind, -90 to the left) and how high above
+    // the ground, in degrees -- the pad's middle is 85 and its rim 15 (see
+    // lightFromSun).
+    const aroundEl = ov.querySelector('#ipAdjSunAround');
+    const heightEl = ov.querySelector('#ipAdjSunHeight');
+    const sunAngles = () => {
+      const r = Math.min(1, Math.hypot(sun.x, sun.y));
+      return { around: r < 1e-6 ? 0 : Math.round(Math.atan2(sun.x, -sun.y) * 180 / Math.PI), height: Math.round(85 - r * 70) };
+    };
+    const sunFromAngles = (around, height) => {
+      const r = Math.max(0, Math.min(1, (85 - Math.max(15, Math.min(85, height))) / 70));
+      const a = around * Math.PI / 180;
+      sun = { x: Math.round(Math.sin(a) * r * 1000) / 1000, y: Math.round(-Math.cos(a) * r * 1000) / 1000 };
+    };
     const paintSun = () => {
       sunDot.style.left = `${50 + sun.x * 50}%`;
       sunDot.style.top = `${50 - sun.y * 50}%`;
       lightLabel.textContent = sunWords();
+      const g = sunAngles();
+      if (document.activeElement !== aroundEl) aroundEl.value = String(g.around);
+      if (document.activeElement !== heightEl) heightEl.value = String(g.height);
     };
+    const typedSun = () => {
+      const a = Number(aroundEl.value), h = Number(heightEl.value);
+      if (!Number.isFinite(a) || !Number.isFinite(h)) return;
+      sunFromAngles(((a + 180) % 360 + 360) % 360 - 180, h);
+      paintSun(); remember(); redraw();
+    };
+    aroundEl.onchange = heightEl.onchange = typedSun;
+    aroundEl.onkeydown = heightEl.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); typedSun(); e.target.blur(); } };
     let sunRaf = 0;
     const sunAt = (e) => {
       const r = pad.getBoundingClientRect();
@@ -977,9 +1113,10 @@
       const full = SIZES[+sizeEl.value] || 256;
       const size = rough ? Math.min(full, 192) : full;
       sizeLabel.textContent = full + 'px';
-      const shown = off.size
-        ? { ...desc, elements: desc.elements.filter(el => !off.has(el.group || '')) }
-        : desc;
+      const d = await asDrawn();
+      const shown = off.size && d.elements
+        ? { ...d, elements: d.elements.filter(el => !off.has(el.group || '')) }
+        : d;
       const cast = shadowKind === 'cast' && +shadowEl.value > 0;
       const slow = setTimeout(() => { if (busy) busy.classList.add('on'); }, 150);
       const out = await window.BlockRender.render(shown, {
@@ -988,10 +1125,10 @@
         hold: rough ? hold : null,
         // The model's own x rotation is the game's, about the world axis; the
         // slider's is a tilt towards the viewer, over whatever it is turned to.
-        rotX: desc.rotX || 0,
+        rotX: d.rotX || 0,
         tilt: +pitch.value,
-        rotY: (desc.rotY || 0) + (+yaw.value),
-        uvlock: !!desc.uvlock,
+        rotY: (d.rotY || 0) + (+yaw.value),
+        uvlock: !!d.uvlock,
         // The switches decide; `off` already holds the ones that start off.
         overlays: true,
         // The chosen colour, or none at all.
@@ -1000,9 +1137,10 @@
         light,
         castShadow: cast ? +shadowEl.value / 100 : 0,
         lightFrom: lightFromSun(),
+        shadowBlur: +blurEl.value / 100,
         // Framed about the thing itself, the shadow fitted in around it.
         centre: centreEl.checked,
-      }).then(u => (u && +shadowEl.value && !cast ? groundShadow(u, +shadowEl.value / 100, centreEl.checked) : u));
+      }).then(u => (u && +shadowEl.value && !cast ? groundShadow(u, +shadowEl.value / 100, centreEl.checked, +blurEl.value / 100) : u));
       clearTimeout(slow);
       if (!ov.isConnected) return;
       if (busy) busy.classList.remove('on');
@@ -1049,7 +1187,7 @@
     const dragHint = ov.querySelector('#ipAdjDragHint');
     let spin = null;
     stageEl.addEventListener('pointerdown', (e) => {
-      if (desc && desc.kind === 'layers') return;      // a flat picture has no other side
+      if (desc && desc.kind === 'layers' && !solidItem) return;      // a flat picture has no other side
       e.preventDefault();
       spin = { x: e.clientX, y: e.clientY, yaw: +yaw.value, pitch: +pitch.value };
       try { stageEl.setPointerCapture(e.pointerId); } catch { }
@@ -1067,14 +1205,37 @@
     stageEl.addEventListener('pointerup', endSpin);
     stageEl.addEventListener('pointercancel', endSpin);
     const paintTurnable = () => {
-      const flat = desc && desc.kind === 'layers';
+      const flat = desc && desc.kind === 'layers' && !solidItem;
       stageEl.style.cursor = flat ? '' : 'grab';
       if (dragHint) dragHint.style.display = flat ? 'none' : '';
     };
     paintAngles();
     sizeEl.oninput = () => redraw();
-    ov.querySelector('#ipAdjOk').onclick = () => close(url);
+    // What it takes to make this render again (see saveRecipe).
+    const recipe = () => ({
+      v: 1, kind: 'model', item: info.item || null, state: curState || '', overrides: !!info.overrides,
+      variant: curVariant,
+      adjust: {
+        yaw: +yaw.value, pitch: +pitch.value, size: +sizeEl.value, light, shadow: +shadowEl.value,
+        kind: shadowKind, sun: { ...sun }, centre: centreEl.checked, blur: +blurEl.value,
+        solid: solidItem, tintOn: tintOn.checked, tint: tintEl.dataset.touched ? tintEl.value : null,
+        off: [...off],
+      },
+    });
+    ov.querySelector('#ipAdjOk').onclick = () => {
+      if (!how.keep) { close(url); return; }
+      // Kept, hidden, while it is framed: going back to it from the frame
+      // brings it back exactly as it was left.
+      ov.style.display = 'none';
+      onDone(url, {
+        back: () => { ov.style.display = ''; },
+        done: () => { if (ov.isConnected) bye(ov); },
+        recipe,
+      });
+    };
 
+    if (typeof was.tintOn === 'boolean') tintOn.checked = was.tintOn;
+    if (was.tint) { tintEl.value = was.tint; tintEl.dataset.touched = '1'; }
     paintParts();
     paintVariants();
     addLibrarySkins();
@@ -1093,7 +1254,7 @@
    * from the render's angle is, darkest in the middle and fading out.
    * `strength` is 0..1.
    */
-  function groundShadow(src, strength, centred) {
+  function groundShadow(src, strength, centred, blur = 0.25) {
     return new Promise((resolve) => {
       const im = new Image();
       im.onload = () => {
@@ -1141,8 +1302,12 @@
         cx.scale(1, ry / rx);
         const g = cx.createRadialGradient(0, 0, 0, 0, 0, rx);
         const a = Math.max(0, Math.min(1, strength)) * 0.75;
+        // How soft its edge is: at 0 it is solid to the rim, and the softer
+        // it is the further in the fading starts (the old look is 0.25).
+        const b = Math.max(0, Math.min(1, Number(blur) || 0));
+        const solidTo = Math.max(0, 0.97 - b * 0.97);
         g.addColorStop(0, `rgba(0,0,0,${a})`);
-        g.addColorStop(0.55, `rgba(0,0,0,${a * 0.55})`);
+        g.addColorStop(solidTo, `rgba(0,0,0,${b < 0.02 ? a : a * (1 - b * 0.45)})`);
         g.addColorStop(1, 'rgba(0,0,0,0)');
         cx.fillStyle = g;
         cx.beginPath();
@@ -1389,6 +1554,15 @@
       // space round an icon is a choice like any other.
       minZoom = Math.min(fitZoom(), 0.3);
       zoomEl.min = String(Math.floor(minZoom * 100));
+      // Framed as it was last time.
+      const was = opts && opts.initial;
+      if (was) {
+        if (typeof was.backdrop === 'string' || was.backdrop === null) { backdrop = was.backdrop; paintBack(); }
+        if (Number.isFinite(was.round)) roundEl.value = String(was.round);
+        if (Number.isFinite(was.zoom)) { zoom = Math.max(minZoom, Math.min(4, was.zoom)); zoomEl.value = String(Math.round(zoom * 100)); }
+        if (Number.isFinite(was.ox)) ox = was.ox;
+        if (Number.isFinite(was.oy)) oy = was.oy;
+      }
       measureCentres();
       draw();
     };
@@ -1495,7 +1669,12 @@
     stage.addEventListener('pointerup', endDrag);
     stage.addEventListener('pointercancel', endDrag);
 
-    const close = (v) => bye(ov, () => onDone(v));
+    // Where it is framed, to hand back with the picture -- and to start from
+    // when the same icon is framed again (opts.initial).
+    const framing = () => ({ zoom, ox, oy, round: Number(roundEl.value) || 0, backdrop });
+    const close = (v) => bye(ov, () => onDone(v, v ? framing() : null));
+    // Back to an earlier step. The window for it is the caller's to show.
+    wireSteps(ov, (i) => bye(ov, () => { if (opts && opts.onStep) opts.onStep(i, framing()); }));
     ov.querySelector('#ipCropX').onclick = () => close(null);
     ov.querySelector('#ipCropCancel').onclick = () => close(null);
     ov.addEventListener('mousedown', e => { if (e.target === ov) close(null); });
@@ -1552,6 +1731,13 @@
       .ipx-steps li .material-icons { font-size:12px; }
       .ipx-steps li.done { opacity:0.85; }
       .ipx-steps li.on { opacity:1; background:var(--base-color); }
+      .ipx-steps li.go { cursor:pointer; }
+      /* The current icon: a pencil, since it opens on how it was made. */
+      .ip-cell.ip-current { position:relative; }
+      .ip-cell.ip-current::after { content:'edit'; font-family:'Material Icons'; font-size:13px; line-height:18px; text-align:center;
+        position:absolute; right:-3px; bottom:-3px; width:18px; height:18px; border-radius:50%;
+        background:var(--base-color); color:var(--text-color); box-shadow:0 1px 3px rgba(0,0,0,0.4); pointer-events:none; }
+      .ipx-steps li.go:hover, .ipx-steps li.go:focus-visible { opacity:1; background:rgba(255,255,255,0.14); outline:none; }
       .ipx-body { flex:1 1 auto; min-height:0; display:grid; grid-template-columns:minmax(0, 1fr) 340px; }
       .ipx-stage { position:relative; margin:16px; border-radius:calc(var(--border-radius) + 4px); min-height:0; overflow:hidden;
         display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px;
@@ -1691,8 +1877,25 @@
       // wasn't already square meant it got stretched into the icon slot, with
       // no way to zoom or choose the framing. The cropper opens on the whole
       // image fitted, so "Use this" is one click and gives a proper square.
-      const editThenPick = (src, rendered) => openCropper(src, (out) => { if (out) pick(out); },
-        { steps: rendered ? ['Choose', 'Adjust', 'Frame'] : ['Choose', 'Frame'] });
+      const finish = (out, recipe) => { saveRecipe(out, recipe); pick(out); };
+      const editThenPick = (src, rendered, startCrop) => openCropper(src, (out, crop) => {
+        if (out) finish(out, rendered ? null : { v: 1, kind: 'image', src: /^data:/.test(String(src)) ? src : null, crop });
+      }, { steps: rendered ? ['Choose', 'Adjust', 'Frame'] : ['Choose', 'Frame'], initial: startCrop || null });
+      // A render: adjusted, then framed. Going back from the frame to Adjust
+      // finds it as it was left; going back further leaves both.
+      const adjustThenPick = (info, startCrop) => {
+        let lastCrop = startCrop || null;
+        openModelAdjust(info, (out, ctl) => {
+          if (!out || !ctl) return;
+          openCropper(out, (res, crop) => {
+            ctl.done();
+            if (res) finish(res, { ...ctl.recipe(), crop });
+          }, {
+            steps: ['Choose', 'Adjust', 'Frame'], initial: lastCrop,
+            onStep: (i, crop) => { lastCrop = crop; if (i === 1) ctl.back(); else ctl.done(); },
+          });
+        }, { keep: true });
+      };
       // Read a remote/preset URL as data first: the cropper draws onto a canvas
       // and reads it back, which a cross-origin or file:// image would taint.
       const editUrlThenPick = async (url) => {
@@ -1730,7 +1933,7 @@
             // it, switch a part off -- and then the cropper, like everything
             // else.
             onPick: (url, info) => {
-              if (info && info.desc) openModelAdjust(info, (out) => { if (out) editThenPick(out, true); });
+              if (info && info.desc) adjustThenPick(info);
               else editThenPick(url);
             },
           });
@@ -1741,12 +1944,16 @@
       const versionWrap = ov.querySelector('#ipVersionWrap');
       const versionGrid = ov.querySelector('#ipVersion');
       const addVersionCell = (title, src, onClick, wide) => {
+        // One picture once: the instance's current icon is usually also its
+        // version's, or its project's.
+        if ([...versionGrid.querySelectorAll('img')].some(i => i.dataset.src === String(src))) return null;
         versionWrap.style.display = '';
         const cell = document.createElement('div');
         cell.className = 'ip-cell' + (wide ? ' ip-wide' : '');
         cell.title = title;
         const img = document.createElement('img');
         img.src = src;
+        img.dataset.src = String(src);
         img.style.cssText = 'padding:0;object-fit:cover;';
         cell.appendChild(img);
         cell.onclick = onClick;
@@ -1790,6 +1997,47 @@
         try { return await ipcRenderer.invoke('get-profile-by-id', opts.instanceId); }
         catch { return null; }
       })();
+      // ── The icon it has now ──
+      // First, and editable from where it was left: a render opens on its
+      // model with the settings it was made with, a picture on its framing.
+      // An icon with no record of how it was made (picked before this, or
+      // from elsewhere) is framed again as it is.
+      const editCurrent = async (src) => {
+        let data = /^data:/.test(String(src)) ? String(src) : null;
+        if (!data) { try { data = await urlToDataUrl(src); } catch { } }
+        const r = data ? loadRecipe(data) : null;
+        if (r && r.kind === 'model' && r.item && ipcRenderer) {
+          let desc = null;
+          try {
+            desc = r.item.kind === 'entity'
+              ? await ipcRenderer.invoke('model:entity', {
+                profileId: opts.instanceId ?? null, version: opts0.version || opts.version || null, overrides: !!r.overrides,
+                name: (r.variant && r.variant.layer) || String(r.item.id).replace(/^entity:/, ''),
+                texture: (r.variant && r.variant.path) || null,
+              })
+              : await ipcRenderer.invoke('model:describe', {
+                profileId: opts.instanceId ?? null, version: opts0.version || opts.version || null, overrides: !!r.overrides,
+                id: r.item.id, state: r.state || undefined, variant: (r.variant && r.variant.path) || undefined,
+              });
+          } catch { }
+          if (desc && !desc.error) {
+            return adjustThenPick({ desc, item: r.item, state: r.state, overrides: r.overrides, variant: r.variant, adjust: r.adjust }, r.crop);
+          }
+        }
+        if (r && r.kind === 'image' && r.src) return editThenPick(r.src, false, r.crop);
+        editThenPick(data || src, false, r && r.crop);
+      };
+      const addCurrent = (src) => {
+        if (!src || !ov.isConnected) return;
+        const cell = addVersionCell('Current icon (edit it)', src, () => editCurrent(src));
+        if (!cell) return;
+        versionGrid.prepend(cell);
+        cell.classList.add('ip-current');
+        const img = cell.querySelector('img');
+        if (img) { img.style.cssText = 'padding:4px;object-fit:contain;'; img.onerror = () => cell.remove(); }
+      };
+      if (opts.currentIcon) addCurrent(opts.currentIcon);
+
       const versionAsked = (async () =>
         opts.version || ((await profileAsked) || {}).version
         || ((await profileAsked) || {}).gameVersion || null)();
@@ -1813,6 +2061,9 @@
             if (img) { img.style.cssText = 'padding:4px;object-fit:contain;'; img.onerror = () => cell.remove(); }
           }
         }).catch(() => { });
+      }
+      if (!opts.currentIcon) {
+        profileAsked.then(p => { if (p && p.icon) addCurrent(window.instanceIcon ? window.instanceIcon(p.icon) : p.icon); }).catch(() => { });
       }
       profileAsked.then(p => {
         if (!p || !ov.isConnected) return;
@@ -1847,8 +2098,7 @@
                   try { desc = await ipcRenderer.invoke('model:describe', { profileId: opts.instanceId ?? null, version: r.from || version, id }); } catch { }
                 }
                 if (desc && !desc.error) {
-                  return openModelAdjust({ desc, item: { id, name: r.name, kind: r.modelKind === 'item' ? 'item' : 'block' }, state: '' },
-                    (out) => { if (out) editThenPick(out, true); });
+                  return adjustThenPick({ desc, item: { id, name: r.name, kind: r.modelKind === 'item' ? 'item' : 'block' }, state: '' });
                 }
               }
               editThenPick(url);

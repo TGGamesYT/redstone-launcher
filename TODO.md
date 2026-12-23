@@ -9,6 +9,38 @@ started.
 
 ---
 
+## 0. Round 124
+
+- [x] **Items as 3D.** An item can now be drawn the way the game draws one
+  in the hand or on the ground (ItemModelGenerator): the sprite as a front
+  and a back a sixteenth apart, and an edge face round every opaque pixel
+  that borders a transparent one, each wearing its pixel. That goes through
+  the ordinary 3D path, so it turns, is lit and casts a real shadow in its
+  own shape. Flat / 3D in Adjust's View, remembered for the next icon. It
+  starts turned to -30, face on with its thickness showing; with no turn the
+  block diagonal sees an item edge-on. Checked on the real diamond sword and
+  golden apple.
+- [x] **The shadow's edge, sharp to soft.** An Edge slider. On a cast shadow
+  it widens the shadow map's filter and, past halfway, coarsens the map. On a
+  flat item's shadow it blurs it. On the soft patch it moves where the fade
+  starts. Remembered with the rest of the light.
+- [x] **The light's direction as numbers.** Around (0 in front, 90 right,
+  180 behind, -90 left) and Height (15 to 85 degrees) beside the sun pad,
+  kept in step with it both ways.
+- [x] **The instance's current icon under This version, editable.** Shown
+  first, with a pencil, and not twice when it is also the version's or the
+  project's icon. When an icon is picked, how it was made (the model, its
+  render settings and its framing, or the picture and its framing) is kept
+  in localStorage under a hash of the finished picture, the last 40. The
+  current icon opens on that, in Adjust or in Frame. One with no record
+  (picked before this, or made elsewhere) opens in Frame as it is. The
+  dialogs editing an icon that is not saved yet hand it in (currentIcon).
+- [x] **No going back through the steps.** Done steps in the bar are
+  buttons now. From Frame, Adjust comes back exactly as it was left: it is
+  kept hidden while framing, not closed. Choose leaves both, and the picker
+  is still there underneath. Going on to Frame again starts from the
+  framing it had.
+
 ## 0. Round 123
 
 - [x] **Mobs from mods did not show up in the icon renderer.** Mob models

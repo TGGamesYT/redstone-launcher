@@ -1439,6 +1439,9 @@
         instanceId: editingId || undefined,
         // Lets the picker offer this version's banner and panorama.
         version: (resolveVersionSelection() || {}).version || undefined,
+        // The one being edited, picked but not saved yet; otherwise the
+        // picker shows the instance's own.
+        currentIcon: pickedInstanceIcon || undefined,
         onPick: (d) => { pickedInstanceIcon = d; setInstancePreview(d); },
       });
     };
@@ -5587,6 +5590,7 @@
             window.IconPicker.open({
               instanceId: profile.id,
               version: profile.version || undefined,
+              currentIcon: scIconData || undefined,
               onPick: (url) => { scIconData = url; scIcon.src = url; iconSource = null; },
             });
           };

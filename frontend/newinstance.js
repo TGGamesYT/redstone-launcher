@@ -1813,7 +1813,7 @@
         projects.push(ref(x, false));
         if (x.altIcon) projects.push({ ...ref(x, false), icon: x.altIcon, name: `${x.title} (${x.remote && x.remote.source === 'curseforge' ? 'CurseForge' : 'Modrinth'})` });
       }
-      window.IconPicker.open({ version, projects, onPick: (d) => { icon = d; showIcon(d); } });
+      window.IconPicker.open({ version, projects, currentIcon: icon || undefined, onPick: (d) => { icon = d; showIcon(d); } });
     };
 
     // The frame is the biggest square that fits the column: the smaller of the

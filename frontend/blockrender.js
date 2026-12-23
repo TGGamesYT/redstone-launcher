@@ -639,7 +639,12 @@
       sun.shadow.mapSize.set(mapSide, mapSide);
       sun.shadow.bias = -0.0004;
       sun.shadow.normalBias = 0.02;
-      sun.shadow.radius = 3;
+      // How soft its edge is: `shadowBlur` 0 is a hard edge, 1 very soft.
+      // PCF's radius widens the filter; the map is made coarser as well
+      // past halfway, which is what softens it further than the filter can.
+      const blurK = Number.isFinite(Number(opts.shadowBlur)) ? Math.max(0, Math.min(1, Number(opts.shadowBlur))) : 0.25;
+      sun.shadow.radius = 0.5 + blurK * 14;
+      if (blurK > 0.5) { const side = Math.round(mapSide / (1 + (blurK - 0.5) * 4)); sun.shadow.mapSize.set(side, side); }
       const sc = sun.shadow.camera;
       sc.left = -reach * 2.5; sc.right = reach * 2.5; sc.top = reach * 2.5; sc.bottom = -reach * 2.5;
       sc.near = 0.1; sc.far = reach * 10;
@@ -918,12 +923,88 @@
     o.save();
     o.globalAlpha = 0.25 + a * 0.6;
     o.imageSmoothingEnabled = true;
-    if ('filter' in o) o.filter = `blur(${Math.max(1, size / 160)}px)`;
+    // How soft: `shadowBlur` 0 is a hard edge, 1 very soft.
+    const blurK = Number.isFinite(Number(opts.shadowBlur)) ? Math.max(0, Math.min(1, Number(opts.shadowBlur))) : 0.25;
+    if ('filter' in o && blurK > 0) o.filter = `blur(${(size / 40) * blurK}px)`;
     o.transform(1, 0, -kx, -ks, kx * base, base * (1 + ks));
     o.drawImage(sil, 0, 0);
     o.restore();
     o.drawImage(canvas, 0, 0);
     return out;
+  }
+
+  /**
+   * A flat item made solid, the way the game makes one for the hand and the
+   * ground (ItemModelGenerator): the sprite as a front and a back face a
+   * sixteenth apart, and an edge face along every side of an opaque pixel
+   * that has a transparent one (or the sprite's border) next to it -- which
+   * is what gives a held sword its thickness. Each edge wears the pixel it
+   * belongs to, stretched over it, as in the game.
+   *
+   * Returns an 'elements' description the ordinary 3D path draws, so it turns,
+   * is lit and casts a real shadow like any block. Standing upright, facing
+   * south, as a dropped item stands.
+   */
+  async function extrude(flat) {
+    if (!flat || flat.kind !== 'layers') return flat;
+    const elements = [];
+    const textures = {};
+    const own = Array.isArray(flat.layerTints) ? flat.layerTints : [];
+    let tint = null;
+    const ids = flat.layers || [];
+    for (let li = 0; li < ids.length; li++) {
+      const spec = (flat.textures || {})[ids[li]];
+      if (!spec || !spec.url) continue;
+      const im = await new Promise((res) => {
+        const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = spec.url;
+      });
+      if (!im) continue;
+      const N = Math.min(im.naturalWidth, im.naturalHeight / Math.max(1, spec.frames || 1)) || im.naturalWidth;
+      if (!N) continue;
+      const c = document.createElement('canvas'); c.width = N; c.height = N;
+      const x2 = c.getContext('2d', { willReadFrequently: true });
+      x2.drawImage(im, 0, 0, N, N, 0, 0, N, N);
+      let data;
+      try { data = x2.getImageData(0, 0, N, N).data; } catch { continue; }
+      const key = 'l' + li;
+      textures[key] = { ...spec };
+      const ref = '#' + key;
+      const t = own[li] ? 0 : undefined;
+      if (own[li] && !tint) tint = own[li];
+      const face = (uv) => (t === undefined ? { texture: ref, uv } : { texture: ref, uv, tintindex: t });
+      // A layer over another sits a hair in front of it, as the game's do.
+      const z0 = 7.5 - li * 0.001, z1 = 8.5 + li * 0.001;
+      elements.push({ from: [0, 0, z0], to: [16, 16, z1], faces: { south: face([0, 0, 16, 16]), north: face([16, 0, 0, 16]) } });
+      const solid = (x, y) => x >= 0 && y >= 0 && x < N && y < N && data[(y * N + x) * 4 + 3] > 0;
+      const s = 16 / N;
+      // Too fine a sprite would be tens of thousands of edges; a 64-pixel
+      // pack sprite is the most that is worth giving them.
+      if (N > 64) continue;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          if (!solid(x, y)) continue;
+          const uv = [x * s, y * s, (x + 1) * s, (y + 1) * s];
+          const faces = {};
+          if (!solid(x, y - 1)) faces.up = face(uv);
+          if (!solid(x, y + 1)) faces.down = face(uv);
+          if (!solid(x - 1, y)) faces.west = face(uv);
+          if (!solid(x + 1, y)) faces.east = face(uv);
+          if (!Object.keys(faces).length) continue;
+          // Texture y runs down, the model's runs up.
+          elements.push({ from: [x * s, 16 - (y + 1) * s, z0], to: [(x + 1) * s, 16 - y * s, z1], faces });
+        }
+      }
+    }
+    if (!elements.length) return flat;
+    return {
+      kind: 'elements', elements, textures,
+      ...(tint ? { tint, tintAll: false } : {}),
+      // Turned to show its face and a little of its edge. The camera looks
+      // down the block diagonal, which at no turn at all has an item seen
+      // edge-on; at -30 the face is towards you with the thickness showing.
+      rotY: -30,
+      extruded: true,
+    };
   }
 
   async function render(flat, opts = {}) {
@@ -954,5 +1035,5 @@
     return false;
   }
 
-  window.BlockRender = { render, tinted, frame: () => (lastFrame ? { ...lastFrame } : null) };
+  window.BlockRender = { render, tinted, extrude, frame: () => (lastFrame ? { ...lastFrame } : null) };
 })();

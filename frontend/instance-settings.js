@@ -216,6 +216,7 @@
         window.IconPicker.open({
           version: st.version,
           ...(server ? { serverName: pr.name } : { instanceId: pr.id }),
+          currentIcon: st.icon || undefined,
           onPick: (d) => { st.icon = d; showIcon(); },
         });
       };
