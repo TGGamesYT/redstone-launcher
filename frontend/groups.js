@@ -52,7 +52,8 @@
       li.gp-box.folded { padding-bottom:0; }
       .gp-head .chev { transition:transform 0.15s ease; font-size:20px; }
       li.gp-box.folded .gp-head .chev { transform:rotate(-90deg); }
-      .gp-head .nm { font-weight:700; font-size:13px; }
+      .gp-head .nm { font-weight:700; font-size:13px; cursor:text; border-radius:3px; padding:0 2px; }
+      .gp-head .nm:hover { background:rgba(255,255,255,0.12); }
       .gp-head .n { font-size:11px; opacity:0.8; }
       .gp-head .sp { flex:1; }
       .gp-head button { background:none !important; border:none !important; box-shadow:none !important; padding:2px 4px; margin:0; cursor:pointer; color:inherit; opacity:0.85; min-width:0; width:auto; height:auto; }
@@ -86,6 +87,10 @@
         box-shadow:0 10px 30px rgba(0,0,0,0.45); font-size:13px; }
       .gp-actions button, .gp-actions select { padding:6px 12px; font-size:12px; margin:0; }
       .gp-actions .gp-done { background:var(--base-color) !important; font-weight:700; }
+      /* While picking, room under the list for the bar of actions floating
+         over the bottom of the window: the last cards could not be scrolled
+         out from under it to be picked. */
+      .gp-selecting { padding-bottom:96px !important; }
       .gp-head .nm.editing { outline:1px solid var(--text-color); outline-offset:2px; border-radius:3px; padding:0 4px; cursor:text; background:rgba(0,0,0,0.25); }
       li.gp-box.folding > ul.gp-inner { overflow:hidden; }
     `;
@@ -193,7 +198,7 @@
         <button type="button" data-a="hide" title="${g.hidden ? 'Show this group' : 'Hide this group: it and its cards leave the list, and wait in the Hidden groups bar at the top to be brought back'}"><i class="material-icons">${g.hidden ? 'visibility' : 'visibility_off'}</i></button>
         <button type="button" data-a="ungroup" title="Ungroup (the cards stay, the group goes)"><i class="material-icons">layers_clear</i></button>`;
       li.querySelector('.nm').textContent = g.name;
-      li.title = 'Click to fold; double-click the name to rename';
+      li.title = 'Click to fold; click the name to rename';
       li.onclick = (e) => {
         const a = e.target.closest('button[data-a]');
         if (a) {
@@ -215,9 +220,12 @@
           return;
         }
         if (li.querySelector('.nm[contenteditable="true"]')) return;
+        // The name renames: a click on it folded the group, so the first
+        // click of a double-click had already dropped it up or down before
+        // the rename could start. The rest of the header folds.
+        if (e.target.closest('.nm')) { e.stopPropagation(); renameInline(g, e.target.closest('.nm')); return; }
         fold(g, li.closest('li.gp-box'));
       };
-      li.querySelector('.nm').ondblclick = (e) => { e.stopPropagation(); renameInline(g, e.currentTarget); };
       return li;
     }
 

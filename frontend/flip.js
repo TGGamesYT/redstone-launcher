@@ -62,7 +62,11 @@
     const frames = open
       ? [{ height: '0px', opacity: 0, overflow: 'hidden' }, { height: h + 'px', opacity: 1, overflow: 'hidden' }]
       : [{ height: h + 'px', opacity: 1, overflow: 'hidden' }, { height: '0px', opacity: 0, overflow: 'hidden' }];
-    const a = el.animate(frames, { duration, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+    // Shutting, it stays shut when it ends. Without `fill` the element sprang
+    // back to its full height for the frames before the caller took it out,
+    // and whatever measured the list then (the groups' FLIP) slid everything
+    // under it back up from there: the hop at the end of folding a group.
+    const a = el.animate(frames, { duration, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: open ? 'none' : 'forwards' });
     return a.finished.catch(() => { });
   }
 

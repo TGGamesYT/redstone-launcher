@@ -13,7 +13,7 @@ const check = (what, got, want) => {
   console.log(`${ok ? "ok  " : "FAIL"} ${what}` + (ok ? "" : `\n       got  ${JSON.stringify(got)}\n       want ${JSON.stringify(want)}`));
 };
 const b = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium", args: ["--no-sandbox"] });
-const page = async (url) => {
+const page = async (url, project) => {
   const p = await b.newPage({ viewport: { width: 1280, height: 860 } });
   await p.addInitScript(STUB);
   const errs = []; p.on("pageerror", e => errs.push(e.message));
@@ -41,11 +41,11 @@ const page = async (url) => {
   await p.waitForTimeout(500);
   // The page's own dialogs (uimodal.js) replace it at load; answered here instead.
   await p.evaluate(() => { window.uiPrompt = async () => window.__name || "Perf"; });
-  await p.evaluate(() => (window.__h["profiles-list"] || []).forEach(f => f({}, [
-    { id: "a", name: "Alpha", version: "1.21.4", loader: "fabric" },
+  await p.evaluate((project) => (window.__h["profiles-list"] || []).forEach(f => f({}, [
+    { id: "a", name: "Alpha", version: "1.21.4", loader: "fabric", ...(project ? { project } : {}) },
     { id: "b", name: "Beta", version: "1.21.4", loader: "fabric" },
     { id: "c", name: "Gamma", version: "1.20.1", loader: "forge" },
-  ])));
+  ])), project || null);
   await p.waitForTimeout(800);
   return { p, errs };
 };
@@ -76,25 +76,43 @@ await p.keyboard.type("Survival");
 await p.keyboard.press("Enter");
 await p.waitForTimeout(200);
 check("a new group holds them, at the top", await rows(), ["[Survival]", "Alpha", "Gamma", "Beta"]);
+// Clicking the name renames it, and does not fold it: a click there used to
+// fold the group, so a double-click's first click dropped it before the
+// rename could start.
+await p.click("#profiles-list .gp-head .nm");
+await p.waitForTimeout(400);
+check("clicking a group's name starts renaming it, and leaves it open", [await p.evaluate(() => document.querySelector("#profiles-list .gp-head .nm").isContentEditable), await rows()], [true, ["[Survival]", "Alpha", "Gamma", "Beta"]]);
+await p.keyboard.press("Escape");
+await p.waitForTimeout(100);
 await p.evaluate(() => document.getElementById("profiles-list").classList.add("grid-mode"));
 await p.waitForTimeout(100);
 const frame = await p.evaluate(() => { const box = document.querySelector("#profiles-list > li.gp-box"); const list = document.getElementById("profiles-list"); const r = box.getBoundingClientRect(), lr = list.getBoundingClientRect(); return { full: r.width > lr.width * 0.9, tiles: getComputedStyle(box.querySelector("ul.gp-inner")).display, inside: [...box.querySelectorAll("ul.gp-inner > li")].map(c => c.dataset.key) }; });
 check("in grid view the group is a frame across the list, its tiles in a grid inside it", frame, { full: true, tiles: "grid", inside: ["a", "c"] });
 await p.screenshot({ path: "/tmp/claude-0/grp-grid.png" });
-await p.click("#profiles-list .gp-head .nm");
+await p.click("#profiles-list .gp-head .chev");
 await p.waitForTimeout(500);
 check("folded in grid view, its tiles go and the frame shrinks to its header", await p.evaluate(() => {
   const box = document.querySelector("#profiles-list > li.gp-box");
   return [getComputedStyle(box.querySelector("ul.gp-inner")).display, box.getBoundingClientRect().height < box.querySelector(".gp-head").getBoundingClientRect().height + 8];
 }), ["none", true]);
-await p.click("#profiles-list .gp-head .nm");
+await p.click("#profiles-list .gp-head .chev");
 await p.waitForTimeout(500);
 await p.evaluate(() => document.getElementById("profiles-list").classList.remove("grid-mode"));
 check("and is kept", await p.evaluate(() => window.__set.listGroups.instances.map(g => [g.name, g.members])), [["Survival", ["a", "c"]]]);
-await p.click("#profiles-list .gp-head .nm");
-await p.waitForTimeout(500);
+// Folding: the card under the group rises as it shuts, and only rises. It
+// used to drop back down once the animation ended and rise again -- a hop.
+const tops = await p.evaluate(async () => {
+  const beta = () => document.querySelector("#profiles-list li[data-key=b]").getBoundingClientRect().top;
+  const out = [];
+  document.querySelector("#profiles-list .gp-head .chev").click();
+  const t0 = performance.now();
+  while (performance.now() - t0 < 900) { out.push(beta()); await new Promise(r => requestAnimationFrame(r)); }
+  return out;
+});
+let rose = 0; for (let i = 1; i < tops.length; i++) rose = Math.max(rose, tops[i] - tops[i - 1]);
+check("folding, the card under it only moves up: no hop at the end", [tops.at(-1) < tops[0] - 20, rose <= 1], [true, true]);
 check("clicking its header folds it", await rows(), ["[Survival]", "Beta"]);
-await p.click("#profiles-list .gp-head .nm");
+await p.click("#profiles-list .gp-head .chev");
 await p.click("#profiles-list .gp-head [data-a=hide]");
 await p.waitForTimeout(200);
 check("hidden, it and its instances go, and a bar at the top names it", await rows(), ["(Hidden groups:visibilitySurvival (2))", "Beta"]);
@@ -108,27 +126,29 @@ check("no page errors (instances)", errs, []);
 await p.close();
 
 // ── an instance's mods ──
-({ p, errs } = await page(FE + "?i=a&tab=mods"));
+({ p, errs } = await page(FE + "?i=a&tab=mods", { root: "/home/me/mymod", modId: "mymod" }));
 await p.waitForTimeout(1200);
 const mods = () => p.$$eval(".profile-list > li", ls => ls.flatMap(l => {
   if (l.classList.contains("gp-box")) return ["[" + l.querySelector(".gp-head .nm").textContent + " " + l.querySelector(".gp-head .n").textContent + "]", ...[...l.querySelectorAll("ul.gp-inner > li")].map(c => c.dataset.name)];
   return l.style.display === "none" ? [] : [l.dataset.name];
 }));
-check("the Mods tab lists them", (await mods()).slice().sort(), ["Iris", "JEI", "Lithium", "Sodium"]);
+check("the Mods tab lists them, and the instance's own project", (await mods()).length, 5);
+check("the project's own card can be grouped too: it has a key like the rest", await p.evaluate(() => document.querySelector(".profile-list > li:first-child").dataset.key), "project:mymod");
 check("with Select in its search bar", await p.$$eval(".lf-bar .gp-select-btn", b => b.length), 1);
 await p.click(".lf-bar .gp-select-btn");
 for (const k of ["sodium.jar", "lithium.jar", "iris.jar"]) await p.click(`.profile-list li[data-key="${k}"]`);
+await p.click('.profile-list li[data-key="project:mymod"]');
 await p.click(".gp-actions [data-a=done]");
 await p.waitForTimeout(400);
 await p.keyboard.type("Performance");
 await p.keyboard.press("Enter");
 await p.waitForTimeout(400);
-check("a group of mods, saying how many are on", (await mods())[0], "[Performance 3 · 2 on]");
-check("kept by the file without .disabled", await p.evaluate(() => window.__set.listGroups["content:a:mods"][0].members), ["sodium.jar", "lithium.jar", "iris.jar"]);
+check("a group of mods with the project in it, saying how many are on (the project always is)", (await mods())[0], "[Performance 4 · 3 on]");
+check("kept by the file without .disabled, and the project by its own key", await p.evaluate(() => window.__set.listGroups["content:a:mods"][0].members), ["sodium.jar", "lithium.jar", "iris.jar", "project:mymod"]);
 await p.click(".profile-list .gp-head [data-a=sw]");
 await p.waitForTimeout(1200);
 check("its switch turns the off one on (not all on yet)", await p.evaluate(() => window.__toggled), [["iris.jar.disabled", true]]);
-check("and the header says so after the list is drawn again", (await mods())[0], "[Performance 3 · 3 on]");
+check("and the header says so after the list is drawn again", (await mods())[0], "[Performance 4 · 4 on]");
 await p.click(".profile-list .gp-head [data-a=sw]");
 await p.waitForTimeout(1200);
 check("all on: the switch turns the whole group off, by each file's own name", await p.evaluate(() => window.__toggled.slice(1).map(t => t.join(":")).sort()), ["iris.jar.disabled:false", "lithium.jar:false", "sodium.jar:false"]);

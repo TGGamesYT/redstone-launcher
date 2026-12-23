@@ -123,7 +123,9 @@ await p.evaluate(() => document.querySelector('#ipAdjShadowKind button[data-kind
 const shad = await look();
 check("Soft: a round patch under it, with the cube lifted to stand on it",
   [shad.shadowPx > 200, shad.bottom < game.bottom - 0.04], [true, true]);
-check("and the choice is remembered for the next icon", await p.evaluate(() => JSON.parse(localStorage.getItem("iconRenderLight"))), { light: "strong", shadow: 80, kind: "soft", sun: { x: -0.4, y: -0.4 }, centre: true, blur: 25 });
+// Not carried over to the next icon: each starts from the defaults (or, made
+// again, from how it was made -- icon-steps-test.mjs).
+check("and the choice is not saved for every later icon", await p.evaluate(() => localStorage.getItem("iconRenderLight")), null);
 check("the sun only matters to a cast shadow", await p.$eval("#ipAdjLightWrap", e => e.classList.contains("off")), true);
 
 // ── Where the light comes from ──
@@ -148,7 +150,13 @@ const rightFaces = await look();
 check("moved to the right, the shadow goes to the left", right.rightShare < 0.35, true);
 check("and the faces are lit by it: the side that faced the light goes dark when it moves across",
   JSON.stringify(leftFaces.faces) !== JSON.stringify(rightFaces.faces), true);
-check("and the sun is remembered", await p.evaluate(() => { const s2 = JSON.parse(localStorage.getItem("iconRenderLight")).sun; return s2.x > 0.7 && Math.abs(s2.y) < 0.15; }), true);
+await p.click("#ipAdjCancel");
+await p.waitForTimeout(300);
+await p.evaluate(() => window.IconPicker.__adjust({ desc: window.__desc, item: { id: "test:cube", kind: "block_test" } }, () => { }));
+await p.waitForTimeout(500);
+check("the next icon starts from the defaults again: game light, no shadow, the sun halfway up in front on the left",
+  await p.evaluate(() => [document.querySelector("#ipAdjLight .on").dataset.light, document.getElementById("ipAdjShadow").value, document.getElementById("ipAdjLightLabel").textContent]),
+  ["game", "0", "Halfway up, in front, left"]);
 await p.click("#ipAdjCancel");
 await p.waitForTimeout(300);
 

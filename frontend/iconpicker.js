@@ -568,7 +568,6 @@
     // block, and turns, and casts a real shadow.
     const depthBox = ov.querySelector('#ipAdjDepth');
     let solidItem = false;
-    try { solidItem = localStorage.getItem('iconItem3d') === 'on'; } catch { }
     if (info.adjust && typeof info.adjust.solid === 'boolean') solidItem = info.adjust.solid;
     let solidOf = null, solidDesc = null;
     const asDrawn = async () => {
@@ -588,13 +587,14 @@
       const b = e.target.closest('button[data-depth]');
       if (!b) return;
       solidItem = b.dataset.depth === '3d';
-      try { localStorage.setItem('iconItem3d', solidItem ? 'on' : 'off'); } catch { }
       showTurn(); redraw();
     };
+    // An item shows the turning controls flat too: turning one -- by them or
+    // by dragging the picture -- makes it solid first, since a flat picture
+    // has no other side to turn to (see goSolid).
     const showTurn = () => {
       paintDepth();
-      const flatPicture = desc && desc.kind === 'layers' && !solidItem;
-      turnWrap.style.display = flatPicture ? 'none' : '';
+      turnWrap.style.display = '';
       try { paintTurnable(); } catch { /* not set up yet: it paints itself */ }
     };
 
@@ -925,8 +925,8 @@
 
     }
 
-    // Lighting and the shadow under it, remembered for the next icon: one
-    // look chosen for a set of instances is usually wanted on all of them.
+    // Lighting and the shadow under it. Not carried over to the next icon
+    // (see below): each starts from the defaults, or from how it was made.
     const lightBox = ov.querySelector('#ipAdjLight');
     const shadowEl = ov.querySelector('#ipAdjShadow');
     const shadowLabel = ov.querySelector('#ipAdjShadowLabel');
@@ -936,38 +936,26 @@
     // patch of shade painted under the picture -- which is also what a flat
     // item gets, having no shape in 3D to cast one.
     let shadowKind = 'cast';
-    try {
-      const saved = JSON.parse(localStorage.getItem('iconRenderLight') || 'null');
-      if (saved && ['flat', 'game', 'strong'].includes(saved.light)) light = saved.light;
-      if (saved && Number.isFinite(saved.shadow)) shadowEl.value = String(saved.shadow);
-      if (saved && ['cast', 'soft'].includes(saved.kind)) shadowKind = saved.kind;
-    } catch { /* the defaults */ }
     const centreEl = ov.querySelector('#ipAdjCentre');
     // How soft the shadow's edge is, 0 (hard) to 100.
     const blurEl = ov.querySelector('#ipAdjBlur');
     const blurLabel = ov.querySelector('#ipAdjBlurLabel');
-    try {
-      const saved = JSON.parse(localStorage.getItem('iconRenderLight') || 'null');
-      if (saved && saved.centre === false) centreEl.checked = false;
-      if (saved && Number.isFinite(saved.blur)) blurEl.value = String(saved.blur);
-    } catch { }
-    // Made again: as it was made, whatever the last icon used.
+    // Every icon starts from the defaults, or -- being made again -- from
+    // exactly how it was made. Nothing carries over from the last icon: the
+    // light and shadow chosen for one used to become every later one's.
     if (was.light && ['flat', 'game', 'strong'].includes(was.light)) light = was.light;
     if (Number.isFinite(was.shadow)) shadowEl.value = String(was.shadow);
     if (was.kind && ['cast', 'soft'].includes(was.kind)) shadowKind = was.kind;
     if (typeof was.centre === 'boolean') centreEl.checked = was.centre;
     if (Number.isFinite(was.blur)) blurEl.value = String(was.blur);
-    const remember = () => {
-      try { localStorage.setItem('iconRenderLight', JSON.stringify({ light, shadow: +shadowEl.value, kind: shadowKind, sun, centre: centreEl.checked, blur: +blurEl.value })); } catch { }
-    };
     const paintBlur = () => {
       const v = +blurEl.value;
       blurLabel.textContent = v === 0 ? 'Sharp' : v >= 100 ? 'Softest' : v + '%';
     };
-    blurEl.oninput = () => { paintBlur(); remember(); redraw({ quick: true }); };
+    blurEl.oninput = () => { paintBlur(); redraw({ quick: true }); };
     blurEl.onchange = () => redraw();
     paintBlur();
-    centreEl.onchange = () => { remember(); redraw(); };
+    centreEl.onchange = () => redraw();
     // ── where the light comes from ──
     // A pad seen from above the model as you look at it: up is away from
     // you, right is right. The middle is straight overhead and the rim is
@@ -978,14 +966,8 @@
     const sunDot = pad.querySelector('.dot');
     const lightWrap = ov.querySelector('#ipAdjLightWrap');
     const lightLabel = ov.querySelector('#ipAdjLightLabel');
-    // Halfway up, in front of it and to the left, unless it was moved. The
-    // old default (behind, left) counts as not moved.
+    // Halfway up, in front of it and to the left.
     let sun = { x: -0.4, y: -0.4 };
-    try {
-      const saved = JSON.parse(localStorage.getItem('iconRenderLight') || 'null');
-      if (saved && saved.sun && Number.isFinite(saved.sun.x) && Number.isFinite(saved.sun.y)
-        && !(saved.sun.x === -0.25 && saved.sun.y === 0.45)) sun = saved.sun;
-    } catch { }
     if (was.sun && Number.isFinite(was.sun.x) && Number.isFinite(was.sun.y)) sun = { x: was.sun.x, y: was.sun.y };
     const lightFromSun = () => {
       const r = Math.min(1, Math.hypot(sun.x, sun.y));
@@ -1033,7 +1015,7 @@
       const a = Number(aroundEl.value), h = Number(heightEl.value);
       if (!Number.isFinite(a) || !Number.isFinite(h)) return;
       sunFromAngles(((a + 180) % 360 + 360) % 360 - 180, h);
-      paintSun(); remember(); redraw();
+      paintSun(); redraw();
     };
     aroundEl.onchange = heightEl.onchange = typedSun;
     aroundEl.onkeydown = heightEl.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); typedSun(); e.target.blur(); } };
@@ -1054,7 +1036,7 @@
       sunAt(e);
     });
     pad.addEventListener('pointermove', (e) => { if (pad.classList.contains('dragging')) sunAt(e); });
-    const sunUp = () => { if (!pad.classList.contains('dragging')) return; pad.classList.remove('dragging'); remember(); };
+    const sunUp = () => { if (!pad.classList.contains('dragging')) return; pad.classList.remove('dragging'); };
     pad.addEventListener('pointerup', sunUp);
     pad.addEventListener('pointercancel', sunUp);
     paintSun();
@@ -1064,7 +1046,7 @@
       if (!b) return;
       shadowKind = b.dataset.kind;
       if (!+shadowEl.value) shadowEl.value = '60';
-      remember(); paintLight(); redraw();
+      paintLight(); redraw();
     };
     const paintLight = () => {
       for (const b of lightBox.querySelectorAll('button')) {
@@ -1086,9 +1068,9 @@
       const b = e.target.closest('button[data-light]');
       if (!b) return;
       light = b.dataset.light;
-      remember(); paintLight(); redraw();
+      paintLight(); redraw();
     };
-    shadowEl.oninput = () => { remember(); paintLight(); redraw(); };
+    shadowEl.oninput = () => { paintLight(); redraw(); };
     paintLight();
 
     // One render at a time, and the newest settings next. Every step of a
@@ -1165,7 +1147,13 @@
     // BlockRender's `hold`), so it turns in place rather than breathing.
     const startHold = () => { if (!hold) { const f = window.BlockRender.frame && window.BlockRender.frame(); hold = f ? { ...f } : null; } };
     const endHold = () => { hold = null; redraw(); };
+    const goSolid = () => {
+      if (!(desc && desc.kind === 'layers') || solidItem) return;
+      solidItem = true;
+      showTurn();
+    };
     const turnTo = (y, t, rough, exact) => {
+      goSolid();
       yaw.value = String(exact ? Math.round(wrap(y)) : snapAngle(wrap(y)));
       pitch.value = String(exact ? Math.round(Math.max(-180, Math.min(180, t))) : snapAngle(Math.max(-180, Math.min(180, t))));
       paintAngles();
@@ -1187,8 +1175,8 @@
     const dragHint = ov.querySelector('#ipAdjDragHint');
     let spin = null;
     stageEl.addEventListener('pointerdown', (e) => {
-      if (desc && desc.kind === 'layers' && !solidItem) return;      // a flat picture has no other side
       e.preventDefault();
+      goSolid();
       spin = { x: e.clientX, y: e.clientY, yaw: +yaw.value, pitch: +pitch.value };
       try { stageEl.setPointerCapture(e.pointerId); } catch { }
       stageEl.classList.add('turning');
@@ -1205,9 +1193,13 @@
     stageEl.addEventListener('pointerup', endSpin);
     stageEl.addEventListener('pointercancel', endSpin);
     const paintTurnable = () => {
-      const flat = desc && desc.kind === 'layers' && !solidItem;
-      stageEl.style.cursor = flat ? '' : 'grab';
-      if (dragHint) dragHint.style.display = flat ? 'none' : '';
+      stageEl.style.cursor = 'grab';
+      if (dragHint) {
+        dragHint.style.display = '';
+        dragHint.textContent = desc && desc.kind === 'layers' && !solidItem
+          ? 'Drag it to turn it · it becomes 3D to turn'
+          : 'Drag it to turn it · it snaps to the sides and the 45s';
+      }
     };
     paintAngles();
     sizeEl.oninput = () => redraw();
@@ -1732,10 +1724,12 @@
       .ipx-steps li.done { opacity:0.85; }
       .ipx-steps li.on { opacity:1; background:var(--base-color); }
       .ipx-steps li.go { cursor:pointer; }
-      /* The current icon: a pencil, since it opens on how it was made. */
+      /* The current icon: a pencil, since it opens on how it was made. At the
+         bottom middle, inside the cell: the cell clips to its own rounding,
+         which with a round theme is a circle, and a corner badge was cut off. */
       .ip-cell.ip-current { position:relative; }
-      .ip-cell.ip-current::after { content:'edit'; font-family:'Material Icons'; font-size:13px; line-height:18px; text-align:center;
-        position:absolute; right:-3px; bottom:-3px; width:18px; height:18px; border-radius:50%;
+      .ip-cell.ip-current::after { content:'edit'; font-family:'Material Icons'; font-size:12px; line-height:17px; text-align:center;
+        position:absolute; left:50%; bottom:3px; transform:translateX(-50%); width:17px; height:17px; border-radius:50%;
         background:var(--base-color); color:var(--text-color); box-shadow:0 1px 3px rgba(0,0,0,0.4); pointer-events:none; }
       .ipx-steps li.go:hover, .ipx-steps li.go:focus-visible { opacity:1; background:rgba(255,255,255,0.14); outline:none; }
       .ipx-body { flex:1 1 auto; min-height:0; display:grid; grid-template-columns:minmax(0, 1fr) 340px; }
@@ -1864,7 +1858,13 @@
           const b = document.createElement('button');
           b.type = 'button';
           b.textContent = sec.dataset.name;
-          b.onclick = () => scroller.scrollTo({ top: sec.offsetTop - jump.offsetHeight - 8, behavior: 'smooth' });
+          // Measured against the scrolling box itself: offsetTop counts from
+          // whatever the nearest positioned ancestor is, which is not the box,
+          // so a section landed under the bar of buttons rather than below it.
+          b.onclick = () => {
+            const at = scroller.scrollTop + (sec.getBoundingClientRect().top - scroller.getBoundingClientRect().top);
+            scroller.scrollTo({ top: Math.max(0, at - jump.offsetHeight - 6), behavior: 'smooth' });
+          };
           jump.appendChild(b);
         }
       };

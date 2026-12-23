@@ -9,6 +9,42 @@ started.
 
 ---
 
+## 0. Round 125
+
+- [x] **The current icon's pencil was cut off.** It sat on the cell's corner,
+  and the cell clips to its own rounding, which with a round theme is a
+  circle. It is at the bottom middle, inside the cell, now.
+- [x] **The section buttons in the icon picker scrolled to the wrong place.**
+  The target was the section's offsetTop, which counts from the nearest
+  positioned ancestor rather than the scrolling box, so the section landed
+  under the bar of buttons. It is measured against the box now. The test
+  pads the list so that it really scrolls; with too little to scroll, the old
+  code passed.
+- [x] **Light and shadow settings carried over to every later icon.** They
+  were saved for the next icon (and the 3D switch for items too). Nothing is
+  carried over now: each icon starts from the defaults, or, being edited,
+  from exactly how it was made (its recipe).
+- [x] **Turning a flat item did nothing.** The turning controls and dragging
+  the picture are there for items too now; using either makes the item 3D
+  first.
+- [x] **Clicking a group's name folded the group instead of renaming it.** A
+  click anywhere on the header folded it, so a double-click's first click
+  dropped the group before the rename began. The name renames on a click;
+  the rest of the header folds.
+- [x] **A hop at the end of folding a group.** The shutting animation did not
+  hold its end, so the group's cards sprang back to full height for the
+  frames before they were taken out. The list was measured then, and the
+  cards under the group slid up again from there. Flip.height holds the end
+  of a shutting animation now.
+- [x] **A project instance's own mod could not be grouped.** Groups key
+  cards by their file, and the project's card has none (Gradle runs it; no
+  jar). It is keyed by the project now. A group's switch counts it as on and
+  leaves it alone.
+- [x] **While picking, the last cards could be under the actions bar.** The
+  bar floats over the bottom of the window, and a list ending behind it
+  could not scroll its last cards clear to be picked. The list gets room
+  under it while picking.
+
 ## 0. Round 124
 
 - [x] **Items as 3D.** An item can now be drawn the way the game draws one
@@ -27,7 +63,7 @@ started.
 - [x] **The light's direction as numbers.** Around (0 in front, 90 right,
   180 behind, -90 left) and Height (15 to 85 degrees) beside the sun pad,
   kept in step with it both ways.
-- [x] **The instance's current icon under This version, editable.** Shown
+- [~] **The instance's current icon under This version, editable.** Shown
   first, with a pencil, and not twice when it is also the version's or the
   project's icon. When an icon is picked, how it was made (the model, its
   render settings and its framing, or the picture and its framing) is kept

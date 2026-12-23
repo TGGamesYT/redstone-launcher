@@ -75,6 +75,36 @@ await p.waitForTimeout(1200);
 const cells = await p.evaluate(() => [...document.querySelectorAll("#ipVersion .ip-cell")].map(c => c.title));
 check("the instance's current icon is first under This version", cells[0], "Current icon (edit it)");
 check("and there is no separate This project section", await p.evaluate(() => !!document.querySelector("#ipProjectWrap")), false);
+check("its pencil sits inside the cell, not on a corner the rounding cuts off", await p.evaluate(() => {
+  const c = document.querySelector("#ipVersion .ip-cell.ip-current"); const r = c.getBoundingClientRect();
+  const a = getComputedStyle(c, "::after");
+  const w = parseFloat(a.width), bottom = parseFloat(a.bottom);
+  // Its middle, then how far that is from the cell's middle, against the
+  // largest circle the cell can be clipped to.
+  const cx = r.width / 2, cy = r.height - bottom - w / 2 - parseFloat(getComputedStyle(c).borderBottomWidth);
+  const far = Math.hypot(cx - r.width / 2, cy - r.height / 2) + w / 2;
+  return far <= r.width / 2 - 1;
+}), true);
+// The bar of section buttons: each lands its section just below the bar.
+// With enough below it to scroll, as an instance with mods and packs has.
+await p.evaluate(() => {
+  const g = document.getElementById("ipEditions");
+  for (let i = 0; i < 160; i++) { const c = document.createElement("div"); c.className = "ip-cell"; g.appendChild(c); }
+});
+for (const name of ["Presets", "This version", "Editions"]) {
+  const gap = await p.evaluate(async (name) => {
+    const bar = document.getElementById("ipJump");
+    [...bar.querySelectorAll("button")].find(x => x.textContent === name).click();
+    await new Promise(r => setTimeout(r, 900));
+    const sec = [...document.querySelectorAll(".ipx-sec")].find(x => x.dataset.name === name);
+    const scroller = document.querySelector(".ip-scroll");
+    const max = scroller.scrollHeight - scroller.clientHeight;
+    // A section near the end cannot be scrolled all the way up: then it is
+    // only asked to be below the bar.
+    return { gap: Math.round(sec.getBoundingClientRect().top - bar.getBoundingClientRect().bottom), atEnd: scroller.scrollTop >= max - 1 };
+  }, name);
+  check(`the ${name} button puts ${name} just below the bar of buttons, not under it`, gap.gap >= 0 && (gap.atEnd || gap.gap <= 12), true);
+}
 await p.evaluate(() => document.querySelector("#ipVersion .ip-cell").click());
 await p.waitForTimeout(1500);
 check("clicking it opens the model it was made from, in Adjust", await visible("#ipAdjYaw"), true);
@@ -126,18 +156,25 @@ await p.waitForTimeout(500);
 
 // ── a flat item, solid ──
 await p.evaluate(() => {
-  localStorage.setItem("iconItem3d", "off");
   const c = document.createElement("canvas"); c.width = c.height = 16;
   const x = c.getContext("2d"); x.fillStyle = "#d0d0ff"; for (let i = 2; i < 14; i++) x.fillRect(i, 15 - i, 2, 2);
   window.__renders.length = 0;
   window.IconPicker.__adjust({ desc: { kind: "layers", layers: ["l0"], textures: { l0: { url: c.toDataURL() } } }, item: { id: "test:item/sword", kind: "item" } }, () => { });
 });
 await p.waitForTimeout(1200);
-check("an item offers Flat and 3D, flat to begin with, with no turning", await p.evaluate(() => [getComputedStyle(document.getElementById("ipAdjDepth")).display !== "none", document.querySelector("#ipAdjDepth button.on").dataset.depth, getComputedStyle(document.getElementById("ipAdjTurnWrap")).display]), [true, "flat", "none"]);
-await p.evaluate(() => { window.__renders.length = 0; document.querySelector('#ipAdjDepth button[data-depth="3d"]').click(); });
+check("an item offers Flat and 3D, flat to begin with", await p.evaluate(() => [getComputedStyle(document.getElementById("ipAdjDepth")).display !== "none", document.querySelector("#ipAdjDepth button.on").dataset.depth]), [true, "flat"]);
+// Turning it -- here by dragging the picture -- is what makes it solid.
+const stage = await p.evaluate(() => { const r = document.getElementById("ipAdjStage").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+await p.evaluate(() => { window.__renders.length = 0; });
+await p.mouse.move(stage.x, stage.y); await p.mouse.down(); await p.mouse.move(stage.x + 30, stage.y, { steps: 3 }); await p.mouse.up();
 await p.waitForTimeout(1500);
 const solid = await p.evaluate(() => window.__renders.at(-1));
-check("3D draws it solid, as the game does in the hand -- and it can be turned", [solid.kind, solid.extruded, await p.evaluate(() => getComputedStyle(document.getElementById("ipAdjTurnWrap")).display !== "none")], ["elements", true, true]);
+check("dragging to turn a flat item makes it 3D, solid as the game draws it in the hand, and turns it",
+  [solid.kind, solid.extruded, await p.evaluate(() => document.querySelector("#ipAdjDepth button.on").dataset.depth), await p.evaluate(() => +document.getElementById("ipAdjYaw").value)], ["elements", true, "3d", -15]);
+await p.evaluate(() => document.querySelector('#ipAdjDepth button[data-depth="flat"]').click());
+await p.evaluate(() => { const n = document.getElementById("ipAdjPitchNum"); n.value = "20"; n.dispatchEvent(new Event("change")); });
+await p.waitForTimeout(800);
+check("and so does typing a tilt into it", await p.evaluate(() => document.querySelector("#ipAdjDepth button.on").dataset.depth), "3d");
 const thick = await p.evaluate(async () => {
   const c = document.createElement("canvas"); c.width = c.height = 16;
   const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(4, 4, 2, 1);

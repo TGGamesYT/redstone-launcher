@@ -6043,8 +6043,14 @@
                   // run it starts and a jar of it here as well would be the
                   // same mod loaded twice. So the card is built from the
                   // instance itself rather than from a file.
-                  if (tabName === "mods" && profile.project && profile.project.root) {
-                    ul.appendChild(projectCard(profile.project));
+                  // Its key is the project's own (it has no file), so it can be
+                  // put in a group like any other card.
+                  const projectKey = (tabName === "mods" && profile.project && profile.project.root)
+                    ? "project:" + (profile.project.modId || profile.project.root) : null;
+                  if (projectKey) {
+                    const pc = projectCard(profile.project);
+                    pc.dataset.key = projectKey;
+                    ul.appendChild(pc);
                   }
                   // Registered dev mods are surfaced ON their real mod card (not as a
                   // separate row): the card whose file is <modId>-dev.jar is tagged
@@ -6068,6 +6074,9 @@
                   const keyOf = (f) => String(f || "").replace(/\.disabled$/i, "");
                   for (const c of ul.querySelectorAll(":scope > li[data-file]")) if (c.dataset.file) c.dataset.key = keyOf(c.dataset.file);
                   const onByKey = new Map(items.map(p => [keyOf(p.filename), !(p.disabled || p.enabled === false)]));
+                  // The project is always in the run: there is no jar of it to
+                  // switch off, so a group's switch counts it as on and leaves it.
+                  if (projectKey) onByKey.set(projectKey, true);
                   const fileByKey = new Map(items.map(p => [keyOf(p.filename), p.filename]));
                   let grouping = null;
                   // Search, filters and order, as the mod browser has them;
