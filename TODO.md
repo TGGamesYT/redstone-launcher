@@ -11,6 +11,12 @@ started.
 
 ## 0. Round 115
 
+- [x] **"Hide this group" seemed to lose the group.** The way back was a faint
+  12px line under the last card, easy to miss with a real list. Hidden groups
+  are now a bar at the top of the list ("Hidden groups:"), with one chip per
+  group, name and count, whose eye brings that group straight back. The Hide
+  button's tooltip says where it goes.
+
 - [x] **Folding a group in grid view left its tiles there.** Only the box's
   bottom padding went. The grid view's rule for the tiles inside a group named
   the list by id, which outranked the folded rule. The folded rule now wins.

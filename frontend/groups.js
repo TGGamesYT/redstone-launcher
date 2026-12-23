@@ -59,8 +59,13 @@
       .gp-head button:hover { opacity:1; }
       .gp-head button .material-icons { font-size:18px; vertical-align:middle; }
       .gp-head .gp-sw { font-size:28px !important; }
-      li.gp-hidden-note { list-style:none; grid-column:1 / -1; justify-self:start; font-size:12px; opacity:0.75; padding:6px 4px; cursor:pointer; }
-      li.gp-hidden-note:hover { opacity:1; text-decoration:underline; }
+      /* Hidden groups: a bar at the top of the list, one chip each, its eye
+         bringing that group back. */
+      li.gp-hidden-note { list-style:none; grid-column:1 / -1; justify-self:stretch; display:flex; flex-wrap:wrap; align-items:center; gap:6px;
+        padding:6px 10px; margin:4px 0; font-size:12px; border:1px dashed var(--border-dark); border-radius:calc(var(--border-radius) * 1.5); }
+      li.gp-hidden-note .lbl { opacity:0.75; margin-right:2px; }
+      li.gp-hidden-note button { display:inline-flex; align-items:center; gap:4px; padding:3px 8px; margin:0; font-size:12px; width:auto; height:auto; }
+      li.gp-hidden-note button .material-icons { font-size:15px; }
       .gp-select-btn { display:inline-flex; align-items:center; gap:4px; }
       .gp-select-btn.on { background:var(--base-color) !important; }
       /* Picking: every card shows a round box in its corner, filled and
@@ -91,7 +96,6 @@
     const groups = () => (all[scope] = all[scope] || []);
     let selecting = false;
     const picked = new Set();
-    let showHidden = false;
 
     // ── selecting ──
     const sel = document.createElement('button');
@@ -174,9 +178,9 @@
       const onCount = onToggle && isOn ? keys.filter(k => isOn(k)).length : 0;
       const sw = onToggle && isOn && keys.length
         ? `<button type="button" data-a="sw" title="${onCount === keys.length ? 'Switch the whole group off' : 'Switch the whole group on'}"><i class="material-icons gp-sw">${onCount === keys.length ? 'toggle_on' : 'toggle_off'}</i></button>` : '';
-      li.innerHTML = `<i class="material-icons chev">expand_more</i><span class="nm"></span>
+      li.innerHTML = `<i class="material-icons chev" title="Fold">expand_more</i><span class="nm"></span>
         <span class="n">${members.length}${onToggle && isOn ? ` · ${onCount} on` : ''}</span><span class="sp"></span>${sw}
-        <button type="button" data-a="hide" title="${g.hidden ? 'Show this group' : 'Hide this group'}"><i class="material-icons">${g.hidden ? 'visibility' : 'visibility_off'}</i></button>
+        <button type="button" data-a="hide" title="${g.hidden ? 'Show this group' : 'Hide this group: it and its cards leave the list, and wait in the Hidden groups bar at the top to be brought back'}"><i class="material-icons">${g.hidden ? 'visibility' : 'visibility_off'}</i></button>
         <button type="button" data-a="ungroup" title="Ungroup (the cards stay, the group goes)"><i class="material-icons">layers_clear</i></button>`;
       li.querySelector('.nm').textContent = g.name;
       li.title = 'Click to fold; double-click the name to rename';
@@ -217,20 +221,20 @@
       const gs = groups();
       const anchor = document.createComment('gp');
       list.insertBefore(anchor, cards[0] || null);
-      let hiddenN = 0;
+      const hidden = [];
       for (const g of gs) {
         const members = cards.filter(c => g.members.includes(c.dataset.key));
         if (!members.length) continue;
         // Filtered out by a search: a group with nothing showing says nothing.
         const visible = members.filter(c => c.style.display !== 'none');
         if (!visible.length) continue;
-        if (g.hidden && !showHidden) {
-          hiddenN++;
+        if (g.hidden) {
+          hidden.push([g, visible.length]);
           for (const c of visible) { c.style.display = 'none'; c.dataset.gpHid = '1'; }
           continue;
         }
         const box = document.createElement('li');
-        box.className = 'gp-box' + (g.folded ? ' folded' : '') + (g.hidden ? ' hidden-group' : '');
+        box.className = 'gp-box' + (g.folded ? ' folded' : '');
         box.dataset.group = g.id;
         box.appendChild(header(g, visible));
         const inner = document.createElement('ul');
@@ -240,12 +244,20 @@
         list.insertBefore(box, anchor);
       }
       anchor.remove();
-      if (hiddenN || (showHidden && gs.some(g => g.hidden))) {
-        const note = document.createElement('li');
-        note.className = 'gp-hidden-note';
-        note.textContent = showHidden ? 'Hide the hidden groups again' : `${hiddenN} hidden group${hiddenN === 1 ? '' : 's'} · Show`;
-        note.onclick = () => { showHidden = !showHidden; arrange(); };
-        list.appendChild(note);
+      if (hidden.length) {
+        const bar = document.createElement('li');
+        bar.className = 'gp-hidden-note';
+        bar.innerHTML = '<span class="lbl">Hidden groups:</span>';
+        for (const [g, n] of hidden) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.title = 'Show this group again';
+          b.innerHTML = `<i class="material-icons">visibility</i><span></span>`;
+          b.querySelector('span').textContent = `${g.name} (${n})`;
+          b.onclick = () => { g.hidden = false; save(); arrange(); };
+          bar.appendChild(b);
+        }
+        list.insertBefore(bar, list.firstChild);
       }
     }
     arrange();
