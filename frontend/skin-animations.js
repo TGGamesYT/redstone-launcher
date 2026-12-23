@@ -924,8 +924,12 @@
     let homing = false, dragging = false, hovering = false, dead = false;
     // A spin given from outside (spin() below): when it has slowed to this
     // it comes home, and the callback runs once it is half way round.
-    let settleBelow = 0, travelled = 0, onHalf = null, halfPoint = Math.PI;
-    const half = () => { const f = onHalf; onHalf = null; if (f) { try { f(); } catch { } } };
+    // A skin-change spin (spin() below) steers to an exact end: `spinPos` is
+    // the camera's angle unwrapped, `spinEnd` where it is to stop -- always a
+    // whole number of turns, so it stops facing the front -- and `halfAt` the
+    // back-to-the-viewer point at which the waiting changes are made.
+    let spinEnd = null, spinPos = 0, spinDir = 1, halfAt = 0, halves = [];
+    const half = () => { const fs = halves; halves = []; for (const f of fs) { try { f(); } catch { } } };
     let lastW = 0;
     // When it last came to rest facing forward with nobody touching it, so
     // whoever schedules gestures can tell "left alone" from "just let go of".
@@ -1006,10 +1010,24 @@
           // the pitch back to level the whole time, harder the faster it is
           // going, so a hard spin does not leave the figure tipped up or down.
           // The yaw is left alone; only the pitch self-corrects.
-          velTheta *= Math.pow(SPIN_DAMP, k);
+          if (spinEnd !== null) {
+            // Steered: the speed that, slowing on SPIN_DAMP as any flick does,
+            // runs out exactly at spinEnd. Recomputed every frame, so another
+            // spin added mid-way and an uneven frame rate both come out right.
+            //
+            // Friction alone never quite gets there -- a flick crawls the last
+            // few degrees for seconds -- and a spring at the end runs past the
+            // front and back. So, as real friction has, there is a small
+            // constant part too (sqrt of what is left, which brings it to a
+            // stop in a finite time): it slows the whole way and stops on the
+            // front without going past it.
+            const left = spinEnd - spinPos, dist = Math.abs(left);
+            const speed = dist * (1 - Math.pow(SPIN_DAMP, k)) / k + 0.012 * Math.sqrt(dist);
+            velTheta = Math.sign(left) * Math.min(speed, dist / k);
+            if (dist < 0.002) { velTheta = left / k; spinEnd = null; half(); }
+          } else velTheta *= Math.pow(SPIN_DAMP, k);
           velPhi += (HOME_PHI - cur.phi) * levelPull(velTheta) * k;
           velPhi *= Math.pow(LEVEL_DAMP, k);
-          if (settleBelow && Math.abs(velTheta) < settleBelow) { settleBelow = 0; homing = true; }
         }
         velTheta = Math.max(-MAX_VEL, Math.min(MAX_VEL, velTheta));
         velPhi = Math.max(-MAX_VEL, Math.min(MAX_VEL, velPhi));
@@ -1018,7 +1036,10 @@
         const nextPhi = Math.max(minPolar, Math.min(maxPolar, cur.phi + stepPhi));
         if (nextPhi !== cur.phi + stepPhi) velPhi = 0;   // hit the stop; don't keep pushing
         camFromSpherical(cam.position, cur.theta + velTheta * k, nextPhi, r);
-        if (onHalf) { travelled += velTheta * k; if (Math.abs(travelled) >= halfPoint) half(); }
+        if (spinEnd !== null) {
+          spinPos += velTheta * k;
+          if (halves.length && spinDir * (spinPos - halfAt) >= 0) half();
+        }
 
         if (tgt.lengthSq() > 0.0001) tgt.multiplyScalar(0.9); else tgt.set(0, 0, 0);
         v.controls.update();
@@ -1087,7 +1108,7 @@
     const onLeave = () => { hovering = false; if (!dragging) armReturn(); };
     const onStart = () => {
       dragging = true; restingSince = 0; cancelReturn(); homing = false; stopLoop();
-      settleBelow = 0; half();              // a spin grabbed still changes what it was changing
+      spinEnd = null; half();               // a spin grabbed still changes what it was changing
       velTheta = velPhi = 0; lastTheta = lastPhi = null;
       // Caught: it has stopped, and the limbs are told so NOW. Saying
       // nothing left them believing the last speed for a moment and then
@@ -1131,15 +1152,31 @@
       restingFor: () => (restingSince ? nowMs() - restingSince : 0),
       // Bring it home now, without waiting.
       home() { cancelReturn(); homing = true; startLoop(); },
-      // Spin it as a flick would, by `vel` radians a frame: it coasts on the
-      // same friction as a flick, and once slower than `settleBelow` the same
-      // spring as ever brings it to the front. `halfway` runs once it has
-      // turned half a circle -- its back to the viewer.
-      spin(vel, { settleBelow: sb = 0.01, halfway = null, halfAt = Math.PI } = {}) {
+      // Spin it as a flick would, `turns` turns on from wherever it would
+      // have stopped anyway, slowing on the flick's own friction and stopping
+      // exactly facing the front. Already turning, it carries on the way it
+      // is going; asked again mid-spin, the turns are added to the spin
+      // already under way rather than starting over. `halfway` runs as the
+      // back passes the viewer nearest the middle of what is left.
+      spin(turns = 3, { halfway = null } = {}) {
         if (dead || dragging) { if (halfway) { try { halfway(); } catch { } } return; }
-        half();
+        const TAU = Math.PI * 2;
         cancelReturn(); homing = false; restingSince = 0;
-        velTheta = vel; settleBelow = sb; travelled = 0; onHalf = halfway; halfPoint = halfAt;
+        const cur = (() => { try { return camSpherical(v.camera.position).theta; } catch { return 0; } })();
+        let from;
+        if (spinEnd !== null) from = spinEnd;                  // on top of this one
+        else {
+          spinPos = cur;
+          // Where its present speed would carry it, then that way round.
+          from = cur + velTheta * SPIN_DAMP / (1 - SPIN_DAMP);
+          spinDir = Math.abs(velTheta) > 0.002 ? Math.sign(velTheta) : 1;
+        }
+        const raw = from + spinDir * turns * TAU;
+        spinEnd = spinDir > 0 ? Math.ceil(raw / TAU - 1e-9) * TAU : Math.floor(raw / TAU + 1e-9) * TAU;
+        // The back faces the viewer at odd multiples of PI.
+        const mid = (spinPos + spinEnd) / 2;
+        halfAt = Math.round((mid - Math.PI) / TAU) * TAU + Math.PI;
+        if (halfway) halves.push(halfway);
         startLoop();
       },
       stop() {
@@ -1461,12 +1498,11 @@
   // three turns on SPIN_DAMP starts at; MAX_VEL caps it.
   //   SkinAnimations.pickSwap(viewer, () => { ...loadSkin... })
   function pickSwap(viewer, change, { turns = 3 } = {}) {
-    const vel = Math.min(MAX_VEL, turns * 2 * Math.PI * (1 - SPIN_DAMP) / SPIN_DAMP);
     const phys = viewer && viewer._physics;
     const reduced = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } })();
     if (!phys || !phys.spin || reduced) return Promise.resolve(change && change());
     return new Promise((res) => {
-      phys.spin(vel, { halfAt: turns * Math.PI, halfway: () => { Promise.resolve().then(() => change && change()).catch(() => { }).then(res); } });
+      phys.spin(turns, { halfway: () => { Promise.resolve().then(() => change && change()).catch(() => { }).then(res); } });
     });
   }
 

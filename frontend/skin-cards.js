@@ -318,6 +318,22 @@
     if (speed < 1) L.rampRaf = requestAnimationFrame(ramp);
   }
 
+  // How many 60Hz frames the last one was worth. The springs and the friction
+  // here are per 60Hz frame, as the big render's are, but they were applied
+  // once per screen refresh: on a 144Hz screen a card slowed down and came
+  // home two and a half times as fast as the big render does, which is what
+  // "lighter" and "goes back too fast" were. The big render counts a frame
+  // by how long it took (orbitPhysics' frames()); so do the cards now.
+  // `L._stepAt` is cleared whenever a loop starts, so a pause between two
+  // loops does not land as one huge step.
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  function cardFrames(L) {
+    const t = nowMs();
+    const k = L._stepAt ? Math.max(0.2, Math.min(3, (t - L._stepAt) / (1000 / 60))) : 1;
+    L._stepAt = t;
+    return k;
+  }
+
   // `handoff`: still hovered, so once the coast is down to the hover spin's
   // own speed (in its direction) it simply becomes the hover spin.
   function cardFreeSpin(L, holder, done, opts = {}) {
@@ -325,15 +341,17 @@
     stop();
     if (L.rampRaf) { cancelAnimationFrame(L.rampRaf); L.rampRaf = null; }
     try { L.v.autoRotate = false; } catch { }
+    L._stepAt = 0;
     const step = () => {
       L.freeRaf = null;
       if (L.owner !== holder) return;            // the card lost its viewer
       try {
+        const k = cardFrames(L);
         const cam = L.v.camera;
         const r = cam.position.length() || 1;
         const cur = camSpherical(cam.position);
         const home = L.home ? L.home.phi : Math.PI / 2;
-        L.velTheta *= CARD_SPIN_DAMP;
+        L.velTheta *= Math.pow(CARD_SPIN_DAMP, k);
         if (opts.handoff && L.velTheta <= 0 && -L.velTheta <= AUTO_RATE) {
           const from = -L.velTheta / AUTO_RATE;
           L.velTheta = 0;
@@ -341,13 +359,13 @@
           done(from);
           return;
         }
-        L.velPhi += (home - cur.phi) * levelPull(L.velTheta);
-        L.velPhi *= LEVEL_DAMP;
+        L.velPhi += (home - cur.phi) * levelPull(L.velTheta) * k;
+        L.velPhi *= Math.pow(LEVEL_DAMP, k);
         L.velTheta = Math.max(-CARD_MAX_VEL, Math.min(CARD_MAX_VEL, L.velTheta));
         L.velPhi = Math.max(-CARD_MAX_VEL, Math.min(CARD_MAX_VEL, L.velPhi));
-        const nextPhi = Math.max(MIN_POLAR, Math.min(MAX_POLAR, cur.phi + L.velPhi));
-        if (nextPhi !== cur.phi + L.velPhi) L.velPhi = 0;
-        camFromSpherical(cam.position, cur.theta + L.velTheta, nextPhi, r);
+        const nextPhi = Math.max(MIN_POLAR, Math.min(MAX_POLAR, cur.phi + L.velPhi * k));
+        if (nextPhi !== cur.phi + L.velPhi * k) L.velPhi = 0;
+        camFromSpherical(cam.position, cur.theta + L.velTheta * k, nextPhi, r);
         L.v.controls.update();
         L.spin.camRate = -L.velTheta * CARD_FPS;
 
@@ -401,9 +419,11 @@
       try { L.v.render(); L.v.renderPaused = true; } catch { }
       detachLive(L);
     };
+    L._stepAt = 0;
     const step = () => {
       if (!L.easing || L.owner !== holder) return;
       let settled = true;
+      const k = cardFrames(L);
 
       // The spin applied to the model itself.
       let r = null;
@@ -411,7 +431,8 @@
       if (!r) { finish(); return; }
       const x = norm(r.x), y = norm(r.y), z = norm(r.z);
       if (Math.abs(x) > 0.02 || Math.abs(y) > 0.02 || Math.abs(z) > 0.02) {
-        r.x = x * 0.8; r.y = y * 0.8; r.z = z * 0.8;
+        const f = Math.pow(0.8, k);
+        r.x = x * f; r.y = y * f; r.z = z * f;
         settled = false;
       } else { r.x = 0; r.y = 0; r.z = 0; }
 
@@ -430,22 +451,22 @@
           if (!L.landing && Math.abs(dT) + Math.abs(dP) < LAND_ZONE
               && Math.abs(L.velTheta) + Math.abs(L.velPhi) < LAND_SPEED) L.landing = true;
           const K = HOME_SPRING, D = L.landing ? LAND_DAMP : HOME_DAMP;
-          L.velTheta = (L.velTheta + dT * K) * D;
-          L.velPhi = (L.velPhi + dP * K) * D;
+          L.velTheta = (L.velTheta + dT * K * k) * Math.pow(D, k);
+          L.velPhi = (L.velPhi + dP * K * k) * Math.pow(D, k);
           // The arms and the cape react to the turn home too -- they were
           // told nothing here, so a card coming back did it with its limbs
           // hanging still.
           L.spin.camRate = -L.velTheta * CARD_FPS;
           const speed = Math.abs(L.velTheta) + Math.abs(L.velPhi);
           if (speed > 0.002 || Math.abs(dT) > 0.004 || Math.abs(dP) > 0.004) {
-            camFromSpherical(cam.position, cur.theta + L.velTheta, cur.phi + L.velPhi, L.home.dist);
+            camFromSpherical(cam.position, cur.theta + L.velTheta * k, cur.phi + L.velPhi * k, L.home.dist);
             settled = false;
           } else {
             camFromSpherical(cam.position, L.home.theta, L.home.phi, L.home.dist);
             L.velTheta = L.velPhi = 0;
             L.spin.camRate = 0;
           }
-          if (tgt.distanceTo(L.home.target) > 0.01) { tgt.lerp(L.home.target, 0.25); settled = false; }
+          if (tgt.distanceTo(L.home.target) > 0.01) { tgt.lerp(L.home.target, 1 - Math.pow(0.75, k)); settled = false; }
           L.v.controls.update();
         } catch { }
       }

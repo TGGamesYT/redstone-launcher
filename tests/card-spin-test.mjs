@@ -21,18 +21,21 @@ const line = (src, head) => { const i = src.indexOf(head); if (i < 0) throw new 
 // Frames are run by hand: requestAnimationFrame queues, step() runs one.
 let queue = [];
 const raf = (f) => { queue.push(f); return queue.length; };
-const step = () => { const q = queue; queue = []; q.forEach(f => f()); };
+// A clock that moves 1/60 s per frame run, as a 60Hz screen would.
+let clock = 0, hz = 60;
+const fakePerf = { now: () => clock };
+const step = () => { clock += 1000 / hz; const q = queue; queue = []; q.forEach(f => f()); };
 
 const code = [
   line(anim, "const LEVEL_PULL ="), line(anim, "const LEVEL_FULL ="), line(anim, "const LEVEL_DAMP ="), line(anim, "const SPIN_DAMP ="),
   line(anim, "const levelPull ="), fnA(anim, "function camSpherical("), fnA(anim, "function camFromSpherical("),
   line(page, "const PITCH_LIMIT ="), line(page, "const MIN_POLAR ="), line(page, "const MAX_POLAR ="),
   line(page, "const CARD_SPIN_DAMP ="), line(page, "const CARD_MAX_VEL ="), line(page, "const CARD_FPS ="),
-  line(page, "const AUTO_RATE ="),
+  line(page, "const AUTO_RATE ="), line(page, "const nowMs ="), fnA(page, "function cardFrames("),
   fnA(page, "function resumeHoverSpin("), fnA(page, "function cardFreeSpin("),
   "return { cardFreeSpin, resumeHoverSpin, AUTO_RATE, camSpherical };",
 ].join("\n");
-const api = new Function("requestAnimationFrame", "cancelAnimationFrame", code)(raf, () => {});
+const api = new Function("requestAnimationFrame", "cancelAnimationFrame", "performance", code)(raf, () => {}, fakePerf);
 
 let bad = 0;
 const check = (what, got, want) => {
@@ -103,6 +106,30 @@ const run = (n) => { for (let i = 0; i < n; i++) step(); };
 // ── the page wires it that way ──
 check("re-hover no longer throws the turn away", /easing\.velTheta = easing\.velPhi = 0/.test(page), false);
 check("a fling while hovered hands back to the hover spin", /cardFreeSpin\(L, L\.owner, \(\) => \{ \}\)/.test(page), false);
+
+
+// ── the same on any screen ──
+// The coast is per 60Hz frame; run once per refresh, a 144Hz screen bled a
+// flick off two and a half times as fast as the big render does.
+{
+  const coast = (rate) => {
+    hz = rate;
+    const { L, holder } = card();
+    L.velTheta = 0.3;
+    api.cardFreeSpin(L, holder, () => { });
+    const start = api.camSpherical(L.v.camera.position).theta;
+    let turned = 0, last = start;
+    for (let i = 0; i < rate; i++) {           // one second
+      step();
+      const t = api.camSpherical(L.v.camera.position).theta;
+      turned += Math.atan2(Math.sin(t - last), Math.cos(t - last)); last = t;
+    }
+    hz = 60;
+    return turned;
+  };
+  const a = coast(60), b = coast(144);
+  check("a fling turns as far in a second at 144Hz as at 60Hz", Math.abs(a - b) / a < 0.05, true);
+}
 
 console.log(bad ? `\n${bad} FAILURES` : "\nall pass");
 process.exit(bad ? 1 : 0);

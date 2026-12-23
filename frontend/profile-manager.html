@@ -1828,16 +1828,25 @@
     // Undo = drop the pending selection and go back to the skin/cape that is
     // actually applied. It never touches Mojang — nothing was uploaded yet.
     document.getElementById('undoSkinBtn').onclick = () => {
+      const skinWasPending = !!pendingSelection;
       pendingSelection = null;
       pendingCape = null;
       // Nothing was uploaded, so nothing needs re-reading from Mojang -- just put
       // the preview back to what's actually applied. Re-fetching the profile made
       // the whole page visibly reload for what is only an undo of a preview.
+      // Going back to another skin is a skin change like any other, so it
+      // spins the same way picking one does (SkinAnimations.pickSwap).
       if (window.skinViewer && activeState) {
-        try {
-          if (activeState.base64) window.skinViewer.loadSkin("data:image/png;base64," + activeState.base64, { model: activeState.variant });
-          if (window.skinViewer.loadCape) window.skinViewer.loadCape(activeState.capeUrl || null);
-        } catch { }
+        const v = window.skinViewer;
+        const put = () => {
+          try {
+            if (activeState.base64) v.loadSkin("data:image/png;base64," + activeState.base64, { model: activeState.variant });
+            if (v.loadCape) v.loadCape(activeState.capeUrl || null);
+          } catch { }
+        };
+        const SA = window.SkinAnimations;
+        if (skinWasPending && activeState.base64 && SA && SA.pickSwap) SA.pickSwap(v, put);
+        else put();
       }
       refreshSelectionUI();
       refreshCapeUI();

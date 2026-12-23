@@ -9,15 +9,38 @@ started.
 
 ---
 
+## 0. Round 119
+
+- [x] **The small renders still came back too fast.** Their physics ran
+  once per screen refresh, but the numbers are per 60Hz frame. The big
+  render counts each frame by how long it took; the cards did not. On a
+  144Hz screen, a card's flick died and its spring brought it home two and a
+  half times as fast as the big render's. That explains both "lighter" and
+  "too fast". The cards now count frames by time, like the big render. At
+  60Hz nothing changes. card-spin-test checks that a fling turns the same
+  distance in a second at 144Hz as at 60Hz; it fails on per-refresh steps.
+- [x] **The skin spin flipped direction if the render was already turning.**
+  It always started one fixed way. It now carries on the way it is already
+  going, from where that turn would have taken it anyway.
+- [x] **Picking again mid-spin added turns but did not stop facing front.**
+  The skin spin now steers to an exact end, a whole number of turns away.
+  Each frame it takes the speed that, slowing on the flick's friction, runs
+  out there, so a second pick just adds its turns to that end. Friction
+  alone crawls the last few degrees for seconds, and a spring runs past and
+  back. So a small constant part, like real friction has, stops it on the
+  front without going past.
+- [x] **Undo did not spin when it changed the skin back.** It now spins
+  like a pick when a picked skin is being undone.
+
 ## 0. Round 118
 
-- [x] **A small card came home too fast.** Round 117's landing took over 0.2
+- [~] **A small card came home too fast.** Round 117's landing took over 0.2
   rad out with a spring three times as stiff, which snapped the last stretch
   in. The original spring now runs untouched until it is within 0.06 rad and
   nearly still. From there the same pull continues, only damped harder (0.78
   a frame instead of 0.94), so it comes to rest without crossing the front
   again. It no longer comes home any faster.
-- [x] **Small renders felt lighter than the big one.** Two differences:
+- [~] **Small renders felt lighter than the big one.** Two differences:
   - A card's flick bled off on its own friction (0.96). It now uses the big
     render's (SPIN_DAMP, 0.975).
   - OrbitControls turns a full circle for a drag the canvas's height. On a
@@ -29,7 +52,7 @@ started.
   not to the model's rotation, and the swap told them nothing. It now
   reports its turn rate every frame. Measured in a test: the arms swing to
   0.63 rad (0.08 without the fix).
-- [x] **Picking a skin was one slow spin.** It is now a full-speed fling:
+- [~] **Picking a skin was one slow spin.** It is now a full-speed fling:
   three turns, starting at the speed a flick that carries three turns
   starts at (0.48 rad a frame). The skin changes at one and a half turns,
   half a second in, with the back to the viewer. It then slows on the flick's

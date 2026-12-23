@@ -70,7 +70,8 @@ const r = await p.evaluate(async () => {
   const real = v.loadSkin.bind(v);
   const th = () => Math.atan2(v.camera.position.x, v.camera.position.z);
   let travelled = 0, last = th(), loadedAt = null, overlay = false, rates = 0, steps = [];
-  v.loadSkin = (...a) => { loadedAt = travelled; return real(...a); };
+  // Where the camera is at that moment, not at the watcher's last look.
+  v.loadSkin = (...a) => { const t = th(); loadedAt = travelled + Math.atan2(Math.sin(t - last), Math.cos(t - last)); return real(...a); };
   let on = true;
   const watch = () => {
     if (!on) return;
@@ -91,9 +92,55 @@ const r = await p.evaluate(async () => {
 });
 check("picking a skin: three whole turns round, as if flung hard", r.travelled > 18 && r.travelled < 19.8, true);
 check("starting at full flick speed", r.first > 0.4, true);
-check("the new skin goes on half way, its back to the viewer", r.loadedAt !== null && r.loadedAt > 9.2 && r.loadedAt < 10.3, true);
+// 3 PI, give or take the one frame it is found in (up to 0.35 rad at that
+// point in this slow headless renderer).
+check("the new skin goes on half way, its back to the viewer", r.loadedAt !== null && r.loadedAt > 9.3 && r.loadedAt < 9.9, true);
 check("the arms and cape are told it is spinning", r.rates > 5, true);
 check("no sparkles; the figure is not turned or scaled itself and ends facing front", [r.overlay, r.end], [false, [0, 1, 0]]);
+
+
+// ── already turning, and picked again mid-spin ──
+const box = await p.evaluate(() => { const r = window.skinViewer.canvas.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+const flingAndPick = async (dx) => {
+  await p.mouse.move(box.x, box.y); await p.mouse.down();
+  for (let i = 1; i <= 6; i++) { await p.mouse.move(box.x + dx * i / 6, box.y); await p.waitForTimeout(16); }
+  await p.mouse.up();
+  return p.evaluate(async () => {
+    const v = window.skinViewer;
+    const th = () => Math.atan2(v.camera.position.x, v.camera.position.z);
+    let last = th(), before = 0;
+    for (let i = 0; i < 4; i++) { await new Promise(r => requestAnimationFrame(r)); const t = th(); before += Math.atan2(Math.sin(t - last), Math.cos(t - last)); last = t; }
+    const c = document.createElement("canvas"); c.width = c.height = 64; const x = c.getContext("2d");
+    const pick = (col) => { x.fillStyle = col; x.fillRect(0, 0, 64, 64); selectSkin({ id: col, base64: c.toDataURL().split(",")[1], variant: "classic", name: col }); };
+    pick("#a33");
+    let travelled = 0, back = 0, flips = 0, prev = 0;
+    const watch = async (ms) => { const end = performance.now() + ms; while (performance.now() < end) {
+      await new Promise(r => requestAnimationFrame(r)); const t = th(); const d = Math.atan2(Math.sin(t - last), Math.cos(t - last)); last = t; travelled += d;
+      if (Math.abs(d) > 0.01 && prev && Math.sign(d) !== Math.sign(prev)) flips++; if (Math.abs(d) > 0.01) prev = d; } };
+    await watch(700);
+    pick("#33a");                                 // again, mid-spin
+    await watch(11000);
+    return { before, travelled, flips, end: Math.abs(th()), fast: flips };
+  });
+};
+for (const dx of [-160, 160]) {
+  const q = await flingAndPick(dx);
+  const dir = Math.sign(q.before);
+  check(`flung ${dx < 0 ? "one" : "the other"} way, the skin spin carries on that way`, [dir !== 0, Math.sign(q.travelled) === dir, q.flips], [true, true, 0]);
+  check("picked twice, the spins add up and it stops exactly facing the front", [Math.abs(q.travelled) > 6 * Math.PI, q.end < 0.01], [true, true]);
+}
+
+// ── undo ──
+const u = await p.evaluate(async () => {
+  // The test account's applied skin has no picture; give it one.
+  activeState.base64 = activeState.base64 || window.skinViewer.canvas.toDataURL().split(",")[1];
+  let spun = 0; const real = window.SkinAnimations.pickSwap;
+  window.SkinAnimations.pickSwap = (...a) => { spun++; return real(...a); };
+  document.getElementById('undoSkinBtn').click();
+  await new Promise(r => setTimeout(r, 200));
+  return spun;
+});
+check("undoing a picked skin spins too", u, 1);
 
 // ── a small card ──
 const s = await p.evaluate(async (skin) => {
@@ -114,7 +161,7 @@ const s = await p.evaluate(async (skin) => {
   let on = true;
   const vis = () => cs(L.v.camera.position) - L.v.playerWrapper.rotation.y;
   const before = vis();
-  const watch = () => { if (!on) return; samples.push([vis(), L.spin.camRate || 0, L.freeRaf ? "c" : L.easing ? "e" : "-", +(L.velTheta || 0).toFixed(4), L.v.controls.target.toArray().map(v => +v.toFixed(2)).join(",")]); requestAnimationFrame(watch); };
+  const watch = () => { if (!on) return; samples.push([vis(), L.spin.camRate || 0, performance.now(), L.freeRaf ? "c" : L.easing ? "e" : "-", +(L.velTheta || 0).toFixed(4), L.v.controls.target.toArray().map(v => +v.toFixed(2)).join(",")]); requestAnimationFrame(watch); };
   box.dispatchEvent(new MouseEvent("mouseleave"));
   watch();
   await new Promise(res => setTimeout(res, 9000));
@@ -127,20 +174,26 @@ const s = await p.evaluate(async (skin) => {
   // stop and then a flick to the front, shows as a sudden change in the
   // per-frame step. The spring's own pull is a few hundredths at most.
   const seen = [before, ...samples.map(x => x[0])];
-  const step = seen.slice(1).map((t, i) => Math.atan2(Math.sin(t - seen[i]), Math.cos(t - seen[i])));
-  let jump = 0; for (let i = 1; i < step.length; i++) jump = Math.max(jump, Math.abs(step[i] - step[i - 1]));
+  // Per 60Hz frame, from how long each frame actually took: this renderer
+  // runs well under 60fps, and the motion is timed, not counted in frames.
+  const times = [samples[0][2] - 1000 / 60, ...samples.map(x => x[2])];
+  const step = seen.slice(1).map((t, i) => Math.atan2(Math.sin(t - seen[i]), Math.cos(t - seen[i])) / Math.max(0.2, (times[i + 1] - times[i]) / (1000 / 60)));
+  // ...and the change in it per 60Hz frame too.
+  const kOf = (i) => Math.max(0.2, (times[i + 1] - times[i]) / (1000 / 60));
+  // The first sample is taken as the pointer leaves, not on a frame.
+  let jump = 0; for (let i = 2; i < step.length; i++) jump = Math.max(jump, Math.abs(step[i] - step[i - 1]) / kOf(i));
   // Swings past the front that peak tiny: the end it used to fuss over.
   let tiny = 0;
   for (let i = 1; i < off.length - 1; i++) {
     const peak = Math.abs(off[i]) >= Math.abs(off[i - 1]) && Math.abs(off[i]) >= Math.abs(off[i + 1]) && Math.abs(off[i]) > 0.0005;
     if (peak && Math.abs(off[i]) < 0.05 && off.slice(i + 1).some(o => Math.sign(o) !== Math.sign(off[i]) && Math.abs(o) > 0.0005)) tiny++;
   }
-  return { rotateSpeed, bigH, landFrames: samples.filter(x => Math.abs(Math.atan2(Math.sin(x[0] - home), Math.cos(x[0] - home))) > 0.004).length, coastFrames, jump, tiny, wrapper: L.v.playerWrapper.rotation.y, limbs: samples.some(([, c]) => Math.abs(c) > 0.01), end: Math.abs(off.at(-1)), path: off.map((v, i) => samples[i][2] + (+v.toFixed(3)) + "/" + samples[i][3] + "@" + samples[i][4]).slice(44, 80).join(" "), n: off.length, home, rest: (() => { L.v.resetCameraPose(); const t = cs(L.v.camera.position); return t; })() };
+  return { rotateSpeed, bigH, landMs: (() => { const off2 = samples.filter(x => Math.abs(Math.atan2(Math.sin(x[0] - home), Math.cos(x[0] - home))) > 0.004); return off2.length ? off2.at(-1)[2] - samples[0][2] : 0; })(), coastFrames, jump, tiny, wrapper: L.v.playerWrapper.rotation.y, limbs: samples.some(([, c]) => Math.abs(c) > 0.01), end: Math.abs(off.at(-1)), path: off.map((v, i) => samples[i][3] + (+v.toFixed(3)) + "/" + samples[i][4] + "@" + samples[i][5]).slice(44, 80).join(" "), n: off.length, home, rest: (() => { L.v.resetCameraPose(); const t = cs(L.v.camera.position); return t; })() };
 }, skin);
 check("left after only hovering, it carries its turn on for a moment before coming home", s.coastFrames > 15, true);
 check("and its arms and cape are told it is turning, on the way back too", s.limbs, true);
 check("a drag turns a card as far as it turns the big render", Math.abs(s.rotateSpeed - 300 / s.bigH) < 0.02, true);
-check("coming home at the big render's pace, not snapped in (over 1.5 s)", s.landFrames > 90, true);
+check("coming home at the big render's pace, not snapped in (over 1.5 s)", s.landMs > 1500, true);
 check("the hover's turn goes on into the spring smoothly, without a lurch", s.jump < 0.05, true);
 check("it settles without tiny swings at the end, facing front", [s.tiny, s.end < 0.005], [0, true]);
 check("no page errors", errs.filter(e => !/WebGL|context/i.test(e)), []);
