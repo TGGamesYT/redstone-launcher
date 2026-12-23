@@ -67,7 +67,7 @@
   // file, so if the 3D is working these are here; the fallback only keeps a
   // missing one from throwing on the way past.
   const SPRING = (window.SkinAnimations && window.SkinAnimations.spring) || {};
-  const { HOME_SPRING, HOME_DAMP, LEVEL_DAMP, levelPull, camSpherical, camFromSpherical } = SPRING;
+  const { HOME_SPRING, HOME_DAMP, LEVEL_DAMP, SPIN_DAMP, levelPull, camSpherical, camFromSpherical } = SPRING;
 
   function killViewer(v) {
     // dispose() alone does NOT release the WebGL context — that leaks a context
@@ -263,16 +263,18 @@
   // Now it keeps turning on what the drag gave it, bleeding off and pulling
   // its own pitch level as it goes — the same as the big render — and only
   // then does it ease home.
-  const CARD_SPIN_DAMP = 0.96;
+  // The big render's friction: a card's own (0.96) bled a flick off in two
+  // thirds of the time, which is what made a card feel lighter than it.
+  const CARD_SPIN_DAMP = Number.isFinite(SPIN_DAMP) ? SPIN_DAMP : 0.975;
   // Coming home a card uses the big render's spring (HOME_SPRING, HOME_DAMP)
-  // as it is -- its swings are the weight. Only the very end is different:
-  // that spring is barely damped and finishes with a long run of tiny swings
-  // either side of the front. Once it is within LAND_ZONE of home and slower
-  // than LAND_SPEED it is handed to a critically damped one (LAND_SPRING,
-  // LAND_DAMP), which carries on from the speed it had and comes to rest
-  // without crossing the front again -- some 25 frames rather than 60-odd.
-  const LAND_ZONE = 0.2, LAND_SPEED = 0.03;
-  const LAND_SPRING = 0.06, LAND_DAMP = 0.65;
+  // as it is -- its swings and its pace are the weight. Only the very end is
+  // different: that spring finishes with a run of tiny swings either side of
+  // the front. Once it is within LAND_ZONE of home and slower than LAND_SPEED,
+  // the same spring carries on but damped hard enough (LAND_DAMP) not to cross
+  // the front again -- it just comes to rest. The pull is not made any
+  // stronger there: a stiffer one (tried in Round 117) snapped the last bit in.
+  const LAND_ZONE = 0.06, LAND_SPEED = 0.01;
+  const LAND_DAMP = 0.78;
   const CARD_MAX_VEL = 0.8;     // see MAX_VEL in skin-animations.js
   const CARD_FPS = 60;
 
@@ -427,7 +429,7 @@
           const dP = L.home.phi - cur.phi;
           if (!L.landing && Math.abs(dT) + Math.abs(dP) < LAND_ZONE
               && Math.abs(L.velTheta) + Math.abs(L.velPhi) < LAND_SPEED) L.landing = true;
-          const K = L.landing ? LAND_SPRING : HOME_SPRING, D = L.landing ? LAND_DAMP : HOME_DAMP;
+          const K = HOME_SPRING, D = L.landing ? LAND_DAMP : HOME_DAMP;
           L.velTheta = (L.velTheta + dT * K) * D;
           L.velPhi = (L.velPhi + dP * K) * D;
           // The arms and the cape react to the turn home too -- they were
@@ -598,6 +600,16 @@
             L.v.autoRotate = true; L.v.autoRotateSpeed = 1.0;
           } catch { }
           holder.appendChild(L.host);
+          // The same turn for the same drag as the big render. OrbitControls
+          // turns a full circle for a drag the canvas's height, so on a card a
+          // third of the size the same hand movement threw it round three times
+          // as far -- the other half of it feeling light.
+          try {
+            const big = window.skinViewer && window.skinViewer.canvas && window.skinViewer.canvas.clientHeight;
+            const ref = big && big > 200 ? big : 640;
+            const h = holder.getBoundingClientRect().height || 300;
+            L.v.controls.rotateSpeed = Math.max(0.2, Math.min(1, h / ref));
+          } catch { }
           if (holder._still) holder._still.style.visibility = "hidden";
           // Measure the drag so the arms react to it and the release has
           // something to carry. Wired once per viewer.

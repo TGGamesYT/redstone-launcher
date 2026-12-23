@@ -24,7 +24,7 @@ const raf = (f) => { queue.push(f); return queue.length; };
 const step = () => { const q = queue; queue = []; q.forEach(f => f()); };
 
 const code = [
-  line(anim, "const LEVEL_PULL ="), line(anim, "const LEVEL_FULL ="), line(anim, "const LEVEL_DAMP ="),
+  line(anim, "const LEVEL_PULL ="), line(anim, "const LEVEL_FULL ="), line(anim, "const LEVEL_DAMP ="), line(anim, "const SPIN_DAMP ="),
   line(anim, "const levelPull ="), fnA(anim, "function camSpherical("), fnA(anim, "function camFromSpherical("),
   line(page, "const PITCH_LIMIT ="), line(page, "const MIN_POLAR ="), line(page, "const MAX_POLAR ="),
   line(page, "const CARD_SPIN_DAMP ="), line(page, "const CARD_MAX_VEL ="), line(page, "const CARD_FPS ="),

@@ -9,13 +9,39 @@ started.
 
 ---
 
+## 0. Round 118
+
+- [x] **A small card came home too fast.** Round 117's landing took over 0.2
+  rad out with a spring three times as stiff, which snapped the last stretch
+  in. The original spring now runs untouched until it is within 0.06 rad and
+  nearly still. From there the same pull continues, only damped harder (0.78
+  a frame instead of 0.94), so it comes to rest without crossing the front
+  again. It no longer comes home any faster.
+- [x] **Small renders felt lighter than the big one.** Two differences:
+  - A card's flick bled off on its own friction (0.96). It now uses the big
+    render's (SPIN_DAMP, 0.975).
+  - OrbitControls turns a full circle for a drag the canvas's height. On a
+    300px card that is two to three times the turn the same drag gives the
+    big render. A card's rotateSpeed is now scaled to the big render's
+    height, so the same drag turns both the same amount.
+- [x] **The arms did not react to the account swap spin.** The home page's
+  and skins page's animations react to the rate they are told (setSpin),
+  not to the model's rotation, and the swap told them nothing. It now
+  reports its turn rate every frame. Measured in a test: the arms swing to
+  0.63 rad (0.08 without the fix).
+- [x] **Picking a skin was one slow spin.** It is now a full-speed fling:
+  three turns, starting at the speed a flick that carries three turns
+  starts at (0.48 rad a frame). The skin changes at one and a half turns,
+  half a second in, with the back to the viewer. It then slows on the flick's
+  friction and settles on the spring, about four and a half seconds in all.
+
 ## 0. Round 117
 
 - [x] **The name tag and shadow stayed put while the player spun out and
   in.** Both live outside the player's group (in mc-render-extras' holder and
   tagHolder), and only the player was scaled. All three are scaled together
   now, about where the player stands.
-- [x] **The account swap spin had no physics and no wind-up.** It was a fixed
+- [~] **The account swap spin had no physics and no wind-up.** It was a fixed
   eased curve. It now winds up a quarter-second the other way, speeds up as
   it spins out (under the limbs' jump limit, so the arms and cape fly out),
   and comes back in on a spring that runs a few degrees past the front and
@@ -24,15 +50,15 @@ started.
   swap.** An account change always blanked the page and showed the loading
   screen while the new account's data was fetched. That happened while the
   player was spun away. The swap now redraws the page quietly.
-- [x] **The sparkles and the right-and-back turn when picking a skin.**
+- [~] **The sparkles and the right-and-back turn when picking a skin.**
   Removed. Picking a skin now spins the render with its own fling physics
   (orbitPhysics.spin): one turn round, slowing on a flick's friction, then
   settling at the front on its spring. The new skin goes on halfway, with
   the back to the viewer (SkinAnimations.pickSwap).
-- [x] **Small renders turned too easily.** Round 116 had swapped in a
+- [~] **Small renders turned too easily.** Round 116 had swapped in a
   stiffer spring and raised the coast cut-offs. Both are back to what they
   were: the big render's spring, and 0.004.
-- [x] **Tiny movements when a card stabilised.** The original spring is
+- [~] **Tiny movements when a card stabilised.** The original spring is
   barely damped and ended on a long run of tiny swings. Once a card is within
   0.2 rad of home and slow, a critically damped spring takes over from the
   speed it had. It comes to rest without crossing the front again.

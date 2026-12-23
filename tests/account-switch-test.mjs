@@ -68,7 +68,9 @@ await p.evaluate(() => {
     const w = v.playerWrapper; let on = true;
     const ex = v._mcExtras || {};
     window.__extras = [!!ex.holder, !!ex.tagHolder];
-    const tick = () => { if (!on) return; window.__scales.push([w.scale.x, w.rotation.y, ex.holder ? ex.holder.scale.x : null, ex.tagHolder ? ex.tagHolder.scale.x : null]); requestAnimationFrame(tick); }; tick();
+    const arm = v.playerObject.skin.leftArm;
+    window.__arm0 = Math.abs(arm.rotation.z); window.__arm = 0;
+    const tick = () => { if (!on) return; window.__arm = Math.max(window.__arm, Math.abs(arm.rotation.z), Math.abs(arm.rotation.x)); window.__scales.push([w.scale.x, w.rotation.y, ex.holder ? ex.holder.scale.x : null, ex.tagHolder ? ex.tagHolder.scale.x : null]); requestAnimationFrame(tick); }; tick();
     return real(v, async () => { window.__changedAtScale = w.scale.x; await change(); }, o).finally(() => { on = false; window.__final = [w.scale.x, w.rotation.y]; });
   };
 });
@@ -87,6 +89,7 @@ const ex = await p.evaluate(() => {
   const after = S.slice(back).map(x => x[1]);
   return { has: window.__extras, follow, windup, past: after.some(y => y < -0.02) };
 });
+check("its arms fly out with the spin", await p.evaluate(() => [window.__arm0 < 0.2, window.__arm > 0.5]), [true, true]);
 check("its shadow and name tag shrink and grow with it", [ex.has, ex.follow], [[true, true], true]);
 check("it winds up the other way first, and springs round to the front on the way back in", [ex.windup, ex.past], [true, true]);
 check("with Bob's skin asked for", await p.evaluate(() => window.__skinAsked.at(-1)), "bbbb");

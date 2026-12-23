@@ -83,15 +83,15 @@ const r = await p.evaluate(async () => {
   watch();
   const c = document.createElement("canvas"); c.width = c.height = 64; const x = c.getContext("2d"); x.fillStyle = "#3a6"; x.fillRect(0, 0, 64, 64);
   selectSkin({ id: "s2", base64: c.toDataURL().split(",")[1], variant: "classic", name: "Green" });
-  await new Promise(res => setTimeout(res, 6000));
+  await new Promise(res => setTimeout(res, 8000));
   on = false;
   const first = steps.slice(1, 20).filter(d => Math.abs(d) > 1e-4);
   return { travelled, loadedAt, overlay, rates, first: first.length ? Math.max(...first.map(Math.abs)) : 0,
     end: [+w.rotation.y.toFixed(3), +w.scale.x.toFixed(3), +Math.abs(th()).toFixed(2)] };
 });
-check("picking a skin: one whole turn round, as if flung", r.travelled > 5.8 && r.travelled < 7, true);
-check("starting fast, the way a flick does", r.first > 0.1, true);
-check("the new skin goes on half way round, its back to the viewer", r.loadedAt !== null && r.loadedAt > 2.6 && r.loadedAt < 3.8, true);
+check("picking a skin: three whole turns round, as if flung hard", r.travelled > 18 && r.travelled < 19.8, true);
+check("starting at full flick speed", r.first > 0.4, true);
+check("the new skin goes on half way, its back to the viewer", r.loadedAt !== null && r.loadedAt > 9.2 && r.loadedAt < 10.3, true);
 check("the arms and cape are told it is spinning", r.rates > 5, true);
 check("no sparkles; the figure is not turned or scaled itself and ends facing front", [r.overlay, r.end], [false, [0, 1, 0]]);
 
@@ -106,6 +106,8 @@ const s = await p.evaluate(async (skin) => {
   box.dispatchEvent(new MouseEvent("mouseenter"));
   await new Promise(res => setTimeout(res, 1600));             // hovered: it spins
   const L = holder._live; if (!L) return { err: "no live viewer" };
+  const rotateSpeed = L.v.controls.rotateSpeed;
+  const bigH = window.skinViewer.canvas.clientHeight;
   const cs = (q) => Math.atan2(q.x, q.z);
   const home = L.home ? L.home.theta : 0;
   const samples = [];
@@ -115,7 +117,7 @@ const s = await p.evaluate(async (skin) => {
   const watch = () => { if (!on) return; samples.push([vis(), L.spin.camRate || 0, L.freeRaf ? "c" : L.easing ? "e" : "-", +(L.velTheta || 0).toFixed(4), L.v.controls.target.toArray().map(v => +v.toFixed(2)).join(",")]); requestAnimationFrame(watch); };
   box.dispatchEvent(new MouseEvent("mouseleave"));
   watch();
-  await new Promise(res => setTimeout(res, 4000));
+  await new Promise(res => setTimeout(res, 9000));
   on = false;
   const off = samples.map(([t]) => Math.atan2(Math.sin(t - home), Math.cos(t - home)));
   // Coasting: still turning the hover's way for a while after it is left.
@@ -133,10 +135,12 @@ const s = await p.evaluate(async (skin) => {
     const peak = Math.abs(off[i]) >= Math.abs(off[i - 1]) && Math.abs(off[i]) >= Math.abs(off[i + 1]) && Math.abs(off[i]) > 0.0005;
     if (peak && Math.abs(off[i]) < 0.05 && off.slice(i + 1).some(o => Math.sign(o) !== Math.sign(off[i]) && Math.abs(o) > 0.0005)) tiny++;
   }
-  return { coastFrames, jump, tiny, wrapper: L.v.playerWrapper.rotation.y, limbs: samples.some(([, c]) => Math.abs(c) > 0.01), end: Math.abs(off.at(-1)), path: off.map((v, i) => samples[i][2] + (+v.toFixed(3)) + "/" + samples[i][3] + "@" + samples[i][4]).slice(44, 80).join(" "), n: off.length, home, rest: (() => { L.v.resetCameraPose(); const t = cs(L.v.camera.position); return t; })() };
+  return { rotateSpeed, bigH, landFrames: samples.filter(x => Math.abs(Math.atan2(Math.sin(x[0] - home), Math.cos(x[0] - home))) > 0.004).length, coastFrames, jump, tiny, wrapper: L.v.playerWrapper.rotation.y, limbs: samples.some(([, c]) => Math.abs(c) > 0.01), end: Math.abs(off.at(-1)), path: off.map((v, i) => samples[i][2] + (+v.toFixed(3)) + "/" + samples[i][3] + "@" + samples[i][4]).slice(44, 80).join(" "), n: off.length, home, rest: (() => { L.v.resetCameraPose(); const t = cs(L.v.camera.position); return t; })() };
 }, skin);
 check("left after only hovering, it carries its turn on for a moment before coming home", s.coastFrames > 15, true);
 check("and its arms and cape are told it is turning, on the way back too", s.limbs, true);
+check("a drag turns a card as far as it turns the big render", Math.abs(s.rotateSpeed - 300 / s.bigH) < 0.02, true);
+check("coming home at the big render's pace, not snapped in (over 1.5 s)", s.landFrames > 90, true);
 check("the hover's turn goes on into the spring smoothly, without a lurch", s.jump < 0.05, true);
 check("it settles without tiny swings at the end, facing front", [s.tiny, s.end < 0.005], [0, true]);
 check("no page errors", errs.filter(e => !/WebGL|context/i.test(e)), []);

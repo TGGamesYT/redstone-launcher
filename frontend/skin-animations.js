@@ -924,7 +924,7 @@
     let homing = false, dragging = false, hovering = false, dead = false;
     // A spin given from outside (spin() below): when it has slowed to this
     // it comes home, and the callback runs once it is half way round.
-    let settleBelow = 0, travelled = 0, onHalf = null;
+    let settleBelow = 0, travelled = 0, onHalf = null, halfPoint = Math.PI;
     const half = () => { const f = onHalf; onHalf = null; if (f) { try { f(); } catch { } } };
     let lastW = 0;
     // When it last came to rest facing forward with nobody touching it, so
@@ -1018,7 +1018,7 @@
         const nextPhi = Math.max(minPolar, Math.min(maxPolar, cur.phi + stepPhi));
         if (nextPhi !== cur.phi + stepPhi) velPhi = 0;   // hit the stop; don't keep pushing
         camFromSpherical(cam.position, cur.theta + velTheta * k, nextPhi, r);
-        if (onHalf) { travelled += velTheta * k; if (Math.abs(travelled) >= Math.PI) half(); }
+        if (onHalf) { travelled += velTheta * k; if (Math.abs(travelled) >= halfPoint) half(); }
 
         if (tgt.lengthSq() > 0.0001) tgt.multiplyScalar(0.9); else tgt.set(0, 0, 0);
         v.controls.update();
@@ -1135,11 +1135,11 @@
       // same friction as a flick, and once slower than `settleBelow` the same
       // spring as ever brings it to the front. `halfway` runs once it has
       // turned half a circle -- its back to the viewer.
-      spin(vel, { settleBelow: sb = 0.01, halfway = null } = {}) {
+      spin(vel, { settleBelow: sb = 0.01, halfway = null, halfAt = Math.PI } = {}) {
         if (dead || dragging) { if (halfway) { try { halfway(); } catch { } } return; }
         half();
         cancelReturn(); homing = false; restingSince = 0;
-        velTheta = vel; settleBelow = sb; travelled = 0; onHalf = halfway;
+        velTheta = vel; settleBelow = sb; travelled = 0; onHalf = halfway; halfPoint = halfAt;
         startLoop();
       },
       stop() {
@@ -1393,12 +1393,21 @@
     const setScale = scaler(viewer, w);
     const base = w.rotation.y;
     const MAX = 0.3;                         // rad a frame: under the limbs' JUMP
+    // The arms, the cape and the head on the home page and the skins page
+    // react to the rate they are told (setSpin), not to the model's own
+    // rotation, so each frame says how fast it is turning -- without that the
+    // whole spin went by with the limbs hanging still.
+    let lastY = w.rotation.y;
     const frames = (fn) => new Promise((res) => {
       let last = performance.now();
       const step = (now) => {
-        const f = Math.min(3, (now - last) / (1000 / 60)) || 1;   // in 60fps frames
+        const dtS = Math.max(1 / 240, (now - last) / 1000);
+        const f = Math.min(3, dtS * 60) || 1;   // in 60fps frames
         last = now;
-        if (fn(f) === false) res(); else requestAnimationFrame(step);
+        const more = fn(f) !== false;
+        const y = w.rotation.y, d = y - lastY; lastY = y;
+        if (Math.abs(d) < 1) setSpin(Math.max(-MAX_OMEGA, Math.min(MAX_OMEGA, d / dtS)));
+        if (!more) res(); else requestAnimationFrame(step);
       };
       requestAnimationFrame(step);
     });
@@ -1426,7 +1435,7 @@
       // to the front in about 40 frames, running some 7 degrees past it.
       let ang = 3.0;
       v = -0.22; s = 0;
-      w.rotation.y = base + ang;
+      w.rotation.y = base + ang; lastY = w.rotation.y;
       await frames((f) => {
         for (let i = 0; i < f; i++) {         // the spring in whole frames
           v += (-ang) * 0.04;
@@ -1445,19 +1454,19 @@
     })();
   }
 
-  // A new skin picked: the render is spun as if flung -- one turn, slowing
-  // on the flick's own friction and settling at the front on its spring --
-  // and the new skin goes on as it passes half way, its back to the viewer.
-  // From about 0.17 rad a frame it is half way round in some 26 frames and
-  // comes home a little under three seconds later, a few degrees past and
-  // back. Without the render's physics it is just changed.
+  // A new skin picked: the render is spun as if flung hard -- three turns,
+  // slowing on the flick's own friction and settling at the front on its
+  // spring -- and the new skin goes on half way, at one and a half turns,
+  // when its back is to the viewer. The speed is what a flick that carries
+  // three turns on SPIN_DAMP starts at; MAX_VEL caps it.
   //   SkinAnimations.pickSwap(viewer, () => { ...loadSkin... })
-  function pickSwap(viewer, change, { vel = 0.17 } = {}) {
+  function pickSwap(viewer, change, { turns = 3 } = {}) {
+    const vel = Math.min(MAX_VEL, turns * 2 * Math.PI * (1 - SPIN_DAMP) / SPIN_DAMP);
     const phys = viewer && viewer._physics;
     const reduced = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } })();
     if (!phys || !phys.spin || reduced) return Promise.resolve(change && change());
     return new Promise((res) => {
-      phys.spin(vel, { halfway: () => { Promise.resolve().then(() => change && change()).catch(() => { }).then(res); } });
+      phys.spin(vel, { halfAt: turns * Math.PI, halfway: () => { Promise.resolve().then(() => change && change()).catch(() => { }).then(res); } });
     });
   }
 
