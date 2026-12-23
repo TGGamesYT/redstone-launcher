@@ -1329,7 +1329,8 @@
       let swapping = Promise.resolve();
       ipcRenderer.on('selected-player-changed', () => {
         swapping = swapping.then(async () => {
-          const redo = () => updateSKin({ force: true });
+          // Quiet: the render is mid-spin, so no loading screen over it.
+          const redo = () => updateSKin({ force: true, quiet: true });
           if (window.skinViewer && window.SkinAnimations && window.SkinAnimations.swap) await window.SkinAnimations.swap(window.skinViewer, redo);
           else await redo();
         }).catch(() => { });
@@ -1366,7 +1367,9 @@
       // the new data arrives. Keying this off `force` had it backwards: the
       // reload button kept the page while applying a skin blanked it.
       const switchingAccount = String(selectedplayer) !== String(renderedPlayerId);
-      if (sections.style.display === "none" || switchingAccount) {
+      // An account swap the render is animating (opts.quiet) keeps the page
+      // up: the loading screen cut across the middle of the spin.
+      if (sections.style.display === "none" || (switchingAccount && !(opts && opts.quiet))) {
         showLoading(true);
         sections.style.display = "none";
       }
@@ -1774,10 +1777,10 @@
       refreshSelectionUI();
       if (!window.skinViewer) return;
       const put = () => window.skinViewer.loadSkin("data:image/png;base64," + skin.base64, { model: skin.variant === "slim" ? "slim" : "default" });
-      // A short turn and a burst of sparkles, the new skin on by the time it
-      // comes back round (SkinAnimations.sparkleSwap).
+      // Spun as if flung, the new skin on as its back passes the viewer
+      // (SkinAnimations.pickSwap).
       const SA = window.SkinAnimations;
-      if (SA && SA.sparkleSwap) SA.sparkleSwap(window.skinViewer, window.skinViewer.canvas, put);
+      if (SA && SA.pickSwap) SA.pickSwap(window.skinViewer, put);
       else put();
     }
 

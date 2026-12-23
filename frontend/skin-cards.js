@@ -264,14 +264,15 @@
   // its own pitch level as it goes — the same as the big render — and only
   // then does it ease home.
   const CARD_SPIN_DAMP = 0.96;
-  // The spring that brings a card home. The big render's (HOME_SPRING 0.022,
-  // HOME_DAMP 0.94) is barely damped -- a damping ratio near 0.2 -- which on
-  // the big figure reads as weight, and on a card the size of a thumbnail
-  // read as wiggling: half a turn's overshoot each way before it settled.
-  // Stiffer and much more damped (a ratio near 0.6): it comes back, runs a
-  // little past, and is still.
-  const CARD_HOME_SPRING = 0.03;
-  const CARD_HOME_DAMP = 0.79;
+  // Coming home a card uses the big render's spring (HOME_SPRING, HOME_DAMP)
+  // as it is -- its swings are the weight. Only the very end is different:
+  // that spring is barely damped and finishes with a long run of tiny swings
+  // either side of the front. Once it is within LAND_ZONE of home and slower
+  // than LAND_SPEED it is handed to a critically damped one (LAND_SPRING,
+  // LAND_DAMP), which carries on from the speed it had and comes to rest
+  // without crossing the front again -- some 25 frames rather than 60-odd.
+  const LAND_ZONE = 0.2, LAND_SPEED = 0.03;
+  const LAND_SPRING = 0.06, LAND_DAMP = 0.65;
   const CARD_MAX_VEL = 0.8;     // see MAX_VEL in skin-animations.js
   const CARD_FPS = 60;
 
@@ -353,11 +354,7 @@
         // until it is down to that speed; stopping it first, below the
         // usual threshold, made it hand over from a standstill.
         const handingOver = opts.handoff && L.velTheta < 0;
-        // Done when it is slower than a fraction of the hover spin, not a
-        // flat 0.004: the hover spin itself is under half that, so a card
-        // that had only been hovered counted as already stopped and never
-        // coasted at all.
-        if (!handingOver && Math.abs(L.velTheta) + Math.abs(L.velPhi) < AUTO_RATE * 0.15 && offP < 0.02) {
+        if (!handingOver && Math.abs(L.velTheta) + Math.abs(L.velPhi) < 0.004 && offP < 0.02) {
           L.spin.camRate = 0;
           done();
           return;
@@ -366,7 +363,7 @@
       L.freeRaf = requestAnimationFrame(step);
     };
     // Nothing to carry: go straight home.
-    if (Math.abs(L.velTheta) < AUTO_RATE * 0.15 && Math.abs(L.velPhi) < AUTO_RATE * 0.15) { done(); return; }
+    if (Math.abs(L.velTheta) < 0.004 && Math.abs(L.velPhi) < 0.004) { done(); return; }
     L.freeRaf = requestAnimationFrame(step);
   }
 
@@ -387,6 +384,7 @@
   function easeHome(L, holder) {
     const norm = (a) => Math.atan2(Math.sin(a), Math.cos(a));   // to [-PI, PI]
     L.easing = true;
+    L.landing = false;
     // Waiting for the limbs cannot be allowed to hold a viewer for ever:
     // there are four of them and a card that never settles would take one
     // out of the pool.
@@ -427,14 +425,17 @@
           const cur = camSpherical(cam.position);
           const dT = norm(L.home.theta - cur.theta);
           const dP = L.home.phi - cur.phi;
-          L.velTheta = (L.velTheta + dT * CARD_HOME_SPRING) * CARD_HOME_DAMP;
-          L.velPhi = (L.velPhi + dP * CARD_HOME_SPRING) * CARD_HOME_DAMP;
+          if (!L.landing && Math.abs(dT) + Math.abs(dP) < LAND_ZONE
+              && Math.abs(L.velTheta) + Math.abs(L.velPhi) < LAND_SPEED) L.landing = true;
+          const K = L.landing ? LAND_SPRING : HOME_SPRING, D = L.landing ? LAND_DAMP : HOME_DAMP;
+          L.velTheta = (L.velTheta + dT * K) * D;
+          L.velPhi = (L.velPhi + dP * K) * D;
           // The arms and the cape react to the turn home too -- they were
           // told nothing here, so a card coming back did it with its limbs
           // hanging still.
           L.spin.camRate = -L.velTheta * CARD_FPS;
           const speed = Math.abs(L.velTheta) + Math.abs(L.velPhi);
-          if (speed > 0.0015 || Math.abs(dT) > 0.01 || Math.abs(dP) > 0.01) {
+          if (speed > 0.002 || Math.abs(dT) > 0.004 || Math.abs(dP) > 0.004) {
             camFromSpherical(cam.position, cur.theta + L.velTheta, cur.phi + L.velPhi, L.home.dist);
             settled = false;
           } else {
@@ -639,7 +640,23 @@
       holder._live = null;
       if (L.rampRaf) { cancelAnimationFrame(L.rampRaf); L.rampRaf = null; }
       try { L.v.autoRotate = false; } catch { }
-      // An ordinary hover spin leaves with the speed it had, too.
+      // The hover spin turns the model itself, not the camera, and the way
+      // home only had a spring for the camera: the model's own turn was just
+      // wound back a fifth a frame, so a card let go of mid-spin stood still
+      // while the coast ran out and then flicked to the front. Its turn is
+      // moved onto the camera here -- the model turned one way looks exactly
+      // like the camera gone round the other -- so the coast and the spring
+      // carry all of it, with the speed the hover spin had.
+      try {
+        const r = spinTarget(L.v).rotation;
+        if (Math.abs(r.y) > 1e-4) {
+          const cam = L.v.camera, rad = cam.position.length() || 1;
+          const cur = camSpherical(cam.position);
+          camFromSpherical(cam.position, cur.theta - r.y, cur.phi, rad);
+          r.y = 0;
+          L.v.controls.update();
+        }
+      } catch { }
       if (!L.freeRaf && Math.abs(L.velTheta || 0) < AUTO_RATE) L.velTheta = -AUTO_RATE * Math.max(0, Math.min(1, L.v.autoRotateSpeed || 0));
       // Let whatever the drag gave it play out — turning on, slowing down and
       // levelling its own pitch — and only then ease back to the front.

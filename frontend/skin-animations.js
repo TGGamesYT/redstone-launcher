@@ -922,6 +922,10 @@
     let lastTheta = null, lastPhi = null;
     const flick = flickTracker();
     let homing = false, dragging = false, hovering = false, dead = false;
+    // A spin given from outside (spin() below): when it has slowed to this
+    // it comes home, and the callback runs once it is half way round.
+    let settleBelow = 0, travelled = 0, onHalf = null;
+    const half = () => { const f = onHalf; onHalf = null; if (f) { try { f(); } catch { } } };
     let lastW = 0;
     // When it last came to rest facing forward with nobody touching it, so
     // whoever schedules gestures can tell "left alone" from "just let go of".
@@ -1005,6 +1009,7 @@
           velTheta *= Math.pow(SPIN_DAMP, k);
           velPhi += (HOME_PHI - cur.phi) * levelPull(velTheta) * k;
           velPhi *= Math.pow(LEVEL_DAMP, k);
+          if (settleBelow && Math.abs(velTheta) < settleBelow) { settleBelow = 0; homing = true; }
         }
         velTheta = Math.max(-MAX_VEL, Math.min(MAX_VEL, velTheta));
         velPhi = Math.max(-MAX_VEL, Math.min(MAX_VEL, velPhi));
@@ -1013,6 +1018,7 @@
         const nextPhi = Math.max(minPolar, Math.min(maxPolar, cur.phi + stepPhi));
         if (nextPhi !== cur.phi + stepPhi) velPhi = 0;   // hit the stop; don't keep pushing
         camFromSpherical(cam.position, cur.theta + velTheta * k, nextPhi, r);
+        if (onHalf) { travelled += velTheta * k; if (Math.abs(travelled) >= Math.PI) half(); }
 
         if (tgt.lengthSq() > 0.0001) tgt.multiplyScalar(0.9); else tgt.set(0, 0, 0);
         v.controls.update();
@@ -1081,6 +1087,7 @@
     const onLeave = () => { hovering = false; if (!dragging) armReturn(); };
     const onStart = () => {
       dragging = true; restingSince = 0; cancelReturn(); homing = false; stopLoop();
+      settleBelow = 0; half();              // a spin grabbed still changes what it was changing
       velTheta = velPhi = 0; lastTheta = lastPhi = null;
       // Caught: it has stopped, and the limbs are told so NOW. Saying
       // nothing left them believing the last speed for a moment and then
@@ -1124,9 +1131,20 @@
       restingFor: () => (restingSince ? nowMs() - restingSince : 0),
       // Bring it home now, without waiting.
       home() { cancelReturn(); homing = true; startLoop(); },
+      // Spin it as a flick would, by `vel` radians a frame: it coasts on the
+      // same friction as a flick, and once slower than `settleBelow` the same
+      // spring as ever brings it to the front. `halfway` runs once it has
+      // turned half a circle -- its back to the viewer.
+      spin(vel, { settleBelow: sb = 0.01, halfway = null } = {}) {
+        if (dead || dragging) { if (halfway) { try { halfway(); } catch { } } return; }
+        half();
+        cancelReturn(); homing = false; restingSince = 0;
+        velTheta = vel; settleBelow = sb; travelled = 0; onHalf = halfway;
+        startLoop();
+      },
       stop() {
         dead = true;
-        stopLoop(); cancelReturn();
+        stopLoop(); cancelReturn(); half();
         canvas.removeEventListener('pointerenter', onEnter);
         canvas.removeEventListener('pointerleave', onLeave);
         try {
@@ -1337,129 +1355,115 @@
     setTimeout(show, 8000);
   }
 
-  // Changing whose render this is: the one showing spins away and shrinks to
-  // nothing, the new one is put on while it is gone, and it comes back the
-  // other way round -- spinning the opposite way as it grows. Done on the
-  // viewer's outer wrapper, which nothing else turns or scales (the
-  // animations work on the player inside it, the dragging on the camera).
+  // Changing whose render this is.
+  //
+  // It winds up -- a little turn the wrong way -- then spins away the other
+  // way, gathering speed as it shrinks to nothing; the new player is put on
+  // while it is gone, and it comes back spinning the opposite way, growing,
+  // and a spring brings it round to face forward, running a little past and
+  // settling. Speeds, not keyframes: the turn is a speed that grows and
+  // decays, kept under the 0.35 rad a frame the limb reactions read as a
+  // jump (spinOnlyAnimation's JUMP), so the arms and the cape fly out with
+  // it the way they do when it is flung. The shadow and the name tag shrink
+  // away and come back with the figure, about the same point.
   //   await SkinAnimations.swap(viewer, async () => { ...load the new skin... })
-  function swap(viewer, change, { duration = 320 } = {}) {
+  // Scales the player and, with it, its shadow and name tag (which live
+  // outside the player's own group) about where the player stands, so the
+  // three shrink and grow together.
+  function scaler(viewer, w) {
+    const ex = viewer._mcExtras || null;
+    const pivot = w.position.clone ? w.position.clone() : { x: 0, y: 0, z: 0 };
+    const others = [ex && ex.holder, ex && ex.tagHolder].filter(Boolean)
+      .map(o => ({ o, x: o.position.x, y: o.position.y, z: o.position.z }));
+    return (sc) => {
+      const s = Math.max(0.001, sc);
+      w.scale.set(s, s, s);
+      for (const { o, x, y, z } of others) {
+        o.scale.set(s, s, s);
+        o.position.set(pivot.x + (x - pivot.x) * s, pivot.y + (y - pivot.y) * s, pivot.z + (z - pivot.z) * s);
+      }
+    };
+  }
+
+  function swap(viewer, change) {
     const w = viewer && (viewer.playerWrapper || viewer.playerObject);
     if (!w) return Promise.resolve(change && change());
     const reduced = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } })();
     if (reduced) return Promise.resolve(change && change());
-    const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
-    const run = (from, to, spinFrom, spinTo) => new Promise((res) => {
-      const t0 = performance.now();
+    const setScale = scaler(viewer, w);
+    const base = w.rotation.y;
+    const MAX = 0.3;                         // rad a frame: under the limbs' JUMP
+    const frames = (fn) => new Promise((res) => {
+      let last = performance.now();
       const step = (now) => {
-        const t = Math.min(1, (now - t0) / duration), k = ease(t);
-        const sc = from + (to - from) * k;
-        w.scale.set(Math.max(0.001, sc), Math.max(0.001, sc), Math.max(0.001, sc));
-        w.rotation.y = spinFrom + (spinTo - spinFrom) * k;
-        if (t < 1) requestAnimationFrame(step); else res();
+        const f = Math.min(3, (now - last) / (1000 / 60)) || 1;   // in 60fps frames
+        last = now;
+        if (fn(f) === false) res(); else requestAnimationFrame(step);
       };
       requestAnimationFrame(step);
     });
-    const base = w.rotation.y;
-    const TURN = Math.PI * 1.5;
     return (async () => {
-      await run(1, 0, base, base + TURN);              // away: spins and shrinks
+      // Wind-up: a quarter of a second easing round the wrong way.
+      let t = 0;
+      await frames((f) => {
+        t += f / 15;
+        const k = Math.min(1, t);
+        w.rotation.y = base - 0.45 * Math.sin(k * Math.PI / 2);
+        return k < 1;
+      });
+      // Out: from that standstill, faster and faster, shrinking.
+      let v = 0, s = 1;
+      await frames((f) => {
+        v = Math.min(MAX, v + 0.022 * f);
+        w.rotation.y += v * f;
+        s = Math.max(0, s - (0.012 + v * 0.11) * f);
+        setScale(s);
+        return s > 0;
+      });
       try { if (change) await change(); } catch { /* the old one comes back */ }
-      await run(0, 1, base - TURN, base);              // back: the other way round
-      w.scale.set(1, 1, 1);
+      // In: the other way round, growing, a spring bringing it to the front.
+      // Starting three radians round at 0.22 a frame, this spring brings it
+      // to the front in about 40 frames, running some 7 degrees past it.
+      let ang = 3.0;
+      v = -0.22; s = 0;
+      w.rotation.y = base + ang;
+      await frames((f) => {
+        for (let i = 0; i < f; i++) {         // the spring in whole frames
+          v += (-ang) * 0.04;
+          v *= 0.76;
+          v = Math.max(-MAX, Math.min(MAX, v));
+          ang += v;
+        }
+        s = Math.min(1, s + 0.045 * f);
+        setScale(1 - Math.pow(1 - s, 3));
+        w.rotation.y = base + ang;
+        // Settled: no wobble left worth drawing.
+        return !(s >= 1 && Math.abs(ang) < 0.004 && Math.abs(v) < 0.002);
+      });
       w.rotation.y = base;
+      setScale(1);
     })();
   }
 
-  // A new skin picked: a short turn -- a little over a quarter -- with a dip
-  // in size, sparkles bursting out round the figure, and the new skin put on
-  // at the middle of the turn, so it is wearing it as it comes back round.
-  // The sparkles are four-pointed stars in the theme's colours and white,
-  // drawn on a canvas laid over the render for the moment they last.
-  //   await SkinAnimations.sparkleSwap(viewer, canvas, async () => { ...loadSkin... })
-  function sparkleSwap(viewer, canvas, change, { duration = 520 } = {}) {
-    const w = viewer && (viewer.playerWrapper || viewer.playerObject);
+  // A new skin picked: the render is spun as if flung -- one turn, slowing
+  // on the flick's own friction and settling at the front on its spring --
+  // and the new skin goes on as it passes half way, its back to the viewer.
+  // From about 0.17 rad a frame it is half way round in some 26 frames and
+  // comes home a little under three seconds later, a few degrees past and
+  // back. Without the render's physics it is just changed.
+  //   SkinAnimations.pickSwap(viewer, () => { ...loadSkin... })
+  function pickSwap(viewer, change, { vel = 0.17 } = {}) {
+    const phys = viewer && viewer._physics;
     const reduced = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } })();
-    if (!w || reduced) return Promise.resolve(change && change());
-    try { sparkles(canvas); } catch { /* the turn without the sparkles */ }
-    const base = w.rotation.y;
-    const TURN = Math.PI * 0.6;
-    const ease = (t) => 1 - Math.pow(1 - t, 3);
-    let changed = null;
+    if (!phys || !phys.spin || reduced) return Promise.resolve(change && change());
     return new Promise((res) => {
-      const t0 = performance.now();
-      const step = (now) => {
-        const t = Math.min(1, (now - t0) / duration);
-        // Out and back: turned away by the middle, home by the end.
-        const k = t < 0.5 ? ease(t * 2) : 1 - ease((t - 0.5) * 2);
-        w.rotation.y = base + TURN * k;
-        const sc = 1 - 0.08 * Math.sin(Math.PI * t);
-        w.scale.set(sc, sc, sc);
-        if (t >= 0.5 && !changed) changed = Promise.resolve().then(() => change && change()).catch(() => { });
-        if (t < 1) requestAnimationFrame(step);
-        else { w.rotation.y = base; w.scale.set(1, 1, 1); Promise.resolve(changed).then(res); }
-      };
-      requestAnimationFrame(step);
+      phys.spin(vel, { halfway: () => { Promise.resolve().then(() => change && change()).catch(() => { }).then(res); } });
     });
-  }
-
-  function sparkles(canvas, { count = 26, duration = 900 } = {}) {
-    if (!canvas || !canvas.getBoundingClientRect) return;
-    const r = canvas.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    const css = getComputedStyle(document.documentElement);
-    const colors = [css.getPropertyValue('--secondary-color'), css.getPropertyValue('--base-color'), '#ffffff', '#fff3a0']
-      .map(c => String(c || '').trim()).filter(Boolean);
-    const over = document.createElement('canvas');
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    over.width = Math.round(r.width * dpr); over.height = Math.round(r.height * dpr);
-    over.style.cssText = `position:fixed; left:${r.left}px; top:${r.top}px; width:${r.width}px; height:${r.height}px; pointer-events:none; z-index:50;`;
-    document.body.appendChild(over);
-    const g = over.getContext('2d');
-    g.scale(dpr, dpr);
-    const cx = r.width / 2, cy = r.height * 0.45;
-    const parts = Array.from({ length: count }, (_, i) => {
-      const a = (i / count) * Math.PI * 2 + Math.random() * 0.5;
-      const sp = 0.08 + Math.random() * 0.22;
-      return {
-        x: cx + (Math.random() - 0.5) * r.width * 0.25, y: cy + (Math.random() - 0.5) * r.height * 0.45,
-        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.05,
-        size: 3 + Math.random() * 6, delay: Math.random() * 220, spin: Math.random() * Math.PI,
-        color: colors[i % colors.length],
-      };
-    });
-    const star = (x, y, s, rot) => {
-      g.save(); g.translate(x, y); g.rotate(rot);
-      g.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const rr = i % 2 ? s * 0.28 : s;
-        const a = (i / 8) * Math.PI * 2;
-        g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-      }
-      g.closePath(); g.fill(); g.restore();
-    };
-    const t0 = performance.now();
-    const step = (now) => {
-      const el = now - t0;
-      g.clearRect(0, 0, r.width, r.height);
-      for (const p of parts) {
-        const t = (el - p.delay) / (duration - p.delay);
-        if (t <= 0 || t >= 1) continue;
-        const d = el - p.delay;
-        const life = Math.sin(Math.PI * t);               // in, bright, out
-        g.globalAlpha = life;
-        g.fillStyle = p.color;
-        g.shadowColor = p.color; g.shadowBlur = 8;
-        star(p.x + p.vx * d, p.y + p.vy * d + 0.00012 * d * d, p.size * (0.5 + life * 0.5), p.spin + d * 0.004);
-      }
-      if (el < duration) requestAnimationFrame(step); else over.remove();
-    };
-    requestAnimationFrame(step);
   }
 
   window.SkinAnimations = {
     swap,
-    sparkleSwap,
+    pickSwap,
     revealWhenSkinned,
     // "It has just been caught": the next sharp stop throws the limbs on.
     catchSpin,

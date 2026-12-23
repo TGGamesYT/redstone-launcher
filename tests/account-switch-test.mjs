@@ -66,7 +66,9 @@ await p.evaluate(() => {
   window.__scales = []; window.__changedAtScale = null;
   SA.swap = (v, change, o) => {
     const w = v.playerWrapper; let on = true;
-    const tick = () => { if (!on) return; window.__scales.push([w.scale.x, w.rotation.y]); requestAnimationFrame(tick); }; tick();
+    const ex = v._mcExtras || {};
+    window.__extras = [!!ex.holder, !!ex.tagHolder];
+    const tick = () => { if (!on) return; window.__scales.push([w.scale.x, w.rotation.y, ex.holder ? ex.holder.scale.x : null, ex.tagHolder ? ex.tagHolder.scale.x : null]); requestAnimationFrame(tick); }; tick();
     return real(v, async () => { window.__changedAtScale = w.scale.x; await change(); }, o).finally(() => { on = false; window.__final = [w.scale.x, w.rotation.y]; });
   };
 });
@@ -74,6 +76,19 @@ await p.evaluate(() => { window.__acc = 2; window.__fire("selected-player-change
 await p.waitForTimeout(2500);
 const sc = await p.evaluate(() => ({ min: Math.min(...window.__scales.map(s => s[0])), at: window.__changedAtScale, fin: window.__final, spun: window.__scales.some(s => Math.abs(s[1]) > 1) }));
 check("switching to Bob: the player spins and shrinks away, is swapped while gone, and comes back at full size", [sc.min < 0.05, sc.at !== null && sc.at < 0.05, sc.fin, sc.spun], [true, true, [1, 0], true]);
+const ex = await p.evaluate(() => {
+  const S = window.__scales;
+  const follow = S.every(([w, , h, t]) => (h === null || Math.abs(h - w) < 1e-6) && (t === null || Math.abs(t - w) < 1e-6));
+  // The wind-up: it turns back the other way first, at full size.
+  const firstOut = S.findIndex(x => x[1] > 0.05);
+  const windup = S.slice(0, firstOut < 0 ? S.length : firstOut).some(x => x[1] < -0.3 && x[0] > 0.99);
+  // In: it swings round to the front and a little past, not straight on.
+  const back = S.findIndex(x => x[0] < 0.05) + 1;
+  const after = S.slice(back).map(x => x[1]);
+  return { has: window.__extras, follow, windup, past: after.some(y => y < -0.02) };
+});
+check("its shadow and name tag shrink and grow with it", [ex.has, ex.follow], [[true, true], true]);
+check("it winds up the other way first, and springs round to the front on the way back in", [ex.windup, ex.past], [true, true]);
 check("with Bob's skin asked for", await p.evaluate(() => window.__skinAsked.at(-1)), "bbbb");
 check("and Bob's friends, without a reload", await p.evaluate(() => [...document.querySelectorAll(".hs-friends-body .t")].map(t => t.textContent)), ["BobFriend", "BobFriend2"]);
 check("no page errors (home)", errs.filter(e => !/WebGL|context/i.test(e)), []);
@@ -85,7 +100,8 @@ await p.waitForTimeout(1500);
 await p.evaluate(() => window.__fire("players-list", [{ id: 1, type: "microsoft", username: "Alice", auth: { name: "Alice", uuid: "aaaa" } }, { id: 2, type: "microsoft", username: "Bob", auth: { name: "Bob", uuid: "bbbb" } }]));
 await p.waitForTimeout(1500);
 await p.evaluate(() => {
-  window.__swaps = 0; window.__asked = [];
+  window.__swaps = 0; window.__asked = []; window.__loading = [];
+  if (window.pageLoading) { const h = window.pageLoading.hold; window.pageLoading.hold = (...a) => { window.__loading.push(a[0]); return h.apply(window.pageLoading, a); }; }
   const SA = window.SkinAnimations; const real = SA.swap;
   SA.swap = (v, change, o) => { window.__swaps++; return real(v, change, o); };
   const ipc = require("electron").ipcRenderer; const inv = ipc.invoke;
@@ -94,6 +110,7 @@ await p.evaluate(() => {
 await p.evaluate(() => { window.__acc = 2; window.__fire("selected-player-changed", 2); });
 await p.waitForTimeout(2000);
 check("the skins page follows the switch too: the render spins, and the page is drawn again for Bob", await p.evaluate(() => [window.__swaps, window.__asked.includes(2)]), [1, true]);
+check("without the loading screen cutting across the spin", await p.evaluate(() => [window.__loading, getComputedStyle(document.getElementById('pm-loading')).display]), [[], "none"]);
 await p.close();
 
 // ── the friends pill ──

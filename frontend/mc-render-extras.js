@@ -384,6 +384,9 @@
 
     viewer._mcExtras = {
       setName, shadow, tagScene, fit: opts.frame ? fit : 1,
+      // The groups the shadow and the tag hang from, so a change of player
+      // (SkinAnimations.swap) can shrink them away with the figure.
+      holder, tagHolder,
       get tag() { return tag; },
       // For the test: what the game's numbers come out as here.
       measures: { BLOCK, feet, shadowRadius: SHADOW_RADIUS * SHADOW_DISC * BLOCK, tagAnchor: feet + NAME_TAG_HEIGHT * BLOCK },

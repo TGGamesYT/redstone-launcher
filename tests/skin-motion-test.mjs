@@ -1,7 +1,7 @@
-// The skins page: picking a skin gives the render a short turn with
-// sparkles, the new skin on by the time it comes back round; and a small skin
-// card settles home with a little overshoot, not a wiggle -- also when it was
-// only hovered, with its limbs reacting on the way back.
+// The skins page: picking a skin spins the render as a flick would, the new
+// skin going on as its back passes the viewer; and a small skin card let go
+// of after a hover carries its turn on and springs home on the render's own
+// spring, without tiny swings at the end -- its limbs reacting on the way.
 import { chromium } from "playwright";
 import fs from "fs";
 import http from "http";
@@ -63,23 +63,37 @@ await p.waitForTimeout(2000);
 check("the skins page has its render", await p.evaluate(() => !!(window.skinViewer && window.skinViewer.playerWrapper)), true);
 
 // ── picking a skin ──
+// A real spin on the render's own physics: the camera goes once round,
+// slowing as a flick does, and the skin changes with the back to the viewer.
 const r = await p.evaluate(async () => {
   const v = window.skinViewer, w = v.playerWrapper;
   const real = v.loadSkin.bind(v);
-  let loadedAt = null, maxTurn = 0, minScale = 1, overlay = false;
-  v.loadSkin = (...a) => { loadedAt = w.rotation.y; return real(...a); };
+  const th = () => Math.atan2(v.camera.position.x, v.camera.position.z);
+  let travelled = 0, last = th(), loadedAt = null, overlay = false, rates = 0, steps = [];
+  v.loadSkin = (...a) => { loadedAt = travelled; return real(...a); };
   let on = true;
-  const watch = () => { if (!on) return; maxTurn = Math.max(maxTurn, Math.abs(w.rotation.y)); minScale = Math.min(minScale, w.scale.x); if ([...document.body.children].some(c => c.tagName === "CANVAS" && c.style.position === "fixed")) overlay = true; requestAnimationFrame(watch); };
+  const watch = () => {
+    if (!on) return;
+    const t = th(); const d = Math.atan2(Math.sin(t - last), Math.cos(t - last)); last = t;
+    travelled += d; steps.push(d);
+    if (Math.abs(v._physics.rate()) > 0.5) rates++;
+    if ([...document.body.children].some(c => c.tagName === "CANVAS" && c.style.position === "fixed")) overlay = true;
+    requestAnimationFrame(watch);
+  };
   watch();
   const c = document.createElement("canvas"); c.width = c.height = 64; const x = c.getContext("2d"); x.fillStyle = "#3a6"; x.fillRect(0, 0, 64, 64);
   selectSkin({ id: "s2", base64: c.toDataURL().split(",")[1], variant: "classic", name: "Green" });
-  await new Promise(res => setTimeout(res, 1300));
+  await new Promise(res => setTimeout(res, 6000));
   on = false;
-  return { loadedAt, maxTurn, minScale, overlay, end: [w.rotation.y, w.scale.x], overlayGone: ![...document.body.children].some(c => c.tagName === "CANVAS" && c.style.position === "fixed") };
+  const first = steps.slice(1, 20).filter(d => Math.abs(d) > 1e-4);
+  return { travelled, loadedAt, overlay, rates, first: first.length ? Math.max(...first.map(Math.abs)) : 0,
+    end: [+w.rotation.y.toFixed(3), +w.scale.x.toFixed(3), +Math.abs(th()).toFixed(2)] };
 });
-check("picking a skin: a short turn (not a full spin) with a dip in size", [r.maxTurn > 1 && r.maxTurn < 2.5, r.minScale < 0.97 && r.minScale > 0.85], [true, true]);
-check("the new skin goes on in the middle of the turn, turned away", r.loadedAt !== null && Math.abs(r.loadedAt) > 1, true);
-check("with sparkles over it, gone afterwards, and the render back as it was", [r.overlay, r.overlayGone, r.end], [true, true, [0, 1]]);
+check("picking a skin: one whole turn round, as if flung", r.travelled > 5.8 && r.travelled < 7, true);
+check("starting fast, the way a flick does", r.first > 0.1, true);
+check("the new skin goes on half way round, its back to the viewer", r.loadedAt !== null && r.loadedAt > 2.6 && r.loadedAt < 3.8, true);
+check("the arms and cape are told it is spinning", r.rates > 5, true);
+check("no sparkles; the figure is not turned or scaled itself and ends facing front", [r.overlay, r.end], [false, [0, 1, 0]]);
 
 // ── a small card ──
 const s = await p.evaluate(async (skin) => {
@@ -96,7 +110,9 @@ const s = await p.evaluate(async (skin) => {
   const home = L.home ? L.home.theta : 0;
   const samples = [];
   let on = true;
-  const watch = () => { if (!on) return; samples.push([cs(L.v.camera.position), L.spin.camRate || 0, L.freeRaf ? "c" : L.easing ? "e" : "-", +(L.velTheta || 0).toFixed(4), L.v.controls.target.toArray().map(v => +v.toFixed(2)).join(",")]); requestAnimationFrame(watch); };
+  const vis = () => cs(L.v.camera.position) - L.v.playerWrapper.rotation.y;
+  const before = vis();
+  const watch = () => { if (!on) return; samples.push([vis(), L.spin.camRate || 0, L.freeRaf ? "c" : L.easing ? "e" : "-", +(L.velTheta || 0).toFixed(4), L.v.controls.target.toArray().map(v => +v.toFixed(2)).join(",")]); requestAnimationFrame(watch); };
   box.dispatchEvent(new MouseEvent("mouseleave"));
   watch();
   await new Promise(res => setTimeout(res, 4000));
@@ -105,12 +121,24 @@ const s = await p.evaluate(async (skin) => {
   // Coasting: still turning the hover's way for a while after it is left.
   const coastFrames = (() => { let n = 0; for (let i = 1; i < 25 && i < off.length; i++) if (Math.abs(off[i] - off[i - 1]) > 1e-5) n++; return n; })();
   // Crossings of home on the way back: each is a swing past it.
-  let crossings = 0; for (let i = 1; i < off.length; i++) if (Math.sign(off[i]) !== Math.sign(off[i - 1]) && Math.abs(off[i]) > 0.003) crossings++;
-  return { coastFrames, crossings, limbs: samples.some(([, c]) => Math.abs(c) > 0.01), end: Math.abs(off.at(-1)), path: off.map((v, i) => samples[i][2] + (+v.toFixed(3)) + "/" + samples[i][3] + "@" + samples[i][4]).slice(44, 80).join(" "), n: off.length, home, rest: (() => { L.v.resetCameraPose(); const t = cs(L.v.camera.position); return t; })() };
+  // What is seen must not lurch: the hover's turn handed to the camera, or a
+  // stop and then a flick to the front, shows as a sudden change in the
+  // per-frame step. The spring's own pull is a few hundredths at most.
+  const seen = [before, ...samples.map(x => x[0])];
+  const step = seen.slice(1).map((t, i) => Math.atan2(Math.sin(t - seen[i]), Math.cos(t - seen[i])));
+  let jump = 0; for (let i = 1; i < step.length; i++) jump = Math.max(jump, Math.abs(step[i] - step[i - 1]));
+  // Swings past the front that peak tiny: the end it used to fuss over.
+  let tiny = 0;
+  for (let i = 1; i < off.length - 1; i++) {
+    const peak = Math.abs(off[i]) >= Math.abs(off[i - 1]) && Math.abs(off[i]) >= Math.abs(off[i + 1]) && Math.abs(off[i]) > 0.0005;
+    if (peak && Math.abs(off[i]) < 0.05 && off.slice(i + 1).some(o => Math.sign(o) !== Math.sign(off[i]) && Math.abs(o) > 0.0005)) tiny++;
+  }
+  return { coastFrames, jump, tiny, wrapper: L.v.playerWrapper.rotation.y, limbs: samples.some(([, c]) => Math.abs(c) > 0.01), end: Math.abs(off.at(-1)), path: off.map((v, i) => samples[i][2] + (+v.toFixed(3)) + "/" + samples[i][3] + "@" + samples[i][4]).slice(44, 80).join(" "), n: off.length, home, rest: (() => { L.v.resetCameraPose(); const t = cs(L.v.camera.position); return t; })() };
 }, skin);
 check("left after only hovering, it carries its turn on for a moment before coming home", s.coastFrames > 15, true);
 check("and its arms and cape are told it is turning, on the way back too", s.limbs, true);
-check("it settles with at most one swing past the front, not a wiggle", [s.crossings <= 1, s.end < 0.01], [true, true]);
+check("the hover's turn goes on into the spring smoothly, without a lurch", s.jump < 0.05, true);
+check("it settles without tiny swings at the end, facing front", [s.tiny, s.end < 0.005], [0, true]);
 check("no page errors", errs.filter(e => !/WebGL|context/i.test(e)), []);
 await b.close(); server.close();
 console.log(bad ? `\n${bad} FAILURES` : "\nall pass");

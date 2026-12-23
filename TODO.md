@@ -9,6 +9,39 @@ started.
 
 ---
 
+## 0. Round 117
+
+- [x] **The name tag and shadow stayed put while the player spun out and
+  in.** Both live outside the player's group (in mc-render-extras' holder and
+  tagHolder), and only the player was scaled. All three are scaled together
+  now, about where the player stands.
+- [x] **The account swap spin had no physics and no wind-up.** It was a fixed
+  eased curve. It now winds up a quarter-second the other way, speeds up as
+  it spins out (under the limbs' jump limit, so the arms and cape fly out),
+  and comes back in on a spring that runs a few degrees past the front and
+  settles.
+- [x] **The skins page cut to its loading screen in the middle of the
+  swap.** An account change always blanked the page and showed the loading
+  screen while the new account's data was fetched. That happened while the
+  player was spun away. The swap now redraws the page quietly.
+- [x] **The sparkles and the right-and-back turn when picking a skin.**
+  Removed. Picking a skin now spins the render with its own fling physics
+  (orbitPhysics.spin): one turn round, slowing on a flick's friction, then
+  settling at the front on its spring. The new skin goes on halfway, with
+  the back to the viewer (SkinAnimations.pickSwap).
+- [x] **Small renders turned too easily.** Round 116 had swapped in a
+  stiffer spring and raised the coast cut-offs. Both are back to what they
+  were: the big render's spring, and 0.004.
+- [x] **Tiny movements when a card stabilised.** The original spring is
+  barely damped and ended on a long run of tiny swings. Once a card is within
+  0.2 rad of home and slow, a critically damped spring takes over from the
+  speed it had. It comes to rest without crossing the front again.
+- [x] **Hovered then left, a card stopped, then flicked to the front.** The
+  hover spin turns the model, not the camera, and only the camera had a
+  spring. The model's turn was wound back a fifth a frame once the coast had
+  run out. On leaving, the model's turn is now moved onto the camera (it
+  looks identical). The hover's speed and the spring then carry all of it.
+
 ## 0. Round 116
 
 - [x] **Switching account left the home and skins pages on the old one until a
@@ -21,16 +54,16 @@ started.
 - [x] **The friends pill jumped to its new width**, and the running-instances
   pill beside it jumped with it. The pill's width now slides from the old to
   the new.
-- [x] **Picking a skin on the skins page.** The render turns a little over
+- [~] **Picking a skin on the skins page.** The render turns a little over
   a quarter, dipping slightly in size, with a burst of four-pointed sparkles
   in the theme's colours. The new skin goes on at the middle of the turn, so
   it is wearing it as it comes back round (SkinAnimations.sparkleSwap).
 - [x] **Small skin renders wiggled settling after a fling.** The spring home
   called controls.update(), whose "change" event was wired to the drag
   measurement. Each step overwrote the spring's speed with a stale jump: the
-  extra swings past the front. Only a real drag is measured now. The cards
-  also have their own, more damped spring (the big render's is barely damped).
-- [x] **A card only hovered had no settling physics.** The hover's spin was
+  extra swings past the front. Only a real drag is measured now. (The cards'
+  own stiffer spring added here was taken out again in Round 117.)
+- [~] **A card only hovered had no settling physics.** The hover's spin was
   handed on, but below a flat 0.004 cut-off, so it skipped the coast; and the
   limbs were told nothing during the settle. The cut-offs are now relative to
   the hover spin's speed, so it coasts. The arms and cape follow the turn home.
