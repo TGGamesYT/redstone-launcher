@@ -111,7 +111,12 @@
     if (!sortable) sort.style.display = 'none';
 
     let order = null;     // the list's own order, to come back to
+    let drawn = false;
     const apply = () => {
+      // Where every card is now, so a new order slides into place (flip.js)
+      // rather than jumping. Not on the first drawing: nothing moved there.
+      const before = drawn && window.Flip ? window.Flip.capture(list) : null;
+      drawn = true;
       const cards = cardsOf(list);
       if (!order || cards.some(c => !order.includes(c))) order = cards.slice();
       // Chips only for what this list has: a "CurseForge" chip on a list with
@@ -152,6 +157,7 @@
       clear.classList.toggle('shown', !!st.q);
       bar.style.display = cards.length ? '' : 'none';
       if (typeof onApply === 'function') { try { onApply(); } catch { /* the list is still sorted */ } }
+      if (before) window.Flip.play(list, before);
     };
     input.addEventListener('input', () => { st.q = input.value; apply(); });
     clear.onclick = () => { st.q = ''; input.value = ''; apply(); input.focus(); };

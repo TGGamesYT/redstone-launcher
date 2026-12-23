@@ -132,8 +132,42 @@
       display: flex;
       align-items: stretch;
       gap: 6px;
-      flex: 1;
-      min-width: 170px;
+      flex: 1 1 auto;
+      /* Never narrower than the dropdown and the whole "Snapshots" switch:
+         it used to squeeze, and the label ran on under the sort control. */
+      min-width: max-content;
+    }
+    #search-sort .version-filter-wrap select { flex: 1 1 auto; min-width: 110px; }
+    #search-sort .version-filter-wrap .rl-toggle { flex: 0 0 auto; white-space: nowrap; align-self: center; }
+
+    /* "Sort [what] [↓]" as one control. */
+    #search-sort .sort-ctl {
+      display: flex; align-items: stretch; flex: 0 1 auto; min-width: max-content;
+      border: 2px solid var(--border-dark); border-radius: var(--border-radius); overflow: hidden;
+      background: var(--menu-bg); height: 42px; box-sizing: border-box;
+    }
+    #search-sort .sort-ctl .sort-lbl {
+      display: inline-flex; align-items: center; gap: 4px; padding: 0 10px; font-size: 12px; font-weight: 700;
+      opacity: 0.85; border-right: 1px solid var(--border-dark); white-space: nowrap;
+    }
+    #search-sort .sort-ctl .sort-lbl .material-icons { font-size: 18px; }
+    #search-sort .sort-ctl select {
+      border: none !important; border-radius: 0; background: transparent; height: 100%; min-width: 120px;
+      padding: 0 10px; margin: 0; box-shadow: none; cursor: pointer;
+    }
+    #search-sort .sort-ctl #sortDir {
+      border: none; border-left: 1px solid var(--border-dark); border-radius: 0; background: transparent;
+      width: 38px; min-width: 38px; height: 100%; padding: 0; margin: 0; display: inline-flex;
+      align-items: center; justify-content: center; cursor: pointer; box-shadow: none;
+    }
+    #search-sort .sort-ctl #sortDir:hover, #search-sort .sort-ctl select:hover { background: rgba(255,255,255,0.06); }
+    #search-sort .sort-ctl #sortDir .material-icons { font-size: 20px; }
+
+    /* An instance being dragged into a new place. */
+    #profiles-list li.profile-item[data-key] { touch-action: none; }
+    #profiles-list li.profile-item.rl-dragging {
+      position: relative; z-index: 50; cursor: grabbing; transition: none !important;
+      box-shadow: 0 14px 34px rgba(0,0,0,0.5); opacity: 0.95;
     }
 
     /* The toggle switch itself lives in server.css as .rl-toggle so the
@@ -579,21 +613,35 @@
         <label class="rl-toggle" title="Include snapshot versions in the list"><input type="checkbox" id="filterVersionAll"> Snapshots</label>
       </div>
 
-      <select id="sortSelect" style="flex:1; min-width:150px;">
-        <option value="custom">Sort: Custom order</option>
-        <option value="name-asc">Sort: Name (A→Z)</option>
-        <option value="name-desc">Sort: Name (Z→A)</option>
-        <option value="created-asc">Sort: Created (oldest)</option>
-        <option value="created-desc">Sort: Created (newest)</option>
-        <option value="lastused-asc">Sort: Last used (oldest)</option>
-        <option value="lastused-desc">Sort: Last used (newest)</option>
-        <option value="loader-asc">Sort: Mod loader (A→Z)</option>
-        <option value="loader-desc">Sort: Mod loader (Z→A)</option>
-        <option value="version-asc">Sort: Game version (asc)</option>
-        <option value="version-desc">Sort: Game version (desc)</option>
+      <!-- What to order by, and which way: a label, the choice, and an arrow
+           for the direction. #sortSelect underneath holds the combined value
+           ("name-asc", "custom") that the rest of the page and the main
+           process already speak. Custom is the order you drag them into. -->
+      <div class="sort-ctl">
+        <span class="sort-lbl"><i class="material-icons">sort</i>Sort</span>
+        <select id="sortKey" title="What to order them by">
+          <option value="custom">Your order</option>
+          <option value="name">Name</option>
+          <option value="created">Created</option>
+          <option value="lastused">Last played</option>
+          <option value="loader">Mod loader</option>
+          <option value="version">Game version</option>
+        </select>
+        <button type="button" id="sortDir" title="Which way"><i class="material-icons">arrow_downward</i></button>
+      </div>
+      <select id="sortSelect" hidden>
+        <option value="custom">custom</option>
+        <option value="name-asc">name-asc</option>
+        <option value="name-desc">name-desc</option>
+        <option value="created-asc">created-asc</option>
+        <option value="created-desc">created-desc</option>
+        <option value="lastused-asc">lastused-asc</option>
+        <option value="lastused-desc">lastused-desc</option>
+        <option value="loader-asc">loader-asc</option>
+        <option value="loader-desc">loader-desc</option>
+        <option value="version-asc">version-asc</option>
+        <option value="version-desc">version-desc</option>
       </select>
-
-      <button id="editOrderBtn" style="display:none;">Edit Order</button>
     </div>
   </div>
   <div id="emptyInstanceState" style="text-align: center; padding: 100px 20px; opacity: 0.7;">
@@ -842,9 +890,9 @@
     const instanceVersion = document.getElementById("instanceVersion");
     const instanceLoader = document.getElementById("instanceLoader");
     const sortSelect = document.getElementById("sortSelect");
-    const editOrderBtn = document.getElementById("editOrderBtn");
+    const sortKeySel = document.getElementById("sortKey");
+    const sortDirBtn = document.getElementById("sortDir");
     const searchsort = document.getElementById("search-sort");
-    let editingOrder = false;
 
     // ── Filter persistence ──────────────────────────────────────────────────
     // Opening an instance is a real page navigation, so coming back re-runs this
@@ -2390,26 +2438,49 @@
 
     document.getElementById('modpackApplyBtn').onclick = () => applyModpackUpdate(false);
     document.getElementById('modpackUpdateAllBtn').onclick = () => applyModpackUpdate(true);
+    // ── the sort control ──
+    // "Sort [what] [↓]": the arrow is the direction, and Custom has none --
+    // it is the order the instances were dragged into.
+    const SORT_DIR_DEFAULT = { name: "asc", created: "desc", lastused: "desc", loader: "asc", version: "desc" };
+    function syncSortCtl() {
+      const v = sortSelect.value || "custom";
+      const [key, dir] = v === "custom" ? ["custom", null] : v.split("-");
+      if (sortKeySel) sortKeySel.value = key;
+      if (sortDirBtn) {
+        sortDirBtn.style.display = dir ? "" : "none";
+        sortDirBtn.dataset.dir = dir || "";
+        sortDirBtn.querySelector("i").textContent = dir === "asc" ? "arrow_upward" : "arrow_downward";
+        sortDirBtn.title = dir === "asc" ? "Ascending (click for descending)" : "Descending (click for ascending)";
+      }
+    }
+    function setSort(value) {
+      if (sortSelect.value === value) return syncSortCtl();
+      sortSelect.value = value;
+      syncSortCtl();
+      sortSelect.dispatchEvent(new Event("change"));
+    }
+    if (sortKeySel) sortKeySel.addEventListener("change", () => {
+      const key = sortKeySel.value;
+      setSort(key === "custom" ? "custom" : `${key}-${SORT_DIR_DEFAULT[key] || "asc"}`);
+    });
+    if (sortDirBtn) sortDirBtn.addEventListener("click", () => {
+      const v = sortSelect.value;
+      if (v === "custom") return;
+      const [key, dir] = v.split("-");
+      setSort(`${key}-${dir === "asc" ? "desc" : "asc"}`);
+    });
+    syncSortCtl();
+
     sortSelect.addEventListener("change", async () => {
       const sortValue = sortSelect.value;
-      if (sortValue === "custom") {
-        editOrderBtn.style.display = "inline-block";
-      } else {
-        editOrderBtn.style.display = "none";
-        editingOrder = false;
-      }
-
-      if (sortValue !== "custom") {
-        try {
-          const sortedProfiles = await ipcRenderer.invoke("sort-instances", { mode: sortValue });
-          if (sortedProfiles && Array.isArray(sortedProfiles)) {
-            profiles = sortedProfiles;
-            renderListOrDetail();
-          }
-        } catch (err) {
-          console.error("Failed to sort instances:", err);
-          console.log("Sorting failed: " + err.message);
+      try {
+        const sortedProfiles = await ipcRenderer.invoke("sort-instances", { mode: sortValue });
+        if (sortedProfiles && Array.isArray(sortedProfiles)) {
+          profiles = sortedProfiles;
+          renderListOrDetail();
         }
+      } catch (err) {
+        console.error("Failed to sort instances:", err);
       }
     });
 
@@ -2418,72 +2489,97 @@
     if (filterLoader) filterLoader.addEventListener("input", renderListOrDetail);
     if (filterVersion) filterVersion.addEventListener("input", renderListOrDetail);
 
-    // Toggle editing order
-    if (editOrderBtn) {
-      editOrderBtn.addEventListener("click", () => {
-        editingOrder = !editingOrder;
-        editOrderBtn.textContent = editingOrder ? "Save Order" : "Edit Order";
-
-        if (editingOrder) {
-          enableDragAndDrop();
-        } else {
-          saveCustomOrder();
-        }
+    // ── putting them in your own order ──
+    // Grab an instance and move it, as the accounts in the title bar move:
+    // the others slide out of its way, and where it is let go is where it
+    // stays. Whatever order is showing, a drag starts from that order and
+    // makes it yours ("Your order"). Not while picking cards for a group.
+    (function instanceDrag() {
+      let d = null;
+      const cardOf = (t) => {
+        const li = t && t.closest && t.closest("li.profile-item[data-key]");
+        return li && profilesList.contains(li) ? li : null;
+      };
+      profilesList.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || profilesList.classList.contains("gp-selecting")) return;
+        if (e.target.closest("button, a, input, select, .gp-head")) return;
+        const li = cardOf(e.target);
+        if (!li) return;
+        const r = li.getBoundingClientRect();
+        d = { li, x: e.clientX, y: e.clientY, grabX: e.clientX - r.left, grabY: e.clientY - r.top, on: false, id: e.pointerId };
       });
-    }
-
-    // Enable drag-and-drop reordering
-    function enableDragAndDrop() {
-      const items = profilesList.querySelectorAll("li.profile-item");
-      items.forEach(li => {
-        li.setAttribute("draggable", true);
-
-        li.addEventListener("dragstart", e => {
-          e.dataTransfer.setData("text/plain", li.dataset.id);
-          li.classList.add("dragging");
-        });
-
-        li.addEventListener("dragend", () => li.classList.remove("dragging"));
-
-        li.addEventListener("dragover", e => {
-          e.preventDefault();
-          const dragging = document.querySelector(".dragging");
-          if (!dragging) return;
-          const bounding = li.getBoundingClientRect();
-          const offset = e.clientY - bounding.top;
-          if (offset > bounding.height / 2) {
-            li.parentNode.insertBefore(dragging, li.nextSibling);
-          } else {
-            li.parentNode.insertBefore(dragging, li);
-          }
-        });
-      });
-    }
-
-    // Collect new order and send to backend
-    async function saveCustomOrder() {
-      const ids = Array.from(profilesList.querySelectorAll("li.profile-item"))
-        .map(li => li.dataset.id)
-        .filter(Boolean); // ignore the "Add instance" button
-
-      try {
-        const sortedProfiles = await ipcRenderer.invoke("sort-instances", { mode: "custom", order: ids });
-        if (sortedProfiles && Array.isArray(sortedProfiles)) {
-          profiles = sortedProfiles;
-          renderListOrDetail();
+      const place = (e) => {
+        const { li } = d;
+        li.style.transform = "none";
+        const r = li.getBoundingClientRect();
+        li.style.transform = `translate(${e.clientX - d.grabX - r.left}px, ${e.clientY - d.grabY - r.top}px)`;
+      };
+      window.addEventListener("pointermove", (e) => {
+        if (!d) return;
+        if (!d.on) {
+          if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
+          d.on = true;
+          d.li.classList.add("rl-dragging");
+          try { profilesList.setPointerCapture(d.id); } catch { }
         }
-      } catch (err) {
-        console.error("Failed to save custom order:", err);
-        console.log("Saving custom order failed: " + err.message);
-      }
-    }
+        place(e);
+        // What is under the pointer, other than the card being carried.
+        d.li.style.pointerEvents = "none";
+        const under = cardOf(document.elementFromPoint(e.clientX, e.clientY));
+        d.li.style.pointerEvents = "";
+        if (!under || under === d.li || under.parentNode !== d.li.parentNode) return;
+        const r = under.getBoundingClientRect();
+        const grid = profilesList.classList.contains("grid-mode");
+        const after = grid ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
+        const ref = after ? under.nextSibling : under;
+        if (ref === d.li || ref === d.li.nextSibling && !after && under.previousSibling === d.li) return;
+        const before = window.Flip ? window.Flip.capture(d.li.parentNode, "li.profile-item[data-key]:not(.rl-dragging)") : null;
+        d.li.parentNode.insertBefore(d.li, ref);
+        if (before) window.Flip.play(d.li.parentNode, before, { sel: "li.profile-item[data-key]:not(.rl-dragging)", duration: 180 });
+        place(e);
+      });
+      const drop = async () => {
+        if (!d) return;
+        const { li, on } = d;
+        d = null;
+        if (!on) return;
+        // Settle into its place, and stop the click that ends a drag from
+        // opening the instance.
+        const t = li.style.transform;
+        li.style.transform = "";
+        li.classList.remove("rl-dragging");
+        if (window.Flip && t && t !== "none") li.animate([{ transform: t }, { transform: "none" }], { duration: 160, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+        li._dragged = true;
+        setTimeout(() => { li._dragged = false; }, 0);
+        // The order on screen, kept for the instances that are not showing
+        // (filtered out): they keep their places among the rest.
+        const shown = [...profilesList.querySelectorAll("li.profile-item[data-key]")].map(x => x.dataset.key);
+        const shownSet = new Set(shown);
+        const full = (profiles || []).map(p => String(p.id));
+        let i = 0;
+        const order = full.map(id => (shownSet.has(id) ? shown[i++] : id));
+        if (sortSelect.value !== "custom") { sortSelect.value = "custom"; syncSortCtl(); }
+        try {
+          const sorted = await ipcRenderer.invoke("sort-instances", { mode: "custom", order });
+          if (Array.isArray(sorted)) { profiles = sorted; saveFilters(); }
+        } catch (err) { console.error("Failed to save the order:", err); }
+      };
+      window.addEventListener("pointerup", drop);
+      window.addEventListener("pointercancel", drop);
+      profilesList.addEventListener("click", (e) => {
+        const li = cardOf(e.target);
+        if (li && li._dragged) { e.stopPropagation(); e.preventDefault(); }
+      }, true);
+      // The browser's own dragging of the icon picture would take the drag over.
+      profilesList.addEventListener("dragstart", (e) => { if (cardOf(e.target)) e.preventDefault(); });
+    })();
 
     // On load → ask backend for saved sort mode. Re-render afterwards so the
     // restored sort is actually APPLIED (not just shown selected) — otherwise a
     // list rendered before this resolves stays in default order.
     (async () => {
       const mode = await ipcRenderer.invoke("get-sort-mode");
-      if (mode && sortSelect.value !== mode) { sortSelect.value = mode; if (typeof renderListOrDetail === 'function') renderListOrDetail(); }
+      if (mode && sortSelect.value !== mode) { sortSelect.value = mode; syncSortCtl(); if (typeof renderListOrDetail === 'function') renderListOrDetail(); }
     })();
 
     function applyFilters(list) {
@@ -6680,6 +6776,12 @@
       if (topBr) topBr.style.display = "";
       instanceDetail.style.display = "none";
 
+      // Where each instance is before the list is drawn again, so a new
+      // order (a different sort, a filter) slides into place instead of
+      // jumping -- see flip.js. The cards are new elements each time, so
+      // they are matched by their instance id.
+      const flipBefore = (window.Flip && profilesList.style.display !== "none" && profilesList.querySelector("li[data-key]"))
+        ? window.Flip.capture(profilesList) : null;
       profilesList.innerHTML = "";
 
       const emptyState = document.getElementById('emptyInstanceState');
@@ -6798,8 +6900,8 @@
           const bar = searchsort.querySelector(".ss-row") || searchsort;
           instanceGrouping = window.Groups.mount({ list: profilesList, scope: "instances", bar, label: "Group" });
         }
-        instanceGrouping.then(g => g && g.arrange());
-      }
+        instanceGrouping.then(g => { if (g) g.arrange(); if (flipBefore) window.Flip.play(profilesList, flipBefore); });
+      } else if (flipBefore) window.Flip.play(profilesList, flipBefore);
 
       // fitheight.js owns this element's height (it carries data-fit-height).
       // A second max-height written here just fought with it; nudge it to
@@ -7093,6 +7195,7 @@
   <script src="plugins.js"></script>
   <script src="newinstance.js"></script>
   <script src="instance-settings.js"></script>
+  <script src="flip.js"></script>
   <script src="list-filter.js"></script>
   <script src="need-account.js"></script>
   <script src="sidebar.js"></script>

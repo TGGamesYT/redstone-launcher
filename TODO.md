@@ -11,6 +11,31 @@ started.
 
 ## 0. Round 115
 
+- [x] **Groups had no animation.** Folding now slides the cards shut and open.
+  Making, ungrouping, hiding and showing a group slide the cards to their new
+  places (flip.js), and a group's frame fades out before it goes.
+- [x] **Making a group asked for a name, and Done threw the picks away.** "New
+  group" prompted for a name and made the group as soon as one was typed, and
+  "Done" (which only left picking) discarded everything. Now Done makes the
+  group from what is picked, named "Group 1", "Group 2"…, with the name open
+  to type over right there in the header (Enter keeps it, Escape keeps the
+  default). Cancel leaves picking. Renaming later is the same: double-click
+  the name.
+- [x] **Sorting jumped, said "Sort:" on every option, and could not be
+  reordered.** Now:
+  - The control is a "Sort" label, a choice (Your order, Name, Created, Last
+    played, Mod loader, Game version) and an arrow for the direction.
+  - A new order slides the cards into place, in the instance list and in
+    the content tabs.
+  - The "Edit Order" button is gone; an instance is moved by grabbing it and
+    dragging, the others making way, as the account pills do. Dragging under
+    any sort starts from the order showing and makes it "Your order".
+  - The old Edit Order never saved anything: it read `li.dataset.id`, which
+    the cards did not have, so the order it saved was empty.
+- [x] **The "Snapshots" label could hide behind the sort dropdown.** Its cell
+  could shrink below the switch's width. It no longer shrinks below its
+  content (checked at 1280, 1000 and 820px wide).
+
 - [x] **"Hide this group" seemed to lose the group.** The way back was a faint
   12px line under the last card, easy to miss with a real list. Hidden groups
   are now a bar at the top of the list ("Hidden groups:"), with one chip per

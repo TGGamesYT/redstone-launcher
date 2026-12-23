@@ -85,6 +85,9 @@
         padding:8px 12px; border-radius:calc(var(--border-radius) * 2); background:var(--menu-bg); border:1px solid var(--border-dark);
         box-shadow:0 10px 30px rgba(0,0,0,0.45); font-size:13px; }
       .gp-actions button, .gp-actions select { padding:6px 12px; font-size:12px; margin:0; }
+      .gp-actions .gp-done { background:var(--base-color) !important; font-weight:700; }
+      .gp-head .nm.editing { outline:1px solid var(--text-color); outline-offset:2px; border-radius:3px; padding:0 4px; cursor:text; background:rgba(0,0,0,0.25); }
+      li.gp-box.folding > ul.gp-inner { overflow:hidden; }
     `;
     document.head.appendChild(s);
   }
@@ -117,20 +120,26 @@
       if (!actions) { actions = document.createElement('div'); actions.className = 'gp-actions'; document.body.appendChild(actions); }
       const gs = groups();
       const inSome = [...picked].some(k => gs.some(g => g.members.includes(k)));
-      actions.innerHTML = `<span>${picked.size} picked</span>
-        <button type="button" data-a="new"${picked.size ? '' : ' disabled'}>New group</button>
-        ${gs.length ? `<select data-a="add"${picked.size ? '' : ' disabled'}><option value="">Add to…</option>${gs.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>` : ''}
+      actions.innerHTML = `<span>${picked.size ? `${picked.size} picked` : 'Pick some'}</span>
+        ${gs.length ? `<select data-a="add"${picked.size ? '' : ' disabled'}><option value="">Add to a group…</option>${gs.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>` : ''}
         ${inSome ? '<button type="button" data-a="out">Out of its group</button>' : ''}
-        <button type="button" data-a="cancel">Done</button>`;
+        <button type="button" data-a="cancel">Cancel</button>
+        <button type="button" data-a="done" class="gp-done"${picked.size ? '' : ' disabled'} title="Put them in a new group">Done</button>`;
       actions.querySelector('[data-a=cancel]').onclick = stop;
-      const nb = actions.querySelector('[data-a=new]');
-      nb.onclick = async () => {
-        const name = window.uiPrompt ? await window.uiPrompt('Name the group', '', { title: 'New group' }) : prompt('Name the group');
-        if (!name || !String(name).trim()) return;
+      // Done makes the group. It is named for you -- "Group 2" -- and the name
+      // is ready to type over straight away, or to leave as it is.
+      actions.querySelector('[data-a=done]').onclick = () => {
+        if (!picked.size) return stop();
         const keys = [...picked];
         for (const g of groups()) g.members = g.members.filter(k => !keys.includes(k));
-        groups().push({ id: newId(), name: String(name).trim(), members: keys, folded: false, hidden: false });
-        save(); stop(); arrange();
+        all[scope] = groups().filter(g => g.members.length);
+        const taken = new Set(groups().map(g => g.name));
+        let n = 1; while (taken.has(`Group ${n}`)) n++;
+        const g = { id: newId(), name: `Group ${n}`, members: keys, folded: false, hidden: false };
+        groups().push(g);
+        save(); stop(); animated();
+        const nm = list.querySelector(`li.gp-box[data-group="${g.id}"] .gp-head .nm`);
+        if (nm) renameInline(g, nm);
       };
       const add = actions.querySelector('[data-a=add]');
       if (add) add.onchange = () => {
@@ -139,13 +148,14 @@
         const keys = [...picked];
         for (const o of groups()) if (o !== g) o.members = o.members.filter(k => !keys.includes(k));
         for (const k of keys) if (!g.members.includes(k)) g.members.push(k);
-        save(); stop(); arrange();
+        all[scope] = groups().filter(x => x.members.length);
+        save(); stop(); animated();
       };
       const out = actions.querySelector('[data-a=out]');
       if (out) out.onclick = () => {
         for (const g of groups()) g.members = g.members.filter(k => !picked.has(k));
         all[scope] = groups().filter(g => g.members.length);
-        save(); stop(); arrange();
+        save(); stop(); animated();
       };
     };
     sel.onclick = () => {
@@ -188,8 +198,15 @@
         const a = e.target.closest('button[data-a]');
         if (a) {
           e.stopPropagation();
-          if (a.dataset.a === 'hide') { g.hidden = !g.hidden; save(); arrange(); }
-          else if (a.dataset.a === 'ungroup') { all[scope] = groups().filter(x => x !== g); save(); arrange(); }
+          const box = li.closest('li.gp-box');
+          if (a.dataset.a === 'hide') {
+            // Out of the list, into the Hidden groups bar.
+            fadeOut(box).then(() => { g.hidden = true; save(); animated(); });
+          } else if (a.dataset.a === 'ungroup') {
+            // The frame goes, the cards stay where they are.
+            const head = box && box.querySelector('.gp-head');
+            fadeOut(head).then(() => { all[scope] = groups().filter(x => x !== g); save(); animated(); });
+          }
           else if (a.dataset.a === 'sw') {
             const turnOn = onCount !== keys.length;
             a.disabled = true;
@@ -197,14 +214,62 @@
           }
           return;
         }
-        g.folded = !g.folded; save(); arrange();
+        if (li.querySelector('.nm[contenteditable="true"]')) return;
+        fold(g, li.closest('li.gp-box'));
       };
-      li.querySelector('.nm').ondblclick = async (e) => {
-        e.stopPropagation();
-        const name = window.uiPrompt ? await window.uiPrompt('Rename the group', g.name, { title: 'Rename' }) : prompt('Rename the group', g.name);
-        if (name && String(name).trim()) { g.name = String(name).trim(); save(); arrange(); }
-      };
+      li.querySelector('.nm').ondblclick = (e) => { e.stopPropagation(); renameInline(g, e.currentTarget); };
       return li;
+    }
+
+    // ── moving ──
+    // Every change to the groups slides the cards to their new places (see
+    // flip.js): a new group gathering its cards, an ungrouped one letting
+    // them go, a hidden one leaving and a shown one coming back.
+    const F = () => window.Flip;
+    function animated() {
+      const before = F() ? F().capture(list) : null;
+      arrange();
+      if (before) F().play(list, before);
+    }
+    const fadeOut = (el) => (F() && el ? F().out(el) : Promise.resolve());
+    // Folding slides the cards shut; unfolding slides them open.
+    async function fold(g, box) {
+      const inner = box && box.querySelector(':scope > ul.gp-inner');
+      if (!g.folded) {
+        if (F() && inner) { box.classList.add('folding'); await F().height(inner, false); }
+        g.folded = true; save(); animated();
+      } else {
+        g.folded = false; save();
+        const before = F() ? F().capture(list) : null;
+        arrange();
+        const now = list.querySelector(`li.gp-box[data-group="${g.id}"] > ul.gp-inner`);
+        if (F() && now) F().height(now, true);
+        if (before) F().play(list, before, { appear: false });
+      }
+    }
+    // Typing a name over the old one, in the header itself: Enter or
+    // clicking away keeps it, Escape puts it back.
+    function renameInline(g, nm) {
+      nm.contentEditable = 'true';
+      nm.classList.add('editing');
+      nm.focus();
+      try { const r = document.createRange(); r.selectNodeContents(nm); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } catch { }
+      let done = false;
+      const finish = (keep) => {
+        if (done) return; done = true;
+        nm.contentEditable = 'false';
+        nm.classList.remove('editing');
+        const t = nm.textContent.trim();
+        if (keep && t) { g.name = t; save(); }
+        nm.textContent = g.name;
+      };
+      nm.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') { e.preventDefault(); finish(true); nm.blur(); }
+        else if (e.key === 'Escape') { e.preventDefault(); finish(false); nm.blur(); }
+      };
+      nm.onclick = (e) => { if (nm.isContentEditable) e.stopPropagation(); };
+      nm.onblur = () => finish(true);
     }
 
     // The cards are the list's own children between arrangements (the
@@ -254,14 +319,14 @@
           b.title = 'Show this group again';
           b.innerHTML = `<i class="material-icons">visibility</i><span></span>`;
           b.querySelector('span').textContent = `${g.name} (${n})`;
-          b.onclick = () => { g.hidden = false; save(); arrange(); };
+          b.onclick = () => { g.hidden = false; save(); animated(); };
           bar.appendChild(b);
         }
         list.insertBefore(bar, list.firstChild);
       }
     }
     arrange();
-    return { arrange, stop };
+    return { arrange, animated, stop };
   }
 
   window.Groups = { mount };
