@@ -59,9 +59,14 @@
     if (!el) return Promise.resolve();
     if (reduced() || typeof el.animate !== 'function') return Promise.resolve();
     const h = el.scrollHeight;
-    const frames = open
-      ? [{ height: '0px', opacity: 0, overflow: 'hidden' }, { height: h + 'px', opacity: 1, overflow: 'hidden' }]
-      : [{ height: h + 'px', opacity: 1, overflow: 'hidden' }, { height: '0px', opacity: 0, overflow: 'hidden' }];
+    // The padding goes with the height: animating the height alone left the
+    // padding standing, an empty strip that vanished only once the animation
+    // had finished (shutting) or appeared at once on the click (opening).
+    // Border-box, so the height being animated includes it.
+    const cs = getComputedStyle(el);
+    const full = { height: h + 'px', paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, opacity: 1, overflow: 'hidden', boxSizing: 'border-box' };
+    const none = { height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0, overflow: 'hidden', boxSizing: 'border-box' };
+    const frames = open ? [none, full] : [full, none];
     // Shutting, it stays shut when it ends. Without `fill` the element sprang
     // back to its full height for the frames before the caller took it out,
     // and whatever measured the list then (the groups' FLIP) slid everything

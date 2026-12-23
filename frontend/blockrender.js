@@ -855,9 +855,29 @@
       im.onerror = () => res();
       im.src = spec.url;
     })), Promise.resolve()).then(() => {
-      const out = Number(opts.castShadow) > 0 ? castPane(canvas, opts) : canvas;
+      const out = Number(opts.castShadow) > 0 ? castPane(canvas, opts)
+        : (opts.centre ? centred(canvas) : canvas);
       try { return out.toDataURL('image/png'); } catch { return null; }
     });
+  }
+
+  // The picture moved so that what is in it sits in the middle, the way a 3D
+  // render is framed on the model. A sword fills its 16x16 along a diagonal
+  // and a stick sits off to one side, so the flat one stood somewhere other
+  // than the solid one, and switching between them moved it.
+  function centred(canvas) {
+    const box = contentBox(canvas);
+    if (!box) return canvas;
+    const size = canvas.width;
+    const dx = Math.round(size / 2 - (box.minX + box.maxX + 1) / 2);
+    const dy = Math.round(size / 2 - (box.minY + box.maxY + 1) / 2);
+    if (!dx && !dy) return canvas;
+    const out = document.createElement('canvas');
+    out.width = out.height = size;
+    const o = out.getContext('2d');
+    o.imageSmoothingEnabled = false;
+    o.drawImage(canvas, dx, dy);
+    return out;
   }
 
   /**

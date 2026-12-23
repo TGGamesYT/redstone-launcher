@@ -36,15 +36,18 @@
          cards inside, in the list's own layout: in grid view the tiles sit in
          a grid of their own inside the frame. */
       li.gp-box { list-style:none; grid-column:1 / -1; justify-self:stretch; align-self:start; width:100%; box-sizing:border-box;
-        margin:6px 0; padding:0 0 6px; border:2px solid var(--base-color); border-radius:calc(var(--border-radius) * 1.5);
+        margin:6px 0; padding:0; border:2px solid var(--base-color); border-radius:calc(var(--border-radius) * 1.5);
         background:color-mix(in srgb, var(--base-color) 12%, transparent); }
       li.gp-box.hidden-group { opacity:0.55; border-style:dashed; }
-      li.gp-box > ul.gp-inner { list-style:none; margin:0; padding:6px 8px 0; }
+      /* All the space under the header is the inner list's own padding, none
+         of it the box's: folding animates the list's height AND its padding
+         to nothing (Flip.height), so nothing is left to vanish afterwards. */
+      li.gp-box > ul.gp-inner { list-style:none; margin:0; padding:6px 8px 6px; }
       /* !important: the grid view's own rule for the tiles below names the
          list by id, which outranks this and kept a folded group open. */
       li.gp-box.folded > ul.gp-inner { display:none !important; }
       #profiles-list.grid-mode li.gp-box > ul.gp-inner { display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr));
-        justify-items:center; align-items:start; grid-auto-rows:min-content; gap:16px; padding:10px 8px 4px; }
+        justify-items:center; align-items:start; grid-auto-rows:min-content; gap:16px; padding:10px 8px 10px; }
       @media (max-width: 800px) { #profiles-list.grid-mode li.gp-box > ul.gp-inner { grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); } }
       .gp-head { display:flex; align-items:center; gap:8px; padding:6px 12px; cursor:pointer; user-select:none;
         background:color-mix(in srgb, var(--base-color) 30%, transparent); border-radius:calc(var(--border-radius) * 1.5) calc(var(--border-radius) * 1.5) 0 0; }

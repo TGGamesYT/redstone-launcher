@@ -89,14 +89,36 @@ await p.waitForTimeout(100);
 const frame = await p.evaluate(() => { const box = document.querySelector("#profiles-list > li.gp-box"); const list = document.getElementById("profiles-list"); const r = box.getBoundingClientRect(), lr = list.getBoundingClientRect(); return { full: r.width > lr.width * 0.9, tiles: getComputedStyle(box.querySelector("ul.gp-inner")).display, inside: [...box.querySelectorAll("ul.gp-inner > li")].map(c => c.dataset.key) }; });
 check("in grid view the group is a frame across the list, its tiles in a grid inside it", frame, { full: true, tiles: "grid", inside: ["a", "c"] });
 await p.screenshot({ path: "/tmp/claude-0/grp-grid.png" });
-await p.click("#profiles-list .gp-head .chev");
-await p.waitForTimeout(500);
+// The box's height over the fold, each frame: it is done changing when the
+// animation is (220 ms), with no strip left to vanish after it.
+const foldGrid = await p.evaluate(async () => {
+  const box = () => document.querySelector("#profiles-list > li.gp-box");
+  const hs = [];
+  const t0 = performance.now();
+  document.querySelector("#profiles-list .gp-head .chev").click();
+  while (performance.now() - t0 < 900) { hs.push([performance.now() - t0, box().getBoundingClientRect().height]); await new Promise(r => requestAnimationFrame(r)); }
+  // The last change of size: an ease comes to rest in small steps; a strip
+  // left over and vanishing at the end is one big step.
+  let lastStep = 0; for (let i = 1; i < hs.length; i++) { const d = hs[i - 1][1] - hs[i][1]; if (Math.abs(d) > 0.5) lastStep = d; }
+  return { lastStep: Math.round(lastStep) };
+});
+check("folding in grid view, it comes to rest smoothly: no strip left to drop out at the end", foldGrid.lastStep <= 6, true);
 check("folded in grid view, its tiles go and the frame shrinks to its header", await p.evaluate(() => {
   const box = document.querySelector("#profiles-list > li.gp-box");
   return [getComputedStyle(box.querySelector("ul.gp-inner")).display, box.getBoundingClientRect().height < box.querySelector(".gp-head").getBoundingClientRect().height + 8];
 }), ["none", true]);
-await p.click("#profiles-list .gp-head .chev");
-await p.waitForTimeout(500);
+// Opening: the first frames grow from the folded size, not from a strip
+// that appeared at once.
+const openGrid = await p.evaluate(async () => {
+  const box = () => document.querySelector("#profiles-list > li.gp-box");
+  const h0 = box().getBoundingClientRect().height;
+  document.querySelector("#profiles-list .gp-head .chev").click();
+  await new Promise(r => requestAnimationFrame(r));
+  const h1 = box().getBoundingClientRect().height;
+  await new Promise(r => setTimeout(r, 500));
+  return { jump: Math.round(h1 - h0), end: Math.round(box().getBoundingClientRect().height - h0) };
+});
+check("opening in grid view, no empty strip appears on the click: it grows from the header", [openGrid.jump <= 4, openGrid.end > 50], [true, true]);
 await p.evaluate(() => document.getElementById("profiles-list").classList.remove("grid-mode"));
 check("and is kept", await p.evaluate(() => window.__set.listGroups.instances.map(g => [g.name, g.members])), [["Survival", ["a", "c"]]]);
 // Folding: the card under the group rises as it shuts, and only rises. It

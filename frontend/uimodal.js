@@ -109,3 +109,30 @@
   window.confirm = (m) => window.uiConfirm(m);
   window.prompt = (m, v) => window.uiPrompt(m, v);
 })();
+
+// A click off a dialog does not close it. Every dialog has its close button
+// and Cancel; closing on a click on the dimmed backdrop as well meant a stray
+// click -- or a drag that ended outside -- threw away whatever was in it.
+//
+// Stopped here, once, for every page, rather than in each dialog's own
+// handler (there are fifty-odd, written half a dozen ways). A backdrop is the
+// fixed layer covering the window that a dialog sits in: a modal or overlay
+// by its class or id. Only a click on the backdrop itself is stopped; one in
+// the dialog never has it as its target.
+(function noBackdropClose() {
+  if (window.__noBackdropClose) return;
+  window.__noBackdropClose = true;
+  const isBackdrop = (el) => {
+    if (!el || el.nodeType !== 1) return false;
+    const cls = typeof el.className === 'string' ? el.className : '';
+    if (!/overlay|modal/i.test(cls) && !/modal|overlay/i.test(el.id || '')) return false;
+    let st;
+    try { st = getComputedStyle(el); } catch { return false; }
+    if (st.position !== 'fixed') return false;
+    const r = el.getBoundingClientRect();
+    return r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9;
+  };
+  for (const type of ['mousedown', 'click']) {
+    window.addEventListener(type, (e) => { if (isBackdrop(e.target)) e.stopPropagation(); }, true);
+  }
+})();

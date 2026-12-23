@@ -75,16 +75,17 @@ await p.waitForTimeout(1200);
 const cells = await p.evaluate(() => [...document.querySelectorAll("#ipVersion .ip-cell")].map(c => c.title));
 check("the instance's current icon is first under This version", cells[0], "Current icon (edit it)");
 check("and there is no separate This project section", await p.evaluate(() => !!document.querySelector("#ipProjectWrap")), false);
-check("its pencil sits inside the cell, not on a corner the rounding cuts off", await p.evaluate(() => {
-  const c = document.querySelector("#ipVersion .ip-cell.ip-current"); const r = c.getBoundingClientRect();
+check("its pencil is on its corner, and not cut off by the cell's rounding", await p.evaluate(() => {
+  const c = document.querySelector("#ipVersion .ip-cell.ip-current");
   const a = getComputedStyle(c, "::after");
-  const w = parseFloat(a.width), bottom = parseFloat(a.bottom);
-  // Its middle, then how far that is from the cell's middle, against the
-  // largest circle the cell can be clipped to.
-  const cx = r.width / 2, cy = r.height - bottom - w / 2 - parseFloat(getComputedStyle(c).borderBottomWidth);
-  const far = Math.hypot(cx - r.width / 2, cy - r.height / 2) + w / 2;
-  return far <= r.width / 2 - 1;
-}), true);
+  return [getComputedStyle(c).overflow, parseFloat(a.right) < 0, parseFloat(a.bottom) < 0, getComputedStyle(c.querySelector("img")).borderRadius === getComputedStyle(c).borderRadius];
+}), ["visible", true, true, true]);
+// A click off the dialog does not close it: there is the X for that.
+// On the backdrop itself -- the sidebar sits over the left edge.
+check("there is backdrop to the right of the picker", await p.evaluate(() => { const e = document.elementFromPoint(1265, 450); return !!e && e.classList.contains("modal-overlay") && !!e.querySelector(".ip-pick"); }), true);
+await p.mouse.click(1265, 450);
+await p.waitForTimeout(1200);              // longer than its closing fade
+check("clicking off the picker does not close it", await p.evaluate(() => !!document.querySelector(".ip-pick")), true);
 // The bar of section buttons: each lands its section just below the bar.
 // With enough below it to scroll, as an instance with mods and packs has.
 await p.evaluate(() => {
@@ -175,6 +176,24 @@ await p.evaluate(() => document.querySelector('#ipAdjDepth button[data-depth="fl
 await p.evaluate(() => { const n = document.getElementById("ipAdjPitchNum"); n.value = "20"; n.dispatchEvent(new Event("change")); });
 await p.waitForTimeout(800);
 check("and so does typing a tilt into it", await p.evaluate(() => document.querySelector("#ipAdjDepth button.on").dataset.depth), "3d");
+// Flat and solid, the item stands in the same place: the middle of the picture.
+const middle = () => p.evaluate(async () => {
+  await new Promise(r => setTimeout(r, 1200));
+  const im = document.getElementById("ipAdjImg");
+  await (im.decode ? im.decode().catch(() => { }) : null);
+  const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight;
+  const x = c.getContext("2d"); x.drawImage(im, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height).data;
+  let a = c.width, b = c.height, e = -1, f = -1;
+  for (let y = 0; y < c.height; y++) for (let xx = 0; xx < c.width; xx++) if (d[(y * c.width + xx) * 4 + 3] > 200) { a = Math.min(a, xx); e = Math.max(e, xx); b = Math.min(b, y); f = Math.max(f, y); }
+  return [+((a + e + 1) / 2 / c.width).toFixed(2), +((b + f + 1) / 2 / c.height).toFixed(2)];
+});
+await p.evaluate(() => { const n = document.getElementById("ipAdjPitchNum"); n.value = "0"; n.dispatchEvent(new Event("change")); });
+const solidMid = await middle();
+await p.evaluate(() => document.querySelector('#ipAdjDepth button[data-depth="flat"]').click());
+const flatMid = await middle();
+check("flat or 3D, the item sits in the middle of the picture, so switching does not move it",
+  [Math.abs(flatMid[0] - 0.5) <= 0.03, Math.abs(flatMid[1] - 0.5) <= 0.03, Math.abs(solidMid[0] - 0.5) <= 0.03, Math.abs(solidMid[1] - 0.5) <= 0.03], [true, true, true, true]);
 const thick = await p.evaluate(async () => {
   const c = document.createElement("canvas"); c.width = c.height = 16;
   const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(4, 4, 2, 1);

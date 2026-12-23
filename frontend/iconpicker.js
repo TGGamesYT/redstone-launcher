@@ -1724,13 +1724,15 @@
       .ipx-steps li.done { opacity:0.85; }
       .ipx-steps li.on { opacity:1; background:var(--base-color); }
       .ipx-steps li.go { cursor:pointer; }
-      /* The current icon: a pencil, since it opens on how it was made. At the
-         bottom middle, inside the cell: the cell clips to its own rounding,
-         which with a round theme is a circle, and a corner badge was cut off. */
-      .ip-cell.ip-current { position:relative; }
-      .ip-cell.ip-current::after { content:'edit'; font-family:'Material Icons'; font-size:12px; line-height:17px; text-align:center;
-        position:absolute; left:50%; bottom:3px; transform:translateX(-50%); width:17px; height:17px; border-radius:50%;
-        background:var(--base-color); color:var(--text-color); box-shadow:0 1px 3px rgba(0,0,0,0.4); pointer-events:none; }
+      /* The current icon: a pencil on its corner, since it opens on how it
+         was made. The cell clips to its rounding, which cut a corner badge
+         off -- so this cell does not clip; its picture is rounded instead,
+         and the badge sits on the corner over the border. */
+      .ip-cell.ip-current { position:relative; overflow:visible; }
+      .ip-cell.ip-current img { border-radius:inherit; }
+      .ip-cell.ip-current::after { content:'edit'; font-family:'Material Icons'; font-size:12px; line-height:18px; text-align:center;
+        position:absolute; right:-6px; bottom:-6px; width:18px; height:18px; border-radius:50%;
+        background:var(--base-color); color:var(--text-color); box-shadow:0 1px 3px rgba(0,0,0,0.4); pointer-events:none; z-index:1; }
       .ipx-steps li.go:hover, .ipx-steps li.go:focus-visible { opacity:1; background:rgba(255,255,255,0.14); outline:none; }
       .ipx-body { flex:1 1 auto; min-height:0; display:grid; grid-template-columns:minmax(0, 1fr) 340px; }
       .ipx-stage { position:relative; margin:16px; border-radius:calc(var(--border-radius) + 4px); min-height:0; overflow:hidden;

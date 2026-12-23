@@ -9,9 +9,32 @@ started.
 
 ---
 
+## 0. Round 126
+
+- [x] **In grid view a folded group left a strip that vanished after the
+  animation, and opening showed it at once on the click.** The fold animated
+  the group's height and nothing else. The inner grid's own padding (10px
+  over, 4px under) and the box's 6px under it stood until the group was
+  marked folded. All of that space is the inner list's padding now, and
+  Flip.height animates the padding with the height, border-box, both ways.
+- [x] **A flat item and the same item in 3D stood in different places.** The
+  3D render is framed on the model; the flat one was the whole 16x16 sprite,
+  whose middle is not the item's (a sword runs along a diagonal). The flat
+  one is moved so that its pixels are in the middle as well, when there is
+  no shadow (the shadow paths already centre it).
+- [x] **Clicking off a dialog closed it.** Every dialog has its close button
+  and Cancel. A capture-phase guard in uimodal.js (and sidebar.js, for the one
+  page without it) stops a mousedown or click whose target is the backdrop
+  itself: a fixed, window-covering element whose class or id says modal or
+  overlay. One place for all of them, instead of fifty-odd handlers written
+  half a dozen ways.
+- [x] **The pencil on the current icon was ugly in the middle.** Back on its
+  corner. The cell no longer clips (its picture is rounded instead), so the
+  rounding no longer cuts the pencil off.
+
 ## 0. Round 125
 
-- [x] **The current icon's pencil was cut off.** It sat on the cell's corner,
+- [~] **The current icon's pencil was cut off.** It sat on the cell's corner,
   and the cell clips to its own rounding, which with a round theme is a
   circle. It is at the bottom middle, inside the cell, now.
 - [x] **The section buttons in the icon picker scrolled to the wrong place.**
@@ -31,7 +54,7 @@ started.
   click anywhere on the header folded it, so a double-click's first click
   dropped the group before the rename began. The name renames on a click;
   the rest of the header folds.
-- [x] **A hop at the end of folding a group.** The shutting animation did not
+- [~] **A hop at the end of folding a group.** The shutting animation did not
   hold its end, so the group's cards sprang back to full height for the
   frames before they were taken out. The list was measured then, and the
   cards under the group slid up again from there. Flip.height holds the end
