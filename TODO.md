@@ -9,6 +9,23 @@ started.
 
 ---
 
+## 0. Round 116
+
+- [x] **Switching account left the home and skins pages on the old one until a
+  reload.** Neither listened for the switch. Both do now: the home page's
+  player render and its friends segment, and the whole skins page (skins,
+  cape, what is applied), follow the account picked in the title bar.
+- [x] **The switch spins.** The player on screen spins away and shrinks to
+  nothing, the new account's skin is put on while it is gone, and it spins
+  back in the other way round (SkinAnimations.swap).
+- [x] **The friends pill jumped to its new width**, and the running-instances
+  pill beside it jumped with it. The pill's width now slides from the old to
+  the new.
+- [ ] Skins page: picking a skin gives the main render a short spin with
+  sparkles before it changes.
+- [ ] Small skin renders: settling after a fling wiggles too much; a card only
+  hovered (not dragged) has no settling physics.
+
 ## 0. Round 115
 
 - [x] **Groups had no animation.** Folding now slides the cards shut and open.

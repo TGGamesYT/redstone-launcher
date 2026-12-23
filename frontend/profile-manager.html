@@ -1323,6 +1323,17 @@
       ipcRenderer.on('heads-changed', () => {
         try { updateSKin({ force: true }); } catch { /* the page is going away */ }
       });
+      // Another account picked in the title bar: the page is that account's
+      // now -- its skins, its cape, what is applied -- without a reload, and
+      // the render spins the old player away and the new one in.
+      let swapping = Promise.resolve();
+      ipcRenderer.on('selected-player-changed', () => {
+        swapping = swapping.then(async () => {
+          const redo = () => updateSKin({ force: true });
+          if (window.skinViewer && window.SkinAnimations && window.SkinAnimations.swap) await window.SkinAnimations.swap(window.skinViewer, redo);
+          else await redo();
+        }).catch(() => { });
+      });
     } catch { /* not in the app */ }
 
     async function updateSKin(opts) {

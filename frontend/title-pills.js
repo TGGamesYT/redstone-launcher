@@ -316,11 +316,35 @@
     myStatus: (() => { try { return localStorage.getItem('frMyStatus') || 'ONLINE'; } catch { return 'ONLINE'; } })() };
   const onlineCount = () => FR.friends.filter(f => (FR.presence[undash(f.profileId)] || 'OFFLINE') !== 'OFFLINE').length;
 
+  // A pill's text changing changes its width, and everything beside it in the
+  // title bar -- the running instances -- moved with it in one jump. The width
+  // is taken from what it was to what it is now instead, so they slide.
+  function smoothText(o, t) {
+    if (o.text.textContent === t) return;
+    const p = o.pill;
+    const w0 = p.getBoundingClientRect().width;
+    o.text.textContent = t;
+    let reduced = false;
+    try { reduced = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { }
+    if (!w0 || reduced || !p.isConnected) return;
+    clearTimeout(p._wt);
+    p.style.transition = 'none';
+    p.style.width = '';
+    const w1 = p.getBoundingClientRect().width;
+    if (Math.abs(w1 - w0) < 1) return;
+    p.style.width = w0 + 'px';
+    p.style.overflow = 'hidden';
+    void p.offsetWidth;
+    p.style.transition = 'width 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)';
+    p.style.width = w1 + 'px';
+    p._wt = setTimeout(() => { p.style.width = ''; p.style.transition = ''; p.style.overflow = ''; }, 300);
+  }
+
   function paintFriendsPill() {
-    if (FR.note) fr.text.textContent = 'Friends';
+    if (FR.note) smoothText(fr, 'Friends');
     else {
       const n = onlineCount();
-      fr.text.textContent = n ? `${n} friend${n === 1 ? '' : 's'} online` : 'No friends online';
+      smoothText(fr, n ? `${n} friend${n === 1 ? '' : 's'} online` : 'No friends online');
     }
   }
 

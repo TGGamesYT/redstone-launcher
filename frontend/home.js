@@ -981,6 +981,31 @@
       await v.loadSkin('data:image/png;base64,' + skin.base64, { model: skin.slim ? 'slim' : 'default' });
       if (skin.capeUrl) { try { await v.loadCape(skin.capeUrl); } catch { /* no cape */ } }
 
+      // Another account picked in the title bar: this one spins away, the new
+      // one spins in the other way (SkinAnimations.swap) -- no reload.
+      let swapping = Promise.resolve();
+      const onSwitch = () => {
+        swapping = swapping.then(async () => {
+          const rr = await ipcRenderer.invoke('pack:skinChoices').catch(() => null);
+          const acc = rr && rr.account;
+          if (!acc || !canvas.isConnected) return;
+          const sk = await ipcRenderer.invoke('head:skin', {
+            uuid: acc.uuid, name: acc.name, offline: acc.offline, playerId: acc.offline ? acc.id : null,
+          }).catch(() => null);
+          if (!sk || !sk.base64) return;
+          const put = async () => {
+            await v.loadSkin('data:image/png;base64,' + sk.base64, { model: sk.slim ? 'slim' : 'default' });
+            if (sk.capeUrl) { try { await v.loadCape(sk.capeUrl); } catch { /* no cape */ } }
+            else { try { v.resetCape(); } catch { /* none to take off */ } }
+            if (extras && extras.setName) extras.setName(wantTag ? (acc.name || '') : '');
+          };
+          if (window.SkinAnimations && window.SkinAnimations.swap) await window.SkinAnimations.swap(v, put);
+          else await put();
+        });
+      };
+      ipcRenderer.on('selected-player-changed', onSwitch);
+      onGone(node, () => { try { ipcRenderer.removeListener('selected-player-changed', onSwitch); } catch { } });
+
       // ── it moves like the one on the skins page ──
       //
       // The same physics, out of the same file: let go of mid-turn it keeps
@@ -1061,8 +1086,19 @@
       });
     },
 
-    async friends(seg, node) {
-      titleOf(seg, node);
+    async friends(seg, node0) {
+      titleOf(seg, node0);
+      // Drawn into a box of its own, so that another account -- switched to
+      // from the title bar -- is drawn into it again, without a reload.
+      const body = el('div', 'hs-friends-body');
+      node0.appendChild(body);
+      const again = () => { body.innerHTML = ''; DRAW.friendsBody(seg, body).catch(() => { }); };
+      ipcRenderer.on('selected-player-changed', again);
+      onGone(node0, () => { try { ipcRenderer.removeListener('selected-player-changed', again); } catch { } });
+      await DRAW.friendsBody(seg, body);
+    },
+
+    async friendsBody(seg, node) {
       const id = await ipcRenderer.invoke('get-selected-player');
       if (id == null) { node.appendChild(el('div', 'hs-empty', 'Sign in to see your friends.')); return; }
       const loading = el('div', 'hs-empty', 'Loading friends…');

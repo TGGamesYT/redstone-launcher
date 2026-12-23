@@ -1337,7 +1337,42 @@
     setTimeout(show, 8000);
   }
 
+  // Changing whose render this is: the one showing spins away and shrinks to
+  // nothing, the new one is put on while it is gone, and it comes back the
+  // other way round -- spinning the opposite way as it grows. Done on the
+  // viewer's outer wrapper, which nothing else turns or scales (the
+  // animations work on the player inside it, the dragging on the camera).
+  //   await SkinAnimations.swap(viewer, async () => { ...load the new skin... })
+  function swap(viewer, change, { duration = 320 } = {}) {
+    const w = viewer && (viewer.playerWrapper || viewer.playerObject);
+    if (!w) return Promise.resolve(change && change());
+    const reduced = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } })();
+    if (reduced) return Promise.resolve(change && change());
+    const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+    const run = (from, to, spinFrom, spinTo) => new Promise((res) => {
+      const t0 = performance.now();
+      const step = (now) => {
+        const t = Math.min(1, (now - t0) / duration), k = ease(t);
+        const sc = from + (to - from) * k;
+        w.scale.set(Math.max(0.001, sc), Math.max(0.001, sc), Math.max(0.001, sc));
+        w.rotation.y = spinFrom + (spinTo - spinFrom) * k;
+        if (t < 1) requestAnimationFrame(step); else res();
+      };
+      requestAnimationFrame(step);
+    });
+    const base = w.rotation.y;
+    const TURN = Math.PI * 1.5;
+    return (async () => {
+      await run(1, 0, base, base + TURN);              // away: spins and shrinks
+      try { if (change) await change(); } catch { /* the old one comes back */ }
+      await run(0, 1, base - TURN, base);              // back: the other way round
+      w.scale.set(1, 1, 1);
+      w.rotation.y = base;
+    })();
+  }
+
   window.SkinAnimations = {
+    swap,
     revealWhenSkinned,
     // "It has just been caught": the next sharp stop throws the limbs on.
     catchSpin,
