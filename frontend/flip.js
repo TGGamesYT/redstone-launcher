@@ -67,12 +67,20 @@
     const full = { height: h + 'px', paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, opacity: 1, overflow: 'hidden', boxSizing: 'border-box' };
     const none = { height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0, overflow: 'hidden', boxSizing: 'border-box' };
     const frames = open ? [none, full] : [full, none];
-    // Shutting, it stays shut when it ends. Without `fill` the element sprang
-    // back to its full height for the frames before the caller took it out,
-    // and whatever measured the list then (the groups' FLIP) slid everything
+    // It holds where it ends. Shutting, without that the element sprang back
+    // to its full height for the frames before the caller took it out, and
+    // whatever measured the list then (the groups' FLIP) slid everything
     // under it back up from there: the hop at the end of folding a group.
-    const a = el.animate(frames, { duration, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: open ? 'none' : 'forwards' });
-    return a.finished.catch(() => { });
+    // Either way it can be turned round part-way (the animation is on the
+    // promise, to reverse), so it may end at either size: the caller cancels
+    // it once its own state has caught up. `both`, because one turned round
+    // ends back at its START, which `forwards` does not hold: it snapped to
+    // full height for the frame the list was measured in, and the cards slid
+    // back from there.
+    const a = el.animate(frames, { duration, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'both' });
+    const done = a.finished.catch(() => { });
+    done.animation = a;
+    return done;
   }
 
   // Fade something out before it goes; resolves when done.

@@ -9,6 +9,20 @@ started.
 
 ---
 
+## 0. Round 129
+
+- [x] **Clicking a group's fold quickly sent the cards all over the place.**
+  A group is marked folded only once its slide ends, so each click during a
+  slide started a fold or an unfold of its own over the one running. The
+  cards zig-zagged, snapping back towards open each time one began. A click
+  during a slide now turns that slide round from where it has got to.
+  Flip.height hands back its animation to reverse, and holds both ends
+  (fill both): an unfold turned round ends at its START, which `forwards`
+  did not hold. The group snapped to full height for the frame the list was
+  measured in, and the cards slid back from there. groups-test clicks six
+  times quickly and counts the card's turns and its biggest step; the old
+  code fails both.
+
 ## 0. Round 128
 
 - [x] **Your order shifted the search bar.** Your own order has no direction,

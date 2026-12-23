@@ -244,18 +244,47 @@
     }
     const fadeOut = (el) => (F() && el ? F().out(el) : Promise.resolve());
     // Folding slides the cards shut; unfolding slides them open.
+    //
+    // A click while it is moving turns it round from wherever it has got to,
+    // as changing your mind would. Each click used to start a fold or an
+    // unfold of its own over the one already running -- the group is only
+    // marked folded once its slide ends -- so clicking a few times quickly
+    // left several fighting over it and the cards all over the place.
+    const moving = new Map();          // group id -> { anim, closing }
     async function fold(g, box) {
+      const m = moving.get(g.id);
+      if (m) { m.anim.reverse(); m.closing = !m.closing; return; }
       const inner = box && box.querySelector(':scope > ul.gp-inner');
       if (!g.folded) {
-        if (F() && inner) { box.classList.add('folding'); await F().height(inner, false); }
+        if (F() && inner) {
+          box.classList.add('folding');
+          const p = F().height(inner, false);
+          const st = { anim: p.animation, closing: true };
+          if (st.anim) moving.set(g.id, st);
+          await p;
+          moving.delete(g.id);
+          // Turned round on the way: it is back open, and stays so.
+          if (!st.closing) { if (st.anim) st.anim.cancel(); box.classList.remove('folding'); return; }
+        }
         g.folded = true; save(); animated();
       } else {
         g.folded = false; save();
         const before = F() ? F().capture(list) : null;
         arrange();
         const now = list.querySelector(`li.gp-box[data-group="${g.id}"] > ul.gp-inner`);
-        if (F() && now) F().height(now, true);
+        // The slide open starts first: the cards below are measured for their
+        // own slide with the group still at nothing, which is where they are.
+        const p = F() && now ? F().height(now, true) : null;
         if (before) F().play(list, before, { appear: false });
+        if (p) {
+          const st = { anim: p.animation, closing: false };
+          if (st.anim) moving.set(g.id, st);
+          await p;
+          moving.delete(g.id);
+          // Turned round on the way: it has slid shut again, so it is folded.
+          if (st.closing) { g.folded = true; save(); animated(); }
+          else if (st.anim) st.anim.cancel();
+        }
       }
     }
     // Typing a name over the old one, in the header itself: Enter or

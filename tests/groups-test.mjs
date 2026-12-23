@@ -134,6 +134,42 @@ const tops = await p.evaluate(async () => {
 let rose = 0; for (let i = 1; i < tops.length; i++) rose = Math.max(rose, tops[i] - tops[i - 1]);
 check("folding, the card under it only moves up: no hop at the end", [tops.at(-1) < tops[0] - 20, rose <= 1], [true, true]);
 check("clicking its header folds it", await rows(), ["[Survival]", "Beta"]);
+// Clicked over and over: each click turns it round from where it has got
+// to. It used to start a fold or an unfold of its own every time, several
+// fighting over the group, the cards everywhere.
+const spam = await p.evaluate(async () => {
+  const beta = () => document.querySelector("#profiles-list li[data-key=b]").getBoundingClientRect().top;
+  const chev = () => document.querySelector("#profiles-list .gp-head .chev");
+  const foldedTop = beta();
+  // Where Beta sits with the group open: open it, measure, fold it back.
+  chev().click(); await new Promise(r => setTimeout(r, 700));
+  const openTop = beta();
+  chev().click(); await new Promise(r => setTimeout(r, 700));
+  const tops = [];
+  let on = true;
+  (async () => { while (on) { tops.push(beta()); await new Promise(r => requestAnimationFrame(r)); } })();
+  for (let i = 0; i < 6; i++) { chev().click(); await new Promise(r => setTimeout(r, 45)); }
+  await new Promise(r => setTimeout(r, 1200));
+  on = false;
+  const box = document.querySelector("#profiles-list > li.gp-box");
+  // How it moved: how often it changed direction, and its biggest single
+  // step. Turned round by each click it changes direction at most once a
+  // click, and only ever by an animation's steps. Fighting animations made it
+  // zig-zag more than that, snapping back towards open each time one began.
+  const steps = tops.slice(1).map((t, i) => t - tops[i]).filter(d => Math.abs(d) > 0.5);
+  let turns = 0; for (let i = 1; i < steps.length; i++) if (Math.sign(steps[i]) !== Math.sign(steps[i - 1])) turns++;
+  const range = openTop - foldedTop;
+  return {
+    turns, biggest: Math.round(Math.max(...steps.map(Math.abs)) / range * 100),
+    inRange: tops.every(t => t >= foldedTop - 2 && t <= openTop + 2),
+    folded: box.classList.contains("folded"),
+    settled: Math.abs(beta() - foldedTop) <= 1,
+    running: document.getAnimations().filter(a => a.playState === "running").length,
+  };
+});
+check("clicked six times quickly, the card under it stays between open and shut the whole time", spam.inRange, true);
+check("turning round once per click at most, never snapping (no step over 40% of the way)", [spam.turns <= 6, spam.biggest <= 40], [true, true]);
+check("and it comes to rest as six clicks leave it: folded, settled, nothing still moving", [spam.folded, spam.settled, spam.running], [true, true, 0]);
 await p.click("#profiles-list .gp-head .chev");
 await p.click("#profiles-list .gp-head [data-a=hide]");
 await p.waitForTimeout(200);
