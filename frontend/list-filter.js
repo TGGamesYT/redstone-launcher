@@ -70,7 +70,10 @@
     document.head.appendChild(s);
   }
 
-  const cardsOf = (list) => [...list.children].filter(c => !c.classList.contains('lf-none') && c.dataset && c.dataset.name != null);
+  // The list's cards, including those gathered into a group's box
+  // (groups.js); sorting moves them back out, and the groups gather them again.
+  const cardsOf = (list) => [...list.children, ...list.querySelectorAll(':scope > li.gp-box > ul.gp-inner > li')]
+    .filter(c => !c.classList.contains('lf-none') && !c.classList.contains('gp-box') && c.dataset && c.dataset.name != null);
   const matches = (card, f) => {
     const d = card.dataset;
     switch (f) {

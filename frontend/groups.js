@@ -32,29 +32,48 @@
     const s = document.createElement('style');
     s.id = 'groups-style';
     s.textContent = `
-      li.gp-head { list-style:none; display:flex; align-items:center; gap:8px; padding:6px 10px; margin:8px 0 4px;
-        border-radius:var(--border-radius); background:rgba(255,255,255,0.06); border:1px solid var(--border-dark);
-        cursor:pointer; user-select:none; grid-column:1 / -1; min-height:0; }
-      li.gp-head:hover { border-color:var(--base-color); }
-      li.gp-head .chev { transition:transform 0.15s ease; font-size:20px; }
-      li.gp-head.folded .chev { transform:rotate(-90deg); }
-      li.gp-head .nm { font-weight:700; font-size:13px; }
-      li.gp-head .n { font-size:11px; opacity:0.7; }
-      li.gp-head .sp { flex:1; }
-      li.gp-head button { background:none; border:none; box-shadow:none; padding:2px 4px; margin:0; cursor:pointer; color:inherit; opacity:0.8; min-width:0; }
-      li.gp-head button:hover { opacity:1; }
-      li.gp-head button .material-icons { font-size:18px; vertical-align:middle; }
-      li.gp-head.hidden-group { opacity:0.55; }
-      li.gp-head .gp-sw { font-size:26px !important; }
-      li.gp-member { margin-left:14px; }
-      .grid-mode li.gp-member { margin-left:0; }
-      li.gp-hidden-note { list-style:none; grid-column:1 / -1; font-size:12px; opacity:0.75; padding:6px 4px; cursor:pointer; }
+      /* A group is one box the width of the list, its header on top and its
+         cards inside, in the list's own layout: in grid view the tiles sit in
+         a grid of their own inside the frame. */
+      li.gp-box { list-style:none; grid-column:1 / -1; justify-self:stretch; align-self:start; width:100%; box-sizing:border-box;
+        margin:6px 0; padding:0 0 6px; border:2px solid var(--base-color); border-radius:calc(var(--border-radius) * 1.5);
+        background:color-mix(in srgb, var(--base-color) 12%, transparent); }
+      li.gp-box.hidden-group { opacity:0.55; border-style:dashed; }
+      li.gp-box > ul.gp-inner { list-style:none; margin:0; padding:6px 8px 0; }
+      li.gp-box.folded > ul.gp-inner { display:none; }
+      #profiles-list.grid-mode li.gp-box > ul.gp-inner { display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr));
+        justify-items:center; align-items:start; grid-auto-rows:min-content; gap:16px; padding:10px 8px 4px; }
+      @media (max-width: 800px) { #profiles-list.grid-mode li.gp-box > ul.gp-inner { grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); } }
+      .gp-head { display:flex; align-items:center; gap:8px; padding:6px 12px; cursor:pointer; user-select:none;
+        background:color-mix(in srgb, var(--base-color) 30%, transparent); border-radius:calc(var(--border-radius) * 1.5) calc(var(--border-radius) * 1.5) 0 0; }
+      li.gp-box.folded .gp-head { border-radius:calc(var(--border-radius) * 1.5); }
+      li.gp-box.folded { padding-bottom:0; }
+      .gp-head .chev { transition:transform 0.15s ease; font-size:20px; }
+      li.gp-box.folded .gp-head .chev { transform:rotate(-90deg); }
+      .gp-head .nm { font-weight:700; font-size:13px; }
+      .gp-head .n { font-size:11px; opacity:0.8; }
+      .gp-head .sp { flex:1; }
+      .gp-head button { background:none !important; border:none !important; box-shadow:none !important; padding:2px 4px; margin:0; cursor:pointer; color:inherit; opacity:0.85; min-width:0; width:auto; height:auto; }
+      .gp-head button:hover { opacity:1; }
+      .gp-head button .material-icons { font-size:18px; vertical-align:middle; }
+      .gp-head .gp-sw { font-size:28px !important; }
+      li.gp-hidden-note { list-style:none; grid-column:1 / -1; justify-self:start; font-size:12px; opacity:0.75; padding:6px 4px; cursor:pointer; }
       li.gp-hidden-note:hover { opacity:1; text-decoration:underline; }
       .gp-select-btn { display:inline-flex; align-items:center; gap:4px; }
       .gp-select-btn.on { background:var(--base-color) !important; }
-      ul.gp-selecting li[data-key] { cursor:copy; }
-      ul.gp-selecting li[data-key] * { pointer-events:none; }
-      li.gp-picked { outline:2px solid var(--base-color); outline-offset:-2px; }
+      /* Picking: every card shows a round box in its corner, filled and
+         ticked when picked; the picked ones are lit, the others dimmed. */
+      .gp-selecting li[data-key] { cursor:pointer; position:relative; transition:opacity 0.12s ease; }
+      .gp-selecting li[data-key] * { pointer-events:none; }
+      .gp-selecting li[data-key]:not(.gp-picked) { opacity:0.7; }
+      .gp-selecting li[data-key]:hover { opacity:1; }
+      .gp-selecting li[data-key]::after { content:''; position:absolute; top:8px; right:8px; width:22px; height:22px; box-sizing:border-box;
+        border-radius:50%; border:2px solid var(--text-color); background:rgba(0,0,0,0.35); z-index:2;
+        font-family:'Material Icons'; font-size:16px; line-height:18px; text-align:center; color:var(--text-color); }
+      .gp-selecting li.gp-picked { opacity:1; border-color:var(--text-color) !important;
+        box-shadow:0 0 0 2px var(--text-color), 0 0 18px color-mix(in srgb, var(--base-color) 70%, transparent) !important;
+        background:color-mix(in srgb, var(--base-color) 45%, var(--menu-bg)) !important; }
+      .gp-selecting li.gp-picked::after { content:'check'; background:var(--base-color); border-color:var(--text-color); }
       .gp-actions { position:fixed; left:50%; bottom:22px; transform:translateX(-50%); z-index:6000; display:flex; gap:8px; align-items:center;
         padding:8px 12px; border-radius:calc(var(--border-radius) * 2); background:var(--menu-bg); border:1px solid var(--border-dark);
         box-shadow:0 10px 30px rgba(0,0,0,0.45); font-size:13px; }
@@ -147,9 +166,8 @@
 
     // ── drawing the groups ──
     function header(g, members) {
-      const li = document.createElement('li');
-      li.className = 'gp-head' + (g.folded ? ' folded' : '') + (g.hidden ? ' hidden-group' : '');
-      li.dataset.group = g.id;
+      const li = document.createElement('div');
+      li.className = 'gp-head';
       const keys = members.map(c => c.dataset.key);
       const onCount = onToggle && isOn ? keys.filter(k => isOn(k)).length : 0;
       const sw = onToggle && isOn && keys.length
@@ -183,15 +201,21 @@
       return li;
     }
 
+    // The cards are the list's own children between arrangements (the
+    // list's sorting and filtering works on them there); each arrangement
+    // takes them out of the boxes, then builds the boxes again around them.
     function arrange() {
-      for (const h of list.querySelectorAll(':scope > li.gp-head, :scope > li.gp-hidden-note')) h.remove();
-      const cards = [...list.children].filter(c => c.dataset && c.dataset.key != null && !c.classList.contains('gp-head'));
-      for (const c of cards) { c.classList.remove('gp-member'); if (c.dataset.gpHid) { c.style.display = ''; delete c.dataset.gpHid; } }
+      for (const box of [...list.querySelectorAll(':scope > li.gp-box')]) {
+        for (const c of [...box.querySelectorAll(':scope > ul.gp-inner > li')]) list.insertBefore(c, box);
+        box.remove();
+      }
+      for (const h of list.querySelectorAll(':scope > li.gp-hidden-note')) h.remove();
+      const cards = [...list.children].filter(c => c.dataset && c.dataset.key != null);
+      for (const c of cards) { if (c.dataset.gpHid) { c.style.display = ''; delete c.dataset.gpHid; } }
       const gs = groups();
-      const first = cards[0] || null;
-      let hiddenN = 0;
       const anchor = document.createComment('gp');
-      list.insertBefore(anchor, first);
+      list.insertBefore(anchor, cards[0] || null);
+      let hiddenN = 0;
       for (const g of gs) {
         const members = cards.filter(c => g.members.includes(c.dataset.key));
         if (!members.length) continue;
@@ -200,15 +224,18 @@
         if (!visible.length) continue;
         if (g.hidden && !showHidden) {
           hiddenN++;
-          for (const c of members) if (c.style.display !== 'none') { c.style.display = 'none'; c.dataset.gpHid = '1'; }
+          for (const c of visible) { c.style.display = 'none'; c.dataset.gpHid = '1'; }
           continue;
         }
-        list.insertBefore(header(g, visible), anchor);
-        for (const c of members) {
-          list.insertBefore(c, anchor);
-          c.classList.add('gp-member');
-          if (g.folded && c.style.display !== 'none') { c.style.display = 'none'; c.dataset.gpHid = '1'; }
-        }
+        const box = document.createElement('li');
+        box.className = 'gp-box' + (g.folded ? ' folded' : '') + (g.hidden ? ' hidden-group' : '');
+        box.dataset.group = g.id;
+        box.appendChild(header(g, visible));
+        const inner = document.createElement('ul');
+        inner.className = 'gp-inner';
+        for (const c of members) inner.appendChild(c);
+        box.appendChild(inner);
+        list.insertBefore(box, anchor);
       }
       anchor.remove();
       if (hiddenN || (showHidden && gs.some(g => g.hidden))) {

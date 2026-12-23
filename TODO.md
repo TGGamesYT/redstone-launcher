@@ -9,6 +9,19 @@ started.
 
 ---
 
+## 0. Round 115
+
+- [x] **Grouping: which instances were picked was unclear, and grid view
+  showed no grouping at all.** A picked card had only a thin outline, which the
+  card's own border and hover covered. In grid view a group was a small
+  header pill, with its tiles laid out like every other tile. Now:
+  - while picking, every card shows a round box in its corner; picked cards
+    have a filled tick, a white border and a lit background, and unpicked
+    cards are dimmed;
+  - a group is a framed box across the whole list, its header on top and its
+    cards inside it (tiles in their own grid in grid view), in list view, in
+    grid view and in the content tabs.
+
 ## 0. Round 114
 
 - [x] **CurseForge projects that do not allow downloads by other apps.** When
