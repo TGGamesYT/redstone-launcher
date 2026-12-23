@@ -40,7 +40,9 @@
         background:color-mix(in srgb, var(--base-color) 12%, transparent); }
       li.gp-box.hidden-group { opacity:0.55; border-style:dashed; }
       li.gp-box > ul.gp-inner { list-style:none; margin:0; padding:6px 8px 0; }
-      li.gp-box.folded > ul.gp-inner { display:none; }
+      /* !important: the grid view's own rule for the tiles below names the
+         list by id, which outranks this and kept a folded group open. */
+      li.gp-box.folded > ul.gp-inner { display:none !important; }
       #profiles-list.grid-mode li.gp-box > ul.gp-inner { display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr));
         justify-items:center; align-items:start; grid-auto-rows:min-content; gap:16px; padding:10px 8px 4px; }
       @media (max-width: 800px) { #profiles-list.grid-mode li.gp-box > ul.gp-inner { grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); } }

@@ -77,6 +77,14 @@ await p.waitForTimeout(100);
 const frame = await p.evaluate(() => { const box = document.querySelector("#profiles-list > li.gp-box"); const list = document.getElementById("profiles-list"); const r = box.getBoundingClientRect(), lr = list.getBoundingClientRect(); return { full: r.width > lr.width * 0.9, tiles: getComputedStyle(box.querySelector("ul.gp-inner")).display, inside: [...box.querySelectorAll("ul.gp-inner > li")].map(c => c.dataset.key) }; });
 check("in grid view the group is a frame across the list, its tiles in a grid inside it", frame, { full: true, tiles: "grid", inside: ["a", "c"] });
 await p.screenshot({ path: "/tmp/claude-0/grp-grid.png" });
+await p.click("#profiles-list .gp-head .nm");
+await p.waitForTimeout(200);
+check("folded in grid view, its tiles go and the frame shrinks to its header", await p.evaluate(() => {
+  const box = document.querySelector("#profiles-list > li.gp-box");
+  return [getComputedStyle(box.querySelector("ul.gp-inner")).display, box.getBoundingClientRect().height < box.querySelector(".gp-head").getBoundingClientRect().height + 8];
+}), ["none", true]);
+await p.click("#profiles-list .gp-head .nm");
+await p.waitForTimeout(200);
 await p.evaluate(() => document.getElementById("profiles-list").classList.remove("grid-mode"));
 check("and is kept", await p.evaluate(() => window.__set.listGroups.instances.map(g => [g.name, g.members])), [["Survival", ["a", "c"]]]);
 await p.click("#profiles-list .gp-head .nm");

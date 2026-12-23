@@ -11,6 +11,10 @@ started.
 
 ## 0. Round 115
 
+- [x] **Folding a group in grid view left its tiles there.** Only the box's
+  bottom padding went. The grid view's rule for the tiles inside a group named
+  the list by id, which outranked the folded rule. The folded rule now wins.
+
 - [x] **A server could stay on "Pinging…" for good.** One that accepted the
   connection and closed it without answering fired neither `timeout` nor
   `error`, so pingMinecraft never settled. It now also settles as offline on
