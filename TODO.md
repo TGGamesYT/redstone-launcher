@@ -9,6 +9,20 @@ started.
 
 ---
 
+## 0. Round 120
+
+- [x] **Hovered and left, a small card lost its turn, then went on the same
+  way and only later picked up the hover spin.** The cards took the hover
+  spin to be 0.1 rad/s, OrbitControls' auto-rotate. The hover spin is the
+  viewer's autoRotate, which turns the model at autoRotateSpeed rad/s: 1
+  rad/s, ten times that. So leaving handed the coast a tenth of the turn
+  it had. Hovering again coasted on until it was down to a tenth of the
+  hover speed, about two and a half seconds, then jumped to full speed. The
+  rate is now right: leaving carries the real speed, and hovering again
+  takes over at the speed it has and eases up. The ease up is also counted
+  in time, not screen refreshes. skin-motion-test checks all three; they
+  fail on the old rate.
+
 ## 0. Round 119
 
 - [x] **The small renders still came back too fast.** Their physics ran

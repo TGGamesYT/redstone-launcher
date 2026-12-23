@@ -196,6 +196,45 @@ check("a drag turns a card as far as it turns the big render", Math.abs(s.rotate
 check("coming home at the big render's pace, not snapped in (over 1.5 s)", s.landMs > 1500, true);
 check("the hover's turn goes on into the spring smoothly, without a lurch", s.jump < 0.05, true);
 check("it settles without tiny swings at the end, facing front", [s.tiny, s.end < 0.005], [0, true]);
+
+// ── hovered, left, hovered again ──
+// The hover spin turns the model at 1 rad/s. Its speed was taken to be a
+// tenth of that: leaving a card dropped the turn to a tenth, and hovering it
+// again coasted on until it was that slow and then jumped to full speed.
+const rh = await p.evaluate(async (skin) => {
+  const box = document.createElement("div"); box.style.cssText = "position:fixed; left:200px; top:20px; width:150px; height:300px; z-index:9999;";
+  document.body.appendChild(box);
+  const holder = window.SkinCards.preview("data:image/png;base64," + skin, "default", 150, 300);
+  box.appendChild(holder); await holder._ready;
+  window.SkinCards.wireSpin(box, holder);
+  box.dispatchEvent(new MouseEvent("mouseenter"));
+  await new Promise(r => setTimeout(r, 1600));
+  const L = holder._live;
+  const vis = () => Math.atan2(L.v.camera.position.x, L.v.camera.position.z) - L.v.playerWrapper.rotation.y;
+  const rows = []; let last = vis(), lastT = performance.now(), on = true, phase = "hover";
+  const watch = () => { if (!on) return; const v = vis(), t = performance.now();
+    rows.push({ phase, rate: Math.atan2(Math.sin(v - last), Math.cos(v - last)) / ((t - lastT) / 1000), t, hov: !!L.v.autoRotate });
+    last = v; lastT = t; requestAnimationFrame(watch); };
+  await new Promise(r => requestAnimationFrame(r)); last = vis(); lastT = performance.now(); watch();
+  await new Promise(r => setTimeout(r, 400));
+  phase = "left"; box.dispatchEvent(new MouseEvent("mouseleave"));
+  await new Promise(r => setTimeout(r, 500));
+  phase = "again"; const t0 = performance.now(); box.dispatchEvent(new MouseEvent("mouseenter"));
+  await new Promise(r => setTimeout(r, 2500));
+  on = false;
+  const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  const hoverRate = avg(rows.filter(r => r.phase === "hover").slice(2).map(r => r.rate));
+  const leftRate = avg(rows.filter(r => r.phase === "left").slice(1, 4).map(r => r.rate));
+  const again = rows.filter(r => r.phase === "again");
+  const takeover = again.find(r => r.hov);
+  // The biggest rise in speed from one frame to the next once it is hovered.
+  let rise = 0; for (let i = 2; i < again.length; i++) rise = Math.max(rise, Math.abs(again[i].rate) - Math.abs(again[i - 1].rate));
+  return { hoverRate, leftRate, takeoverMs: takeover ? takeover.t - t0 : null, rise };
+}, skin);
+check("the hover spin turns it at about 1 rad/s", Math.abs(Math.abs(rh.hoverRate) - 1) < 0.15, true);
+check("left, it carries on at that speed, the same way, before slowing", Math.sign(rh.leftRate) === Math.sign(rh.hoverRate) && Math.abs(rh.leftRate) > 0.7 * Math.abs(rh.hoverRate), true);
+check("hovered again, the hover spin takes it straight back, no long coast first", rh.takeoverMs !== null && rh.takeoverMs < 300, true);
+check("and its speed eases up, without a jump", rh.rise < 0.35, true);
 check("no page errors", errs.filter(e => !/WebGL|context/i.test(e)), []);
 await b.close(); server.close();
 console.log(bad ? `\n${bad} FAILURES` : "\nall pass");

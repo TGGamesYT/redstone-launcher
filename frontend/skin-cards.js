@@ -295,10 +295,14 @@
   }
 
   // Carry the flick, level the pitch, then hand over to easeHome.
-  // The hover spin's own speed, per frame: OrbitControls turns the camera
-  // by 2*PI/60 radians a second at autoRotateSpeed 1, and in the direction
-  // that makes theta go DOWN.
-  const AUTO_RATE = (2 * Math.PI / 60) / CARD_FPS;
+  // The hover spin's own speed, per 60Hz frame. The hover spin is the
+  // VIEWER's autoRotate, which turns the model by autoRotateSpeed radians a
+  // second -- 1 rad/s here -- not OrbitControls' (2*PI/60 rad/s), which this
+  // used to be taken from: a tenth of the real speed. Leaving a card handed
+  // its coast a tenth of the turn it had, and hovering one again coasted
+  // until it was down to a tenth of the hover speed and then jumped back up
+  // to the full one. Turning the model that way looks like theta going DOWN.
+  const AUTO_RATE = 1 / CARD_FPS;
 
   // Back to the ordinary hover spin, starting at `from` (a fraction of its
   // normal speed) and easing up to it -- so a coast that has slowed down
@@ -308,10 +312,11 @@
     if (L.rampRaf) cancelAnimationFrame(L.rampRaf);
     let speed = Math.max(0, Math.min(1, from));
     try { L.v.autoRotate = true; L.v.autoRotateSpeed = speed; } catch { }
+    L._stepAt = 0;
     const ramp = () => {
       L.rampRaf = null;
       if (!L.owner || L.owner._live !== L || L.freeRaf) return;
-      speed = Math.min(1, speed + 0.03);
+      speed = Math.min(1, speed + 0.03 * cardFrames(L));   // per 60Hz frame, as everything here
       try { L.v.autoRotateSpeed = speed; L.spin.camRate = AUTO_RATE * speed * CARD_FPS; } catch { }
       if (speed < 1) L.rampRaf = requestAnimationFrame(ramp);
     };
