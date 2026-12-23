@@ -78,6 +78,21 @@ await p.waitForTimeout(60);
 check("the arrow turns it round, and the cards slide rather than jump", [await p.evaluate(() => window.__sorts.at(-1).mode), await p.evaluate(() => document.getAnimations().filter(a => a.effect && a.effect.target && a.effect.target.matches && a.effect.target.matches("li[data-key]")).length > 0)], ["name-desc", true]);
 await p.waitForTimeout(400);
 check("Z to A", await names(), ["Gamma", "Beta", "Alpha"]);
+// Your order has no direction: the arrow stays, greyed out, and nothing in
+// the bar moves -- hiding it stretched the search box into the gap.
+const barBoxes = () => p.evaluate(() => ["#search-sort .sort-ctl", "#searchInput", "#sortDir"].map(sel => {
+  const e = document.querySelector(sel); if (!e) return null; const r = e.getBoundingClientRect();
+  return [Math.round(r.left), Math.round(r.width)];
+}));
+const beforeBar = await barBoxes();
+await p.selectOption("#sortKey", "custom");
+await p.waitForTimeout(300);
+check("choosing Your order moves nothing in the bar: the search box and the sort box keep their place and size",
+  await barBoxes(), beforeBar);
+check("and the arrow stays, greyed out and disabled", await p.evaluate(() => { const b = document.getElementById("sortDir"); return [getComputedStyle(b).display !== "none", b.disabled]; }), [true, true]);
+await p.selectOption("#sortKey", "name");
+await p.click("#sortDir");
+await p.waitForTimeout(300);
 
 // Drag Alpha (last) to the top, past Gamma.
 const box = async (k) => p.$eval(`#profiles-list li[data-key=${k}]`, l => { const r = l.getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2, h: r.height }; });

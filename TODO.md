@@ -9,6 +9,13 @@ started.
 
 ---
 
+## 0. Round 128
+
+- [x] **Your order shifted the search bar.** Your own order has no direction,
+  so the arrow was hidden; the sort box got 38px narrower and the search box
+  beside it stretched into the gap, everything shifting along. The arrow
+  stays now, greyed out and disabled, with a title saying to drag the cards.
+
 ## 0. Round 127
 
 - [x] **The Sort dropdown opened onto a white list.** The select is

@@ -161,6 +161,7 @@
       align-items: center; justify-content: center; cursor: pointer; box-shadow: none;
     }
     #search-sort .sort-ctl #sortDir:hover, #search-sort .sort-ctl select:hover { background: rgba(255,255,255,0.06); }
+    #search-sort .sort-ctl #sortDir:disabled { opacity: 0.3; cursor: default; background: transparent; }
     #search-sort .sort-ctl #sortDir .material-icons { font-size: 20px; }
 
     /* An instance being dragged into a new place. */
@@ -2450,10 +2451,14 @@
       const [key, dir] = v === "custom" ? ["custom", null] : v.split("-");
       if (sortKeySel) sortKeySel.value = key;
       if (sortDirBtn) {
-        sortDirBtn.style.display = dir ? "" : "none";
+        // Your own order has no direction, but the arrow stays where it is,
+        // greyed out: hiding it made the sort box narrower and the search bar
+        // beside it stretch into the gap, everything shifting along.
+        sortDirBtn.disabled = !dir;
         sortDirBtn.dataset.dir = dir || "";
         sortDirBtn.querySelector("i").textContent = dir === "asc" ? "arrow_upward" : "arrow_downward";
-        sortDirBtn.title = dir === "asc" ? "Ascending (click for descending)" : "Descending (click for ascending)";
+        sortDirBtn.title = !dir ? "Your order has no direction: drag the cards to reorder them"
+          : dir === "asc" ? "Ascending (click for descending)" : "Descending (click for ascending)";
       }
     }
     function setSort(value) {
