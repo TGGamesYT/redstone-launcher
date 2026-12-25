@@ -9,6 +9,24 @@ started.
 
 ---
 
+## 0. Round 132
+
+- [x] **A modpack install's progress: nothing for the first part of it, and
+  never in the title bar.** Checked by driving the page with the events the
+  main process sends.
+  - Unpacking and the mods showed properly on the instance's page.
+  - The pack's own download showed nothing at all. The instance only exists
+    once the pack is downloaded and opened. The page's "before the instance
+    exists" view was drawn only on a redraw, and nothing caused one, so the
+    first state never drew it; it is drawn on that first state now. The
+    download also reported no amounts: downloadFile takes an onBytes
+    callback now, and the download shows as MB of MB.
+  - The title bar's pill never showed a pack install: it never reported
+    itself as an activity. It does now, from the first second, under the
+    pack's name and leading to the install's page until the instance exists,
+    then under the instance's name, until it finishes or fails. A pill row's
+    click follows the entry as it is now, not as it was when the row was made.
+
 ## 0. Round 131
 
 - [x] **A CurseForge modpack ignored the name given on the last page.** The

@@ -1139,8 +1139,10 @@
         box.appendChild(track);
         const sub = document.createElement("div");
         sub.className = "mp-install-sub";
+        const mb = (n) => (n / 1048576).toFixed(1);
         sub.textContent = st.total > 0
-          ? `${st.done} / ${st.total}${st.detail ? " · " + st.detail.split("/").pop() : ""}`
+          ? (st.bytes ? `${mb(st.done)} of ${mb(st.total)} MB`
+            : `${st.done} / ${st.total}${st.detail ? " · " + st.detail.split("/").pop() : ""}`)
           : "Working…";
         box.appendChild(sub);
       }
@@ -1183,6 +1185,10 @@
       // nothing is lost by leaving the view alone.
       const existing = document.querySelector(".mp-install-bar");
       if (existing) existing.replaceWith(mpProgressEl(st));
+      // Before the instance exists there is only the bar -- and none had been
+      // drawn yet if the page rendered before this first word came in, so the
+      // download showed nothing at all. Draw the waiting view.
+      else if (!st.profileId && !st.finished) renderListOrDetail();
       // Finishing (or failing) DOES change the view -- the Play button becomes
       // usable, the "installing…" line goes away -- so rebuild then.
       if (st.finished) renderListOrDetail();

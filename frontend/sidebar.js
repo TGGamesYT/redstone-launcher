@@ -1248,6 +1248,9 @@ async function createInstanceInfoBar(container) {
     document.addEventListener("mousedown", (e) => { if (open && !wrap.contains(e.target)) setOpen(false); });
     document.addEventListener("keydown", (e) => { if (open && e.key === "Escape") setOpen(false); });
 
+    // What an entry is called: its instance's name, or -- a pack being
+    // installed, before its instance exists -- the pack's.
+    const entryName = (e) => (e.activity && !e.id ? String(e.title || "").replace(/^Installing /, "") : nameOf(e.id, e.kind));
     async function nameOf(id, kind) {
         if (kind === "server") return id;
         if (names.has(id)) return names.get(id);
@@ -1266,7 +1269,8 @@ async function createInstanceInfoBar(container) {
     };
     function statusOf(e) {
         if (e.activity) {
-            const n = Number.isFinite(e.current) && Number.isFinite(e.total) && e.total > 0 ? ` (${Math.min(e.current + 1, e.total)} of ${e.total})` : "";
+            const n = Number.isFinite(e.current) && Number.isFinite(e.total) && e.total > 0
+                ? (e.bytes ? ` (${human(e.current)} of ${human(e.total)})` : ` (${Math.min(e.current + 1, e.total)} of ${e.total})`) : "";
             return `${e.title}${n}${e.label ? ` — ${e.label}` : ""}`;
         }
         if (!e.starting) return "Running";
@@ -1303,6 +1307,7 @@ async function createInstanceInfoBar(container) {
             out.push({
                 id: String(a.id), pid: null, starting: false, activity: true, key: a.key, kind: a.kind || "instance",
                 title: a.title || "Installing", label: a.label || "", current: a.current, total: a.total, items: a.items || [],
+                bytes: !!a.bytes, link: a.link || null,
             });
         }
         return out;
@@ -1338,9 +1343,14 @@ async function createInstanceInfoBar(container) {
         act.tabIndex = 0;
         row.append(img, mid);
         if (!isActivity) row.appendChild(act);
+        // Where it leads, as the entry is NOW: a pack being installed has no
+        // instance until it has been downloaded, and the row made before then
+        // is the same row after (see the paint loop, which keeps _entry).
         row.onclick = () => {
             setOpen(false);
-            goToPage(kind === "server" ? `server.html?srv=${encodeURIComponent(id)}` : `instances.html?i=${encodeURIComponent(id)}`);
+            const e = row._entry || { id, kind };
+            if (e.link) return goToPage(e.link);
+            goToPage(e.kind === "server" ? `server.html?srv=${encodeURIComponent(e.id)}` : `instances.html?i=${encodeURIComponent(e.id)}`);
         };
         (kind === "server" ? ipcRenderer.invoke("get-server-info", id) : ipcRenderer.invoke("get-profile-by-id", id)).then(p => {
             if (p && window.instanceIconInto) window.instanceIconInto(img, p);
@@ -1412,7 +1422,7 @@ async function createInstanceInfoBar(container) {
         caret.style.display = any ? "" : "none";
         const games = entries.filter(e => !e.activity).length, installing = entries.length - games;
         const text = !any ? "No running instances"
-            : entries.length === 1 ? await nameOf(entries[0].id, entries[0].kind)
+            : entries.length === 1 ? await entryName(entries[0])
                 : [games ? `${games} instance${games === 1 ? "" : "s"}` : null, installing ? `${installing} installing` : null].filter(Boolean).join(" · ");
         if (pillText.textContent !== text) pillText.textContent = text;
         pill.title = entries.length === 1 ? statusOf(entries[0]) : "";
@@ -1448,7 +1458,8 @@ async function createInstanceInfoBar(container) {
             const key = rowKey(e);
             let r = rows.get(key);
             if (!r) { r = makeRow(e.id, e.kind, !!e.activity); rows.set(key, r); }
-            let name = await nameOf(e.id, e.kind);
+            r.row._entry = e;
+            let name = await entryName(e);
             if (!e.activity && seen.get(e.id) > 1) {
                 const n = (nth.get(e.id) || 0) + 1;
                 nth.set(e.id, n);
@@ -1466,7 +1477,8 @@ async function createInstanceInfoBar(container) {
     const same = (a, b) => a.length === b.length && a.every((x, i) =>
         x.id === b[i].id && x.pid === b[i].pid && x.starting === b[i].starting
         && x.label === b[i].label && x.current === b[i].current && x.total === b[i].total
-        && x.key === b[i].key && JSON.stringify(x.items || null) === JSON.stringify(b[i].items || null));
+        && x.key === b[i].key && JSON.stringify(x.items || null) === JSON.stringify(b[i].items || null)
+        && (x.link || null) === (b[i].link || null));
 
     async function refreshInstances(force) {
         const next = await read();

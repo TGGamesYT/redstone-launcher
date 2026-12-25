@@ -10035,15 +10035,34 @@ async function runModpackInstall({ ticket, url, name, iconUrl, skip, rename, ico
       if (st.finished) broadcastProgress(st.profileId, { done: true, label: MP_PHASE_LABELS[st.phase] || "Ready" });
       else broadcastProgress(st.profileId, {
         label: MP_PHASE_LABELS[st.phase] || "Installing",
-        current: st.done, total: st.total,
+        current: st.done, total: st.total, bytes: !!st.bytes,
       });
     }
+    // And the title bar's pill, from the first second to the last: the
+    // instance does not exist until the pack has been downloaded and opened,
+    // so the progress above has nothing to go on until then, and the pill
+    // never showed a pack install at all.
+    reportActivity({
+      key: "mp:" + ticket, kind: "instance",
+      id: st.profileId || "", link: st.profileId ? null : `instances.html?installing=${encodeURIComponent(ticket)}`,
+      title: `Installing ${st.name}`, label: MP_PHASE_LABELS[st.phase] || "Installing",
+      current: st.done, total: st.total, bytes: !!st.bytes,
+      done: !!st.finished,
+    });
   };
   emit({});
   try {
     const tmpPath = path.join(app.getPath("temp"), `mp-${Date.now()}.mrpack`);
-    await downloadFile(url, tmpPath);
-    emit({ phase: "extract", done: 0, total: 0, detail: "" });
+    // How much of the pack has come down: a big one is minutes of this, and
+    // it is the part before the instance exists. A few times a second.
+    let lastBytes = 0;
+    await downloadFile(url, tmpPath, (got, total) => {
+      const now = Date.now();
+      if (now - lastBytes < 200 && got !== total) return;
+      lastBytes = now;
+      emit({ phase: "download", done: got, total, bytes: true });
+    });
+    emit({ phase: "extract", done: 0, total: 0, detail: "", bytes: false });
 
     // Which kind of pack is it? Both are zips, and a CurseForge download is
     // just as likely to arrive here as a .mrpack now that the new-instance
@@ -10484,7 +10503,8 @@ ipcMain.handle('set-player-skin', async (event, { playerId, skinPath, model }) =
 //
 // So: into a .part file, checked against the length the server promised, and
 // only then moved into place.
-function downloadFile(url, dest) {
+// `onBytes(got, expected)`, if given, hears how far along it is as it goes.
+function downloadFile(url, dest, onBytes) {
   return new Promise((resolve, reject) => {
 
     const task = () => new Promise((taskResolve, taskReject) => {
@@ -10527,7 +10547,10 @@ function downloadFile(url, dest) {
         // stops short of it is a broken download however cleanly it ended.
         const expected = Number(res.headers["content-length"]);
         let got = 0;
-        res.on("data", (c) => { got += c.length; });
+        res.on("data", (c) => {
+          got += c.length;
+          if (typeof onBytes === "function") { try { onBytes(got, Number.isFinite(expected) ? expected : 0); } catch { } }
+        });
 
         const file = fs.createWriteStream(part);
         // There must always be something listening for these two. An error

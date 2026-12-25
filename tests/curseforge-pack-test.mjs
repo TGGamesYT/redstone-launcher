@@ -101,6 +101,34 @@ check("a .mrpack installs under its chosen name, its overrides written, its icon
   [mres.success, profiles[0] && profiles[0].name, fs.readdirSync(path.join(tmp, "client", "My FO", "config")).length, profiles[0] && profiles[0].icon],
   [true, "My FO", 300, "data:image/png;base64," + Buffer.from("PNGDATA").toString("base64")]);
 
+// ── how the install reports itself ──
+// runModpackInstall as it is, with the download and the importer faked: what
+// the title bar's pill is told (reportActivity), from the first second.
+{
+  const acts = [];
+  const install = new Function("app", "path", "downloadFile", "packImporter", "mpSend", "broadcastProgress", "reportActivity",
+    "broadcastProfilesNow", "installExtras", "devtoolsLog", "modpackInstalls", "setTimeout", "fs", "profilesPath", "saveProfiles",
+    [line("const MP_PHASE_LABELS = "), src.slice(src.indexOf("const MP_PHASE_LABELS = "), src.indexOf("};", src.indexOf("const MP_PHASE_LABELS = ")) + 3),
+      fn("async function runModpackInstall(")].slice(1).join("\n") + "\nreturn runModpackInstall;")(
+    { getPath: () => tmp }, path,
+    async (url, dest, onBytes) => { for (const got of [0, 25, 50, 100]) { onBytes && onBytes(got * 1000, 100000); await new Promise(r => setTimeout(r, 250)); } },
+    async () => async (file, onProgress, hooks) => {
+      const profile = { id: "My ATM", name: "My ATM", version: "1.21.1" };
+      hooks.onCreated(profile);
+      hooks.onExtract(10, 20);
+      onProgress(3, 450, "mod 3/450");
+      return { success: true, profile };
+    },
+    () => { }, () => { }, (a) => acts.push({ ...a }), async () => { }, async () => [], () => { }, new Map(), () => { }, fs, "", () => { });
+  await install({ ticket: "t1", url: "x", name: "All the Mods 10", rename: "My ATM" });
+  const download = acts.filter(a => a.label === "Downloading the modpack" && a.bytes && a.total > 0);
+  check("the pill is told about the install from its first moment, before the instance exists",
+    [acts[0] && acts[0].key, acts[0] && acts[0].id, acts[0] && acts[0].link], ["mp:t1", "", "instances.html?installing=t1"]);
+  check("with how much of the pack has come down, in bytes", download.length > 0 && download.at(-1).current <= download.at(-1).total, true);
+  check("then the instance, by name, with its mods counted", acts.some(a => a.id === "My ATM" && a.label === "Downloading mods" && a.total === 450 && !a.link), true);
+  check("and it is cleared when the install ends", acts.at(-1).done, true);
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(bad ? `\n${bad} FAILURES` : "\nall pass");
 process.exit(bad ? 1 : 0);
