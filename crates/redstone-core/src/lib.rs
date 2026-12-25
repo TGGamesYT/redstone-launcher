@@ -1,0 +1,37 @@
+//! Redstone Launcher's backend, in Rust.
+//!
+//! This is the same backend for the desktop app and the phone app. It keeps
+//! everything on disk in the formats the Electron launcher used -- profiles.json,
+//! players.json, config.json, an instance's folder under `client/<id>` holding
+//! its own `versions` and `libraries`, the assets shared under `assets` -- so
+//! the two read each other's instances and accounts.
+//!
+//! The UI talks to it by the same channel names the Electron pages already
+//! use (see `ipc`), so the pages carry over unchanged.
+
+pub mod paths;
+pub mod store;
+pub mod events;
+pub mod http;
+pub mod profiles;
+pub mod accounts;
+pub mod rules;
+pub mod versions;
+pub mod java;
+pub mod loaders;
+pub mod launch;
+pub mod modrinth;
+pub mod ipc;
+
+pub use events::{Emitter, NullEmitter};
+pub use paths::Paths;
+
+/// The launcher's version, from the workspace.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// What Microsoft's and Mojang's servers are told is calling them. The
+/// Minecraft services are behind Cloudflare and refuse a request with no
+/// User-Agent or a library's default one.
+pub fn user_agent() -> String {
+    format!("RedstoneLauncher/{} (+https://redstone-launcher.com)", VERSION)
+}

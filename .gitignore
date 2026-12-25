@@ -15,3 +15,9 @@ relay-server/relay-suggestions.json
 relay-server/relay-seen.json
 relay-server/relay-state.json
 relay-server/sync/
+
+# Tauri
+/target/
+/dist-ui/
+/src-tauri/target/
+/src-tauri/gen/schemas/

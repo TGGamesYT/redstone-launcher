@@ -1,0 +1,142 @@
+// Redstone Launcher's pages were written for Electron: they call
+// require("electron").ipcRenderer to talk to the backend. In the Tauri app
+// this runs first in every page and gives them the same ipcRenderer, backed
+// by the Rust backend's channels (crates/redstone-core/src/ipc.rs), so the
+// pages run unchanged.
+(function () {
+  if (window.__redstoneShim) return;
+  window.__redstoneShim = true;
+  // The pages run inside the shell's frame; Tauri's bridge is on the top
+  // window, which is the same origin, so a frame borrows it.
+  const T = () => {
+    if (window.__TAURI_INTERNALS__) return window.__TAURI_INTERNALS__;
+    try { return window.top.__TAURI_INTERNALS__ || window.parent.__TAURI_INTERNALS__; } catch { return undefined; }
+  };
+  const ready = async () => { while (!T() || !T().invoke) await new Promise(r => setTimeout(r, 5)); return T(); };
+  const call = async (cmd, args) => (await ready()).invoke(cmd, args);
+
+  // channel -> [{ fn, once }]
+  const listeners = new Map();
+  const unported = new Set();
+  const say = (c) => { if (!unported.has(c)) { unported.add(c); console.warn(`[redstone] "${c}" is not in the Rust backend yet`); } };
+  let listening = null;
+  const listen = () => {
+    if (listening) return listening;
+    listening = (async () => {
+      // Waits for Tauri's own script, which may run after this one.
+      await ready();
+      const handler = T().transformCallback((ev) => {
+        const { channel, payload } = ev.payload || {};
+        const list = listeners.get(channel);
+        if (!list) return;
+        for (const l of [...list]) {
+          if (l.once) list.splice(list.indexOf(l), 1);
+          try { l.fn({ sender: ipcRenderer }, payload); } catch (e) { console.error(e); }
+        }
+      });
+      await call("plugin:event|listen", { event: "ipc", target: { kind: "Any" }, handler });
+    })();
+    return listening;
+  };
+
+  const ipcRenderer = {
+    async invoke(channel, ...args) {
+      const r = await call("ipc_invoke", { channel, args: args.map(a => a === undefined ? null : a) });
+      if (r && r.ported === false) { say(channel); return null; }
+      return r ? r.value : null;
+    },
+    send(channel, ...args) {
+      const win = { "min-app": "minimize", "max-app": "maximize", "close-app": "close" }[channel];
+      if (win) { call("window_control", { action: win }).catch(() => { }); return; }
+      call("ipc_send", { channel, args: args.map(a => a === undefined ? null : a) })
+        .then(ok => { if (ok === false) say(channel); }).catch(e => console.error(e));
+    },
+    sendSync(channel) { say(channel); return null; },
+    on(channel, fn) {
+      if (!listeners.has(channel)) listeners.set(channel, []);
+      listeners.get(channel).push({ fn, once: false });
+      listen();
+      return ipcRenderer;
+    },
+    once(channel, fn) {
+      if (!listeners.has(channel)) listeners.set(channel, []);
+      listeners.get(channel).push({ fn, once: true });
+      listen();
+      return ipcRenderer;
+    },
+    removeListener(channel, fn) {
+      const l = listeners.get(channel);
+      if (l) { const i = l.findIndex(x => x.fn === fn); if (i >= 0) l.splice(i, 1); }
+      return ipcRenderer;
+    },
+    off(channel, fn) { return ipcRenderer.removeListener(channel, fn); },
+    removeAllListeners(channel) { if (channel) listeners.delete(channel); else listeners.clear(); return ipcRenderer; },
+  };
+  const shell = {
+    openExternal: (url) => call("open_external", { url: String(url) }),
+    openPath: (p) => call("open_external", { url: String(p) }),
+    showItemInFolder: (p) => call("open_external", { url: String(p).replace(/[\\/][^\\/]*$/, "") }),
+  };
+  // The one page that used Node's https (events.html) only fetches JSON.
+  const https = {
+    get(url, opts, cb) {
+      if (typeof opts === "function") { cb = opts; }
+      const handlers = {};
+      const res = { statusCode: 0, on(ev, fn) { handlers[ev] = fn; return res; }, setEncoding() { } };
+      fetch(String(url)).then(async r => {
+        res.statusCode = r.status;
+        cb && cb(res);
+        const text = await r.text();
+        handlers.data && handlers.data(text);
+        handlers.end && handlers.end();
+      }).catch(e => req._err && req._err(e));
+      const req = { on(ev, fn) { if (ev === "error") req._err = fn; return req; }, end() { } };
+      return req;
+    },
+  };
+  const modules = { electron: { ipcRenderer, shell }, https };
+  window.require = function (name) {
+    if (name in modules) return modules[name];
+    throw new Error(`require("${name}") is not available in the Tauri app`);
+  };
+  window.process = window.process || { platform: navigator.userAgent.includes("Windows") ? "win32" : navigator.userAgent.includes("Mac") ? "darwin" : "linux", env: {}, versions: {} };
+  listen();
+
+  // Electron's draggable title bar was CSS (-webkit-app-region: drag), which
+  // WebKitGTK and WebView2 drop. The rules are read from the stylesheets'
+  // text, and a press on such an area (and not on a no-drag one, or a
+  // control) moves the window.
+  const drag = [], noDrag = [];
+  const scan = (css) => {
+    const re = /([^{}]+)\{([^}]*)\}/g; let m;
+    while ((m = re.exec(css))) {
+      const sel = m[1].trim(), body = m[2];
+      if (/-webkit-app-region\s*:\s*drag/.test(body)) drag.push(sel);
+      else if (/-webkit-app-region\s*:\s*no-drag/.test(body)) noDrag.push(sel);
+    }
+  };
+  const collect = async () => {
+    for (const st of document.querySelectorAll("style")) scan(st.textContent || "");
+    for (const l of document.querySelectorAll('link[rel="stylesheet"]')) {
+      try { scan(await (await fetch(l.href)).text()); } catch { }
+    }
+    for (const el of document.querySelectorAll("[style*='app-region']")) {
+      if (/app-region\s*:\s*drag/.test(el.getAttribute("style"))) el.dataset.rlDrag = "1";
+    }
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", collect); else collect();
+  const matches = (el, list) => list.some(sel => { try { return el.closest(sel); } catch { return false; } });
+  document.addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || e.detail > 1) return;
+    const t = e.target;
+    if (!(t instanceof Element)) return;
+    if (t.closest("button, a, input, select, textarea, [role=button], [contenteditable]")) return;
+    if (matches(t, noDrag)) return;
+    if (!(t.closest("[data-rl-drag]") || matches(t, drag))) return;
+    call("window_control", { action: "drag" }).catch(() => { });
+  });
+  document.addEventListener("dblclick", (e) => {
+    const t = e.target;
+    if (t instanceof Element && !matches(t, noDrag) && (t.closest("[data-rl-drag]") || matches(t, drag))) call("window_control", { action: "maximize" }).catch(() => { });
+  });
+})();

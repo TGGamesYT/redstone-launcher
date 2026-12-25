@@ -1,0 +1,340 @@
+//! Starting an instance: its loader's version file, the game's files, the
+//! Java it needs, the command line built from the version file's own
+//! arguments, and the running game watched until it exits. Progress and the
+//! game's output go to the pages on the channels the Electron app used:
+//! `launch-progress`, `launcher-log`, `running-instances-changed`.
+
+use crate::accounts::GameAuth;
+use crate::events::SharedEmitter;
+use crate::http::{self, OnProgress};
+use crate::{java, loaders, profiles, rules, versions, Paths};
+use anyhow::{anyhow, Context, Result};
+use parking_lot::Mutex;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tokio::io::{AsyncBufReadExt, BufReader};
+
+/// What a launch was asked for beyond the instance itself.
+#[derive(Default, Clone)]
+pub struct Options {
+    pub ram_min_mb: u64,
+    pub ram_max_mb: u64,
+    pub custom_java: Option<String>,
+    pub verify: bool,
+    /// `{ type: "multiplayer" | "singleplayer", identifier }`
+    pub quick_play: Option<Value>,
+    pub extra_jvm: Vec<String>,
+    /// Only make the files ready: the phone hands the game to Amethyst,
+    /// which brings its own Java and natives and builds its own command line.
+    pub files_only: bool,
+}
+
+/// Everything needed to run it, once the files are in place.
+pub struct Prepared {
+    pub version_id: String,
+    pub version: Value,
+    pub java: Option<PathBuf>,
+    pub args: Vec<String>,
+    pub game_dir: PathBuf,
+}
+
+fn classpath_sep() -> &'static str { if cfg!(windows) { ";" } else { ":" } }
+
+/// `${name}` in an argument, from `vars`.
+fn subst(s: &str, vars: &HashMap<&str, String>) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find("${") {
+        out.push_str(&rest[..i]);
+        match rest[i..].find('}') {
+            Some(j) => {
+                let key = &rest[i + 2..i + j];
+                match vars.get(key) { Some(v) => out.push_str(v), None => out.push_str(&rest[i..i + j + 1]) }
+                rest = &rest[i + j + 1..];
+            }
+            None => { out.push_str(&rest[i..]); rest = ""; }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The version file's argument list (strings, and rule-guarded groups), with
+/// the rules applied and the placeholders filled.
+fn args_of(list: Option<&Value>, vars: &HashMap<&str, String>, features: &[&str]) -> Vec<String> {
+    let mut out = vec![];
+    for a in list.and_then(|l| l.as_array()).into_iter().flatten() {
+        match a {
+            Value::String(s) => out.push(subst(s, vars)),
+            Value::Object(o) => {
+                if !rules::allowed(o.get("rules"), features) { continue; }
+                match o.get("value") {
+                    Some(Value::String(s)) => out.push(subst(s, vars)),
+                    Some(Value::Array(v)) => out.extend(v.iter().filter_map(|x| x.as_str()).map(|x| subst(x, vars))),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The whole command line, after the java binary. Pure: tested without
+/// downloading anything.
+pub fn build_args(v: &Value, version_id: &str, cp: &[PathBuf], game_dir: &Path, assets_root: &Path, asset_index: &str,
+    natives: &Path, libdir: &Path, auth: &GameAuth, o: &Options) -> Vec<String> {
+    let sep = classpath_sep();
+    let classpath = cp.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>().join(sep);
+    let legacy_assets = if asset_index == "legacy" || asset_index == "pre-1.6" { assets_root.join("virtual").join(asset_index) } else { assets_root.to_path_buf() };
+    let mut vars: HashMap<&str, String> = HashMap::new();
+    vars.insert("auth_player_name", auth.name.clone());
+    vars.insert("version_name", version_id.to_string());
+    vars.insert("game_directory", game_dir.to_string_lossy().into());
+    vars.insert("assets_root", assets_root.to_string_lossy().into());
+    vars.insert("game_assets", legacy_assets.to_string_lossy().into());
+    vars.insert("assets_index_name", asset_index.to_string());
+    vars.insert("auth_uuid", auth.uuid.clone());
+    vars.insert("auth_access_token", auth.access_token.clone());
+    vars.insert("auth_session", format!("token:{}:{}", auth.access_token, auth.uuid));
+    vars.insert("clientid", "".into());
+    vars.insert("auth_xuid", auth.xuid.clone());
+    vars.insert("user_type", auth.user_type.into());
+    vars.insert("user_properties", "{}".into());
+    vars.insert("version_type", v["type"].as_str().unwrap_or("release").into());
+    vars.insert("natives_directory", natives.to_string_lossy().into());
+    vars.insert("library_directory", libdir.to_string_lossy().into());
+    vars.insert("classpath_separator", sep.into());
+    vars.insert("classpath", classpath.clone());
+    vars.insert("launcher_name", "redstone-launcher".into());
+    vars.insert("launcher_version", crate::VERSION.into());
+    let mut features: Vec<&str> = vec![];
+    if let Some(q) = &o.quick_play {
+        let id = q["identifier"].as_str().unwrap_or("").to_string();
+        match q["type"].as_str() {
+            Some("singleplayer") => { features.push("is_quick_play_singleplayer"); vars.insert("quickPlaySingleplayer", id); }
+            Some("multiplayer") => { features.push("is_quick_play_multiplayer"); vars.insert("quickPlayMultiplayer", id); }
+            _ => {}
+        }
+    }
+
+    let mut args = vec![];
+    if o.ram_max_mb > 0 { args.push(format!("-Xmx{}M", o.ram_max_mb)); }
+    if o.ram_min_mb > 0 { args.push(format!("-Xms{}M", o.ram_min_mb.min(o.ram_max_mb.max(o.ram_min_mb)))); }
+    args.extend(o.extra_jvm.iter().cloned());
+    if let Some(log) = v.pointer("/logging/client") {
+        if let (Some(arg), Some(id)) = (log["argument"].as_str(), log.pointer("/file/id").and_then(|x| x.as_str())) {
+            let p = assets_root.join("log_configs").join(id);
+            args.push(arg.replace("${path}", &p.to_string_lossy()));
+        }
+    }
+    if v.pointer("/arguments/jvm").is_some() {
+        args.extend(args_of(v.pointer("/arguments/jvm"), &vars, &features));
+    } else {
+        // Before 1.13 the version file gives no JVM arguments: the ones the
+        // official launcher always added.
+        if cfg!(target_os = "macos") { args.push("-XstartOnFirstThread".into()); }
+        args.push(format!("-Djava.library.path={}", natives.display()));
+        args.push("-cp".into());
+        args.push(classpath);
+    }
+    args.push(v["mainClass"].as_str().unwrap_or("net.minecraft.client.main.Main").to_string());
+    if v.pointer("/arguments/game").is_some() {
+        args.extend(args_of(v.pointer("/arguments/game"), &vars, &features));
+    } else if let Some(s) = v["minecraftArguments"].as_str() {
+        args.extend(s.split_whitespace().map(|a| subst(a, &vars)));
+        // Old versions join a server with --server/--port rather than Quick Play.
+        if let Some(q) = &o.quick_play {
+            if q["type"] == "multiplayer" {
+                let id = q["identifier"].as_str().unwrap_or("");
+                let (host, port) = id.rsplit_once(':').filter(|(_, p)| p.parse::<u16>().is_ok()).unwrap_or((id, "25565"));
+                args.extend(["--server".into(), host.into(), "--port".into(), port.into()]);
+            }
+        }
+    }
+    args
+}
+
+/// Makes everything ready to run an instance, and returns how to run it.
+pub async fn prepare(paths: &Paths, profile: &Value, auth: &GameAuth, o: &Options, emit: &SharedEmitter) -> Result<Prepared> {
+    let id = profiles::id_of(profile);
+    let root = profiles::root_of(paths, profile);
+    std::fs::create_dir_all(&root)?;
+    let game = profile["version"].as_str().ok_or_else(|| anyhow!("This instance has no Minecraft version"))?.to_string();
+    let loader = profile["loader"].as_str().unwrap_or("vanilla").to_string();
+    let lv = profile["loaderVersion"].as_str().unwrap_or("").to_string();
+    let progress = |label: &str, cur: Option<usize>, total: Option<usize>| {
+        emit.emit("launch-progress", json!({ "profileId": id, "label": label, "current": cur, "total": total }));
+    };
+    let em = emit.clone(); let pid = id.clone();
+    let log = move |m: String| em.emit("launcher-log", json!({ "profileId": pid, "run": Value::Null, "msg": m }));
+    let on = |label: &'static str| -> Option<OnProgress> {
+        let e = emit.clone(); let id = id.clone();
+        Some(Arc::new(move |n: usize, t: usize, _f: &str| { e.emit("launch-progress", json!({ "profileId": id, "label": label, "current": n, "total": t })); }))
+    };
+
+    progress(&format!("Getting Minecraft {game}"), None, None);
+    let base = versions::resolved(&root, &game).await?;
+    // The Java is the game's (a loader runs on the game's Java), and a Forge
+    // or NeoForge installer needs it before the loader exists.
+    let java = if o.files_only { None } else {
+        progress("Getting Java", None, None);
+        Some(java::for_version(&paths.runtimes(), &base, o.custom_java.as_deref(), on("Downloading Java")).await?)
+    };
+    if loaders::normalize(&loader) != "vanilla" { progress(&format!("Setting up {loader}"), None, None); }
+    let version_id = loaders::ensure(&root, &game, &loader, &lv, java.as_deref(), &log).await
+        .with_context(|| format!("Setting up {loader}"))?;
+    let v = if version_id == game { base } else { versions::resolved(&root, &version_id).await? };
+
+    let libdir = root.join("libraries");
+    let plan = versions::libraries(&v, &libdir);
+    progress("Downloading libraries", Some(0), Some(plan.fetch.len()));
+    http::download_all(plan.fetch.clone(), o.verify, 16, on("Downloading libraries")).await?;
+    let mut client = versions::client_fetches(&v, &root, &paths.assets());
+    client.retain(|f| !f.url.is_empty());
+    http::download_all(client, o.verify, 2, None).await?;
+    progress("Downloading assets", None, None);
+    let asset_index = versions::assets(&v, &paths.assets(), &root, o.verify, on("Downloading assets")).await?;
+
+    let natives = root.join("natives").join(&version_id);
+    if !o.files_only {
+        let _ = std::fs::remove_dir_all(&natives);
+        versions::extract_natives(&plan.natives, &natives)?;
+    }
+    let mut cp = plan.classpath.clone();
+    cp.push(versions::client_jar(&v, &root)?);
+    let args = build_args(&v, &version_id, &cp, &root, &paths.assets(), &asset_index, &natives, &libdir, auth, o);
+    Ok(Prepared { version_id, version: v, java, args, game_dir: root })
+}
+
+/// The games this launcher started that are still running.
+#[derive(Default)]
+pub struct Running {
+    pub list: Mutex<Vec<(String, u32)>>,
+}
+
+impl Running {
+    pub fn snapshot(&self) -> Value {
+        Value::Array(self.list.lock().iter().map(|(id, pid)| json!({ "id": id, "pid": pid })).collect())
+    }
+}
+
+/// Starts a prepared game and follows it: its output to the page, and the
+/// running list told when it starts and when it ends.
+pub async fn spawn(prepared: Prepared, profile_id: String, running: Arc<Running>, emit: SharedEmitter) -> Result<u32> {
+    let java = prepared.java.clone().ok_or_else(|| anyhow!("no Java to run it with"))?;
+    let mut cmd = tokio::process::Command::new(&java);
+    cmd.args(&prepared.args).current_dir(&prepared.game_dir)
+        .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).stdin(std::process::Stdio::null());
+    #[cfg(windows)]
+    { cmd.creation_flags(0x08000000); }  // no console window
+    let mut child = cmd.spawn().with_context(|| format!("starting {}", java.display()))?;
+    let pid = child.id().unwrap_or(0);
+    running.list.lock().push((profile_id.clone(), pid));
+    emit.emit("launch-progress", json!({ "profileId": profile_id, "done": true }));
+    emit.emit("running-instances-changed", running.snapshot());
+    let pipe = |r: Box<dyn tokio::io::AsyncRead + Unpin + Send>, emit: SharedEmitter, id: String| {
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(r).lines();
+            let mut xml = XmlLog::default();
+            while let Ok(Some(l)) = lines.next_line().await {
+                if let Some(out) = xml.feed(&l) {
+                    emit.emit("launcher-log", json!({ "profileId": id, "run": Value::Null, "msg": censor(&out) }));
+                }
+            }
+        });
+    };
+    if let Some(o) = child.stdout.take() { pipe(Box::new(o), emit.clone(), profile_id.clone()); }
+    if let Some(e) = child.stderr.take() { pipe(Box::new(e), emit.clone(), profile_id.clone()); }
+    tokio::spawn(async move {
+        let status = child.wait().await;
+        running.list.lock().retain(|(_, p)| *p != pid);
+        let code = status.ok().and_then(|s| s.code());
+        emit.emit("launcher-log", json!({ "profileId": profile_id, "run": Value::Null, "msg": format!("[Redstone] The game exited (code {})", code.map(|c| c.to_string()).unwrap_or("?".into())) }));
+        emit.emit("running-instances-changed", running.snapshot());
+    });
+    Ok(pid)
+}
+
+/// Mojang's logging config (which the game is given, as it carries their
+/// fix for the Log4Shell hole on old versions) writes each line as a log4j
+/// XML event. This turns those back into the usual
+/// `[time] [thread/LEVEL]: message` lines; anything else passes through.
+#[derive(Default)]
+pub struct XmlLog { buf: Option<String> }
+
+impl XmlLog {
+    pub fn feed(&mut self, line: &str) -> Option<String> {
+        let t = line.trim_start();
+        if self.buf.is_none() && !t.starts_with("<log4j:Event") { return Some(line.to_string()); }
+        let b = self.buf.get_or_insert_with(String::new);
+        b.push_str(line); b.push('\n');
+        if !t.contains("</log4j:Event>") { return None; }
+        let ev = self.buf.take().unwrap_or_default();
+        let attr = |name: &str| -> String {
+            let k = format!("{name}=\"");
+            ev.find(&k).and_then(|i| ev[i + k.len()..].split('"').next().map(String::from)).unwrap_or_default()
+        };
+        let msg = ev.split("<![CDATA[").nth(1).and_then(|m| m.rsplit_once("]]>").map(|x| x.0.to_string())).unwrap_or_default();
+        let thrown = ev.split("<log4j:Throwable><![CDATA[").nth(1).and_then(|m| m.split("]]>").next()).map(|x| format!("\n{}", x.trim_end())).unwrap_or_default();
+        let msg = if thrown.is_empty() { msg } else { msg.split("]]></log4j:Message>").next().unwrap_or("").to_string() };
+        Some(format!("[{}] [{}/{}]: {}{}", clock(attr("timestamp").parse().unwrap_or(0)), attr("thread"), attr("level"), msg, thrown))
+    }
+}
+
+/// A log time, in this computer's time zone, as the game prints it.
+fn clock(ms: i64) -> String {
+    use chrono::TimeZone;
+    chrono::Local.timestamp_millis_opt(ms).single().map(|t| t.format("%H:%M:%S").to_string()).unwrap_or_default()
+}
+
+/// The access token never goes to a log.
+pub fn censor(line: &str) -> String {
+    static RE: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"(?i)(--(?:accessToken|access_token|xuid|clientId|session)[=\s]+)(\S+)").unwrap());
+    RE.replace_all(line, "$1****").into_owned()
+}
+
+pub fn stop(pid: u32) -> bool {
+    #[cfg(unix)]
+    { std::process::Command::new("kill").arg(pid.to_string()).status().map(|s| s.success()).unwrap_or(false) }
+    #[cfg(windows)]
+    { std::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).status().map(|s| s.success()).unwrap_or(false) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn modern_and_legacy_command_lines() {
+        let auth = GameAuth { name: "Steve".into(), uuid: "u".into(), access_token: "tok".into(), xuid: "0".into(), user_type: "msa" };
+        let o = Options { ram_min_mb: 1024, ram_max_mb: 2048, quick_play: Some(json!({ "type": "multiplayer", "identifier": "play.example.net:25570" })), ..Default::default() };
+        let modern = json!({ "mainClass": "M", "type": "release",
+            "arguments": {
+              "jvm": ["-Djava.library.path=${natives_directory}", "-cp", "${classpath}"],
+              "game": ["--username", "${auth_player_name}", "--accessToken", "${auth_access_token}",
+                       { "rules": [{ "action": "allow", "features": { "is_quick_play_multiplayer": true } }], "value": ["--quickPlayMultiplayer", "${quickPlayMultiplayer}"] },
+                       { "rules": [{ "action": "allow", "features": { "is_demo_user": true } }], "value": "--demo" }] } });
+        let a = build_args(&modern, "1.21.4", &[PathBuf::from("/l/a.jar"), PathBuf::from("/v/c.jar")], Path::new("/g"), Path::new("/as"), "19", Path::new("/n"), Path::new("/l"), &auth, &o);
+        let sep = classpath_sep();
+        assert_eq!(a, vec!["-Xmx2048M".to_string(), "-Xms1024M".into(), "-Djava.library.path=/n".into(), "-cp".into(), format!("/l/a.jar{sep}/v/c.jar"), "M".into(),
+            "--username".into(), "Steve".into(), "--accessToken".into(), "tok".into(), "--quickPlayMultiplayer".into(), "play.example.net:25570".into()]);
+        let legacy = json!({ "mainClass": "net.minecraft.client.Minecraft", "minecraftArguments": "${auth_player_name} ${auth_session} --assetsDir ${game_assets}" });
+        let b = build_args(&legacy, "1.5.2", &[], Path::new("/g"), Path::new("/as"), "pre-1.6", Path::new("/n"), Path::new("/l"), &auth, &o);
+        let tail: Vec<&str> = b.iter().skip_while(|x| *x != "net.minecraft.client.Minecraft").map(|s| s.as_str()).collect();
+        assert_eq!(tail, vec!["net.minecraft.client.Minecraft", "Steve", "token:tok:u", "--assetsDir", "/as/virtual/pre-1.6", "--server", "play.example.net", "--port", "25570"]);
+    }
+    #[test]
+    fn xml_log_lines_read_as_text() {
+        let mut x = XmlLog::default();
+        assert_eq!(x.feed("plain").as_deref(), Some("plain"));
+        assert!(x.feed(r#"  <log4j:Event logger="flk" timestamp="1798235195638" level="INFO" thread="Render thread">"#).is_none());
+        assert!(x.feed("    <log4j:Message><![CDATA[Setting user: Tester]]></log4j:Message>").is_none());
+        assert_eq!(x.feed("  </log4j:Event>").as_deref(), Some(format!("[{}] [Render thread/INFO]: Setting user: Tester", clock(1798235195638)).as_str()));
+    }
+    #[test]
+    fn tokens_are_hidden() {
+        assert_eq!(censor("x --accessToken abc.def y"), "x --accessToken **** y");
+    }
+}

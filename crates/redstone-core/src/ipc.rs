@@ -1,0 +1,305 @@
+//! The pages' channels. Every page of the Electron app talks to its backend
+//! with `ipcRenderer.invoke(channel, ...args)` and `ipcRenderer.send(channel,
+//! ...args)`, and listens with `ipcRenderer.on(channel)`. The Tauri app hands
+//! those calls here by the same names, so the pages work unchanged.
+//!
+//! What is not ported yet answers `None` for invoke (the shim gives the page
+//! `null` and says so once in the console) and is ignored for send. `PORTED`
+//! lists what is.
+
+use crate::accounts::{self, GameAuth};
+use crate::events::SharedEmitter;
+use crate::launch::{self, Options, Prepared, Running};
+use crate::store::{default_settings, Store};
+use crate::{modrinth, profiles, versions, Paths};
+use anyhow::{anyhow, Result};
+use base64::Engine;
+use parking_lot::Mutex;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+/// On a phone the game is not started here: the files are made ready, then
+/// this takes over (Amethyst, through the Android side of the app).
+pub trait GameHandoff: Send + Sync {
+    fn launch(&self, profile: &Value, prepared: &Prepared, auth: &GameAuth) -> Result<()>;
+}
+
+pub const PORTED: &[&str] = &[
+    // invoke
+    "get-settings", "get-setting", "set-setting", "get-profile-by-id", "get-profiles-list", "get-running-instances",
+    "get-launching-instances", "stop-instance-by-pid", "cancel-launch", "get-selected-player", "list-players", "get-players",
+    "mod-download", "activity:list", "app:info", "versions:list", "loaders:versions", "modrinth:search", "modrinth:install",
+    "instance:content", "instance:launch", "players:reorder", "ipc:ported",
+    // send
+    "get-profiles", "get-profiles-latest", "create-profile", "edit-profile", "delete-profile", "set-selected-player",
+    "delete-player", "remove-player", "create-cracked-player", "login-microsoft-qr", "login-microsoft", "cancel-qr-login", "launch-profile",
+];
+
+pub struct Backend {
+    pub paths: Paths,
+    pub store: Store,
+    pub emit: SharedEmitter,
+    pub running: Arc<Running>,
+    pub handoff: Option<Arc<dyn GameHandoff>>,
+    pub mobile: bool,
+    launching: Mutex<HashMap<String, Value>>,
+    qr: Mutex<Option<Arc<AtomicBool>>>,
+}
+
+fn arg(a: &[Value], i: usize) -> Value { a.get(i).cloned().unwrap_or(Value::Null) }
+fn s(v: &Value) -> String { match v { Value::String(s) => s.clone(), Value::Null => String::new(), v => v.to_string() } }
+
+impl Backend {
+    pub fn new(paths: Paths, emit: SharedEmitter, handoff: Option<Arc<dyn GameHandoff>>, mobile: bool) -> Arc<Self> {
+        let store = Store::new(paths.config());
+        Arc::new(Self { paths, store, emit, running: Arc::new(Running::default()), handoff, mobile,
+            launching: Mutex::new(HashMap::new()), qr: Mutex::new(None) })
+    }
+
+    fn settings(&self) -> Value {
+        let mut m = default_settings();
+        for (k, v) in self.store.all() { m.insert(k, v); }
+        Value::Object(m)
+    }
+
+    fn players_updated(&self) { self.emit.emit("players-updated", Value::Array(accounts::load(&self.paths))); }
+    fn profiles_updated(&self) { self.emit.emit("profiles-updated", Value::Array(profiles::load(&self.paths))); }
+    fn select_player(&self, id: Value) { let _ = self.store.set("selectedPlayerId", id.clone()); self.emit.emit("selected-player-changed", id); }
+
+    /// `ipcRenderer.invoke`. `Ok(None)`: not a channel this backend has yet.
+    pub async fn invoke(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> Result<Option<Value>> {
+        let p = &self.paths;
+        let v = match channel {
+            "ipc:ported" => json!(PORTED),
+            "app:info" => json!({ "version": crate::VERSION, "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "mobile": self.mobile }),
+            "get-settings" => self.settings(),
+            "get-setting" => { let k = s(&arg(&a, 0)); self.settings().get(&k).cloned().unwrap_or(Value::Null) }
+            "set-setting" => {
+                let k = s(&arg(&a, 0));
+                match a.get(1) { None | Some(Value::Null) => self.store.delete(&k)?, Some(v) => self.store.set(&k, v.clone())? }
+                self.emit.emit("settings-updated", self.settings());
+                self.store.get(&k).unwrap_or(Value::Null)
+            }
+            "get-profile-by-id" => profiles::get(p, &s(&arg(&a, 0))).unwrap_or(Value::Null),
+            "get-profiles-list" => Value::Array(profiles::short_list(p)),
+            "get-running-instances" => self.running.snapshot(),
+            "get-launching-instances" => Value::Array(self.launching.lock().values().cloned().collect()),
+            "stop-instance-by-pid" => json!(launch::stop(arg(&a, 0).as_u64().unwrap_or(0) as u32)),
+            "cancel-launch" => { let id = s(&arg(&a, 0)["profileId"]); self.launching.lock().remove(&id); self.emit.emit("launch-progress", json!({ "profileId": id, "done": true })); json!(true) }
+            "get-selected-player" => self.store.get("selectedPlayerId").unwrap_or(Value::Null),
+            "get-players" => Value::Array(accounts::load(p)),
+            "list-players" => Value::Array(accounts::load(p).iter().map(|x| json!({ "id": x["id"], "username": x["username"],
+                "name": x.pointer("/auth/name").cloned().unwrap_or(x["username"].clone()), "type": x["type"] })).collect()),
+            "players:reorder" => {
+                let order: Vec<Value> = arg(&a, 0)["order"].as_array().cloned().unwrap_or_default();
+                let mut list = accounts::load(p);
+                list.sort_by_key(|x| order.iter().position(|o| accounts::same_id(o, &x["id"])).unwrap_or(usize::MAX));
+                accounts::save(p, &list)?; self.players_updated(); json!({ "success": true })
+            }
+            "activity:list" => json!([]),
+            "versions:list" => versions::manifest().await?,
+            "loaders:versions" => {
+                let o = arg(&a, 0);
+                let (loader, game) = (s(&o["loader"]), s(&o["version"]));
+                match loader.as_str() {
+                    "neoforge" => json!(crate::loaders::neoforge_builds(&game).await?),
+                    _ => json!([crate::loaders::latest(&loader, &game).await?]),
+                }
+            }
+            "modrinth:search" => {
+                let o = arg(&a, 0);
+                modrinth::search(&s(&o["query"]), o["type"].as_str().unwrap_or("mod"), o["version"].as_str(), o["loader"].as_str(),
+                    o["offset"].as_u64().unwrap_or(0) as u32, o["limit"].as_u64().unwrap_or(20) as u32).await?
+            }
+            "modrinth:install" => {
+                let o = arg(&a, 0);
+                let prof = profiles::get(p, &s(&o["profileId"])).ok_or_else(|| anyhow!("No such instance"))?;
+                let root = profiles::root_of(p, &prof);
+                match modrinth::install(&root, &s(&o["projectId"]), o["type"].as_str().unwrap_or("mod"),
+                    prof["version"].as_str().unwrap_or(""), prof["loader"].as_str().unwrap_or("vanilla")).await {
+                    Ok(files) => { self.emit.emit("mods-changed", json!({ "type": "instance", "id": o["profileId"] })); json!({ "success": true, "files": files }) }
+                    Err(e) => json!({ "success": false, "error": e.to_string() }),
+                }
+            }
+            "instance:content" => {
+                let prof = profiles::get(p, &s(&arg(&a, 0)["profileId"])).ok_or_else(|| anyhow!("No such instance"))?;
+                modrinth::list_content(&profiles::root_of(p, &prof))
+            }
+            "mod-download" => {
+                let o = arg(&a, 0);
+                let server = o["server"].as_bool().unwrap_or(false);
+                let id = s(&o["id"]);
+                let base = if server { p.data.join("servers").join(&id) } else {
+                    profiles::get(p, &id).map(|x| profiles::root_of(p, &x)).unwrap_or_else(|| p.clients().join(&id))
+                };
+                match modrinth::download_into(&base, o["projectType"].as_str().unwrap_or("mod"), server, &s(&o["fileUrl"]), None).await {
+                    Ok(path) => json!({ "success": true, "path": path, "replaced": [] }),
+                    Err(e) => json!({ "success": false, "error": e.to_string() }),
+                }
+            }
+            "instance:launch" => { self.clone().launch(arg(&a, 0)).await; json!({ "success": true }) }
+            _ => return Ok(None),
+        };
+        Ok(Some(v))
+    }
+
+    /// `ipcRenderer.send`: fire and forget; answers come back as events.
+    /// Returns whether the channel is one this backend has.
+    pub fn send(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> bool {
+        let me = self.clone();
+        let p = &self.paths;
+        match channel {
+            "get-profiles" | "get-profiles-latest" => {
+                let mut list = profiles::load(p);
+                if channel == "get-profiles-latest" { list.sort_by_key(|x| -x["lastUsed"].as_i64().unwrap_or(0)); }
+                self.emit.emit("profiles-list", Value::Array(list));
+            }
+            "create-profile" => match profiles::create(p, &arg(&a, 0)) {
+                Ok(np) => { self.profiles_updated(); self.emit.emit("profile-created", np); }
+                Err(e) => self.emit.emit("create-profile-error", json!(e.to_string())),
+            },
+            "edit-profile" => match profiles::edit(p, &arg(&a, 0)) {
+                Ok(_) => self.profiles_updated(),
+                Err(e) => self.emit.emit("edit-profile-error", json!(e.to_string())),
+            },
+            "delete-profile" => match profiles::delete(p, &arg(&a, 0)) {
+                Ok(()) => self.profiles_updated(),
+                Err(e) => self.emit.emit("delete-profile-error", json!(e.to_string())),
+            },
+            "set-selected-player" => self.select_player(arg(&a, 0)),
+            "delete-player" | "remove-player" => {
+                let x = arg(&a, 0);
+                let id = if x.is_object() { x["id"].clone() } else { x };
+                if let Ok(rest) = accounts::remove(p, &id) {
+                    if let Some(first) = rest.first() { self.select_player(first["id"].clone()); }
+                    self.players_updated();
+                }
+            }
+            "create-cracked-player" => match accounts::add_offline(p, &s(&arg(&a, 0))) {
+                Ok(np) => { self.select_player(np["id"].clone()); self.players_updated(); }
+                Err(e) => self.emit.emit("login-error", json!(e.to_string())),
+            },
+            "get-players" => self.emit.emit("players-list", Value::Array(accounts::load(p))),
+            "login-microsoft-qr" | "login-microsoft" => { tokio::spawn(async move { me.qr_login().await }); }
+            "cancel-qr-login" => { if let Some(f) = self.qr.lock().take() { f.store(true, Ordering::SeqCst); } }
+            "launch-profile" => { let o = arg(&a, 0); tokio::spawn(async move { me.launch(o).await }); }
+            _ => return false,
+        }
+        true
+    }
+
+    async fn qr_login(self: Arc<Self>) {
+        let flag = Arc::new(AtomicBool::new(false));
+        if let Some(old) = self.qr.lock().replace(flag.clone()) { old.store(true, Ordering::SeqCst); }
+        let reply = |v: Value| self.emit.emit("qr-login-update", v);
+        let run = async {
+            let dc = accounts::device_code_start().await?;
+            let link = dc.link();
+            reply(json!({ "status": "pending", "qr": qr_data_url(&link), "userCode": dc.user_code, "verificationUri": dc.verification_uri, "link": link }));
+            let (token, refresh) = accounts::device_code_poll(&dc, || flag.load(Ordering::SeqCst)).await?;
+            let auth = accounts::complete_live_login(&token, None).await?;
+            let name = auth["name"].as_str().unwrap_or("").to_string();
+            let id = accounts::store_login(&self.paths, auth, refresh)?;
+            Ok::<_, anyhow::Error>((id, name))
+        };
+        match run.await {
+            Ok((id, name)) => { self.select_player(id); reply(json!({ "status": "success", "username": name })); self.players_updated(); }
+            Err(e) if flag.load(Ordering::SeqCst) || e.to_string() == "__aborted__" => reply(json!({ "status": "cancelled" })),
+            Err(e) => reply(json!({ "status": "error", "error": e.to_string() })),
+        }
+    }
+
+    fn log(&self, id: &str, msg: impl Into<String>) {
+        self.emit.emit("launcher-log", json!({ "profileId": id, "run": Value::Null, "msg": msg.into() }));
+    }
+
+    /// `launch-profile`: `{ profileId, playerId?, quickPlay?, quickplaybool?, quickplayip? }`.
+    pub async fn launch(self: Arc<Self>, o: Value) {
+        let id = s(&o["profileId"]);
+        if let Err(e) = self.clone().launch_inner(&id, &o).await {
+            self.launching.lock().remove(&id);
+            self.log(&id, format!("[ERROR] {e:#}"));
+            self.emit.emit("launch-progress", json!({ "profileId": id, "done": true, "error": e.to_string() }));
+            self.emit.emit("launch-error", json!({ "profileId": id, "error": e.to_string() }));
+        }
+    }
+
+    async fn launch_inner(self: Arc<Self>, id: &str, o: &Value) -> Result<()> {
+        let p = &self.paths;
+        let profile = profiles::get(p, id).ok_or_else(|| anyhow!("No such instance"))?;
+        {
+            let mut l = self.launching.lock();
+            if l.contains_key(id) { return Ok(()); }
+            l.insert(id.to_string(), json!({ "id": id, "label": "Getting ready" }));
+        }
+        let pid_v = if o["playerId"].is_null() { self.store.get("selectedPlayerId").unwrap_or(Value::Null) } else { o["playerId"].clone() };
+        let player = accounts::load(p).into_iter().find(|x| accounts::same_id(&x["id"], &pid_v))
+            .or_else(|| accounts::load(p).into_iter().next())
+            .ok_or_else(|| anyhow!("Add an account first"))?;
+        let player = if player["type"] == "microsoft" {
+            match accounts::refresh(p, &player["id"], false).await {
+                Ok(x) => x,
+                Err(e) => { self.log(id, format!("[ERROR] Failed to refresh the Microsoft sign-in: {e}")); player }
+            }
+        } else { player };
+        let auth = accounts::game_auth(&player);
+        let settings = self.settings();
+        let num = |v: &Value| v.as_u64().or_else(|| v.as_str().and_then(|x| x.parse().ok()));
+        let quick = if o["quickPlay"].is_object() { Some(o["quickPlay"].clone()) }
+            else if o["quickplaybool"].as_bool() == Some(true) { Some(json!({ "type": "multiplayer", "identifier": o["quickplayip"] })) } else { None };
+        let opts = Options {
+            ram_min_mb: num(&profile["ramMin"]).or(num(&settings["ramInstancesMin"])).unwrap_or(2048),
+            ram_max_mb: num(&profile["ramMax"]).or(num(&settings["ramInstancesMax"])).unwrap_or(4096),
+            custom_java: settings["customJavaPath"].as_str().map(String::from),
+            verify: settings["verifyGameFiles"].as_bool() != Some(false),
+            quick_play: quick,
+            extra_jvm: profile["launchArgs"].as_str().unwrap_or("").split_whitespace().map(String::from).collect(),
+            files_only: self.handoff.is_some(),
+        };
+        let prepared = launch::prepare(p, &profile, &auth, &opts, &self.emit).await?;
+        if !self.launching.lock().contains_key(id) { self.log(id, "[Redstone] Cancelled"); return Ok(()); }
+        self.launching.lock().remove(id);
+        profiles::touch(p, id);
+        self.log(id, format!("[Redstone] Starting {} as {}", prepared.version_id, auth.name));
+        match &self.handoff {
+            Some(h) => { h.launch(&profile, &prepared, &auth)?; self.emit.emit("launch-progress", json!({ "profileId": id, "done": true })); }
+            None => { launch::spawn(prepared, id.to_string(), self.running.clone(), self.emit.clone()).await?; }
+        }
+        Ok(())
+    }
+}
+
+/// A QR code for a link, as an image the page can show.
+pub fn qr_data_url(link: &str) -> String {
+    match qrcode::QrCode::new(link.as_bytes()) {
+        Ok(code) => {
+            let svg = code.render::<qrcode::render::svg::Color>().min_dimensions(240, 240).quiet_zone(true).build();
+            format!("data:image/svg+xml;base64,{}", base64::engine::general_purpose::STANDARD.encode(svg))
+        }
+        Err(_) => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::events::Recorder;
+    #[tokio::test]
+    async fn pages_get_what_they_asked_for() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = Arc::new(Recorder::default());
+        let b = Backend::new(Paths::at(d.path()), rec.clone(), None, false);
+        assert!(b.send("create-profile", vec![json!({ "name": "Test", "version": "1.21.4" })]));
+        let made = rec.0.lock().iter().find(|(c, _)| c == "profile-created").map(|(_, v)| v.clone()).unwrap();
+        assert_eq!(made["id"], "Test");
+        assert_eq!(b.invoke("get-profile-by-id", vec![json!("Test")]).await.unwrap().unwrap()["version"], "1.21.4");
+        b.invoke("set-setting", vec![json!("baseColor"), json!("#123456")]).await.unwrap();
+        assert_eq!(b.invoke("get-settings", vec![]).await.unwrap().unwrap()["baseColor"], "#123456");
+        assert!(b.invoke("some:channel-never-ported", vec![]).await.unwrap().is_none());
+        b.send("create-cracked-player", vec![json!("Alex")]);
+        assert_eq!(b.invoke("list-players", vec![]).await.unwrap().unwrap()[0]["name"], "Alex");
+        assert!(qr_data_url("https://example.com").starts_with("data:image/svg+xml;base64,"));
+    }
+}

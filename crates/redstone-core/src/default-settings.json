@@ -1,0 +1,71 @@
+{
+  "ramInstancesMin": 2048,
+  "ramInstancesMax": 4096,
+  "ramServersMin": 2048,
+  "ramServersMax": 4096,
+  "baseColor": "#b30c0c",
+  "secondaryColor": "#ff4d4d",
+  "thirdColor": "#d92d2d",
+  "textColor": "#ffffff",
+  "themeBrightness": 50,
+  "font": "Pixel",
+  "systemFont": "",
+  "customFontFile": null,
+  "customFontName": null,
+  "borderRadius": 25,
+  "autoUpdates": true,
+  "verifyGameFiles": true,
+  "discordPresence": true,
+  "autoThird": true,
+  "gridView": false,
+  "gradientEnabled": false,
+  "gradientColors": [
+    "#ff4d4d",
+    "#b30c0c"
+  ],
+  "gradientAngle": 180,
+  "background": {
+    "mode": "theme",
+    "color": "#121212",
+    "gradient": {
+      "colors": [
+        "#ff4d4d",
+        "#b30c0c"
+      ],
+      "angle": 180
+    },
+    "image": {
+      "file": null,
+      "fit": "cover",
+      "followColors": false
+    },
+    "block": {
+      "id": null,
+      "name": null,
+      "url": null,
+      "size": 64,
+      "scroll": false,
+      "followColors": false
+    }
+  },
+  "interfaceBlur": {
+    "all": false,
+    "amount": 8,
+    "panels": {
+      "cards": false,
+      "instanceLogs": false,
+      "instanceFiles": false,
+      "search": false,
+      "friends": false,
+      "settings": false
+    }
+  },
+  "predefinedThemeSync": false,
+  "cloudAutoSync": false,
+  "customCss": "",
+  "homeLayout": null,
+  "syncOptions": false,
+  "syncServers": false,
+  "serversOutliveLauncher": true,
+  "relayBackend": "auto"
+}

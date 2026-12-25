@@ -1,32 +1,24 @@
 {
   "name": "redstone-launcher",
   "productName": "Redstone Launcher",
-  "version": "1.23.3",
+  "version": "2.0.0",
   "description": "A Minecraft launcher",
   "author": "Redstone Launcher Team <contact@redstone-launcher.com>",
-  "main": "backend/main.js",
+  "private": true,
+  "type": "module",
   "scripts": {
-    "postinstall": "node scripts/ensure-electron.cjs",
-    "prestart": "node scripts/ensure-electron.cjs",
-    "start": "node scripts/dev-run.cjs",
-    "preapp": "node scripts/ensure-electron.cjs",
-    "app": "node scripts/dev-run.cjs",
-    "sidecar": "node scripts/build-sidecar.mjs",
-    "sidecar:all": "node scripts/build-sidecar.mjs --all",
-    "anim": "node bbmodelconvert.js",
-    "prebuildWin": "node scripts/build-sidecar.mjs",
-    "buildWin": "electron-builder --win --publish=never",
-    "prebuildLinux": "node scripts/build-sidecar.mjs",
-    "buildLinux": "electron-builder --linux AppImage deb --publish=never",
-    "prebuildMac": "node scripts/build-sidecar.mjs --mac-both",
-    "buildMac": "electron-builder --mac --publish=never"
+    "ui": "node scripts/tauri-ui.mjs",
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "android:init": "tauri android init",
+    "android:fetch-amethyst": "node scripts/fetch-amethyst.mjs",
+    "android:build": "tauri android build --apk"
   },
   "keywords": [],
   "license": "ISC",
   "devDependencies": {
-    "electron": "^41.0.2",
-    "electron-builder": "^26.8.1",
-    "npm-check-updates": "^19.6.3"
+    "@tauri-apps/cli": "^2.9.0"
   },
   "dependencies": {
     "adm-zip": "^0.5.16",
@@ -43,62 +35,5 @@
     "tomate-loaders": "^2.0.2",
     "unzipper": "^0.12.3",
     "xml2js": "^0.6.2"
-  },
-  "build": {
-    "appId": "com.redstone-launcher.app",
-    "npmRebuild": false,
-    "productName": "Redstone Launcher",
-    "directories": {
-      "output": "dist"
-    },
-    "files": [
-      "**/*",
-      "!sidecar/quiclime/target/**",
-      "!sidecar/quiclime/src/**",
-      "!sidecar/quiclime/tests/**",
-      "!sidecar/dist/**"
-    ],
-    "extraResources": [
-      {
-        "from": "sidecar/dist/current",
-        "to": "sidecar",
-        "filter": [
-          "**/*"
-        ]
-      }
-    ],
-    "asar": true,
-    "linux": {
-      "target": [
-        "snap",
-        "deb",
-        "AppImage"
-      ],
-      "category": "Utility",
-      "maintainer": "muaves <muaves@protonmail.com>",
-      "icon": "frontend/assets/icon/redstone_logo.png"
-    },
-    "deb": {
-      "priority": "optional",
-      "depends": [
-        "libnss3",
-        "libnspr4",
-        "libasound2"
-      ]
-    },
-    "win": {
-      "target": "nsis",
-      "icon": "frontend/assets/icon/redstone_logo.ico"
-    },
-    "mac": {
-      "target": "dmg",
-      "icon": "frontend/assets/icon/redstone_logo.icns"
-    }
-  },
-  "overrides": {
-    "request": "npm:@cypress/request@^3.0.10",
-    "yauzl": "^3.2.1",
-    "punycode": "npm:punycode@^2.3.1"
-  },
-  "type": "module"
+  }
 }
