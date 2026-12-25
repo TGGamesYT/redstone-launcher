@@ -9,6 +9,28 @@ started.
 
 ---
 
+## 0. Round 134 (tauri branch)
+
+- [x] **Port the Electron app to Rust and Tauri, on a new `tauri` branch, version 2.0.0.**
+  Phase 1, see PORTING.md. A Rust backend (`crates/redstone-core`) answers the existing pages on the same channel
+  names through a shim, so the desktop UI runs unchanged in Tauri's webview. In Rust now: settings, instances,
+  accounts (Microsoft device-code sign-in, offline), game files, Java, Fabric/Quilt/Forge/NeoForge, launching and the
+  log, Modrinth. Checked by starting vanilla 1.21.4, Fabric 1.21.4 and NeoForge 1.21.1 to the title screen. Two
+  things found on the way: a launch from `ipcRenderer.send` crashed the app (no Tokio runtime on the main thread),
+  and NeoForge refused to start until the game jar was on the class path under the loader version's name, as
+  NeoForge's own `ignoreList` expects. The rest of the backend is still to port; the app prints each channel a page
+  asks for that is not ported yet.
+  - The backend is hand-ported, not machine-converted: there is no JS-to-Rust converter for code like this, and
+    one written for it would produce Rust that emulates JavaScript and cannot be maintained (decided with the owner).
+- [x] **A phone version on the same backend, with a PojavLauncher-inspired UI, running the game on Amethyst.**
+  `mobile/` is the phone's UI. The Android build takes the latest Amethyst release each time
+  (`scripts/fetch-amethyst.mjs`): its source built as a library, and its natives and bundled Java from the
+  release APK. Amethyst runs the game in its own process, which recomputes its folders, so a small added class
+  (RedstoneBridge) points it at the instance the Rust backend prepared. The APK builds; it has not been run on a
+  phone yet.
+- [x] **A build workflow that does not make a release.** `.github/workflows/tauri-build.yml`: desktop for three
+  systems and the Android APK, uploaded as artifacts, on every push to `tauri`.
+
 ## 0. Round 133
 
 - [x] **A server made from a modpack instance re-downloads its mods, says only "Setting the server up — Downloading N…", and opens empty.**

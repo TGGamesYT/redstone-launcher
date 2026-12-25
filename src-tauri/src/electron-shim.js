@@ -102,6 +102,19 @@
   window.process = window.process || { platform: navigator.userAgent.includes("Windows") ? "win32" : navigator.userAgent.includes("Mac") ? "darwin" : "linux", env: {}, versions: {} };
   listen();
 
+  // WebKit (Linux, macOS) draws a <select> as a native control and ignores
+  // the page's colours on it -- the white dropdowns Electron's Chromium never
+  // had. Without the native look it takes the theme, and gets its arrow back
+  // as a picture. WebView2 on Windows is Chromium and is left alone.
+  if (!/Chrome\//.test(navigator.userAgent)) {
+    const st = document.createElement("style");
+    st.textContent = `select:not([multiple]):not([size]) {
+      -webkit-appearance: none; appearance: none;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M0 0h10L5 6z' fill='%23cccccc'/></svg>");
+      background-repeat: no-repeat; background-position: right 10px center; padding-right: 26px; }`;
+    (document.head || document.documentElement).appendChild(st);
+  }
+
   // Electron's draggable title bar was CSS (-webkit-app-region: drag), which
   // WebKitGTK and WebView2 drop. The rules are read from the stylesheets'
   // text, and a press on such an area (and not on a no-drag one, or a

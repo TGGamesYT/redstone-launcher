@@ -21,3 +21,7 @@ relay-server/sync/
 /dist-ui/
 /src-tauri/target/
 /src-tauri/gen/schemas/
+/.amethyst/
+/src-tauri/gen/android/amethyst/
+/src-tauri/gen/android/androidnsbypass/
+/src-tauri/gen/android/amethyst.properties

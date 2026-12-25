@@ -1,0 +1,8 @@
+include ':app'
+
+// Amethyst, which runs the game on the phone, as a library; put here by
+// scripts/fetch-amethyst.mjs (npm run android:fetch-amethyst) from its latest release.
+include ':amethyst'
+include ':androidnsbypass'
+
+apply from: 'tauri.settings.gradle'

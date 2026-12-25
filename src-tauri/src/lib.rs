@@ -66,8 +66,10 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android::init());
+    builder
         .setup(|app| {
             let handle = app.handle().clone();
             let mobile = cfg!(mobile);
@@ -77,13 +79,16 @@ pub fn run() {
                 Paths::desktop_default()
             };
             #[cfg(target_os = "android")]
-            let handoff: Option<Arc<dyn redstone_core::ipc::GameHandoff>> = Some(Arc::new(android::Amethyst::register(app)?));
+            let handoff: Option<Arc<dyn redstone_core::ipc::GameHandoff>> = Some(Arc::new(android::Amethyst::register(app, paths.data.clone())?));
             #[cfg(not(target_os = "android"))]
             let handoff: Option<Arc<dyn redstone_core::ipc::GameHandoff>> = None;
             let backend = Backend::new(paths, Arc::new(ToPages(handle)), handoff, mobile);
             // Where it opens: the phone's own pages; on the desktop the
             // welcome pages until they have been gone through, as before.
-            let first = if mobile { "mobile/index.html".to_string() } else {
+            // REDSTONE_MOBILE_UI=1 shows the phone's pages in a phone-sized
+            // desktop window, for working on them without a phone.
+            let phone_ui = mobile || std::env::var_os("REDSTONE_MOBILE_UI").is_some();
+            let first = if phone_ui { "mobile/index.html".to_string() } else {
                 let done = backend.store.get("welcomeDone").and_then(|v| v.as_bool()).unwrap_or(false);
                 if done { "shell.html".into() } else { "welcome.html".into() }
             };
@@ -93,7 +98,11 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 // The pages draw their own title bar, as they did in Electron.
-                w = w.title("Redstone Launcher").inner_size(1280.0, 800.0).min_inner_size(900.0, 600.0).decorations(false);
+                w = if phone_ui {
+                    w.title("Redstone Launcher (phone)").inner_size(412.0, 860.0)
+                } else {
+                    w.title("Redstone Launcher").inner_size(1280.0, 800.0).min_inner_size(900.0, 600.0).decorations(false)
+                };
             }
             w.build()?;
             Ok(())

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Redstone Launcher</title>
+  <link rel="stylesheet" href="../material-icons.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <button id="account" class="account" aria-label="Accounts">
+      <img id="accountHead" alt="">
+      <span><b id="accountName">Add an account</b><small id="accountKind"></small></span>
+    </button>
+    <img class="logo" src="../assets/icon/redstone_logo.png" alt="">
+  </header>
+
+  <main>
+    <section id="tab-play" class="tab on">
+      <h2>Instances</h2>
+      <div id="instances" class="list"></div>
+      <div id="noInstances" class="empty" hidden>
+        <i class="material-icons">sports_esports</i>
+        <p>No instances yet.</p>
+        <button class="primary" data-go="new">Make one</button>
+      </div>
+    </section>
+
+    <section id="tab-new" class="tab">
+      <h2>New instance</h2>
+      <label>Name<input id="newName" placeholder="Filled in for you"></label>
+      <label>Minecraft version
+        <select id="newVersion"></select>
+      </label>
+      <label class="check"><input type="checkbox" id="newSnapshots"> Show snapshots</label>
+      <div class="field">Loader</div>
+      <div id="newLoader" class="chips">
+        <button data-l="vanilla" class="on">Vanilla</button>
+        <button data-l="fabric"><img src="../assets/loaders/fabric.png" alt="">Fabric</button>
+        <button data-l="quilt"><img src="../assets/loaders/quilt.png" alt="">Quilt</button>
+        <button data-l="neoforge"><img src="../assets/loaders/neoforge.png" alt="">NeoForge</button>
+        <button data-l="forge"><img src="../assets/loaders/forge.png" alt="">Forge</button>
+      </div>
+      <button id="create" class="primary wide">Create</button>
+    </section>
+
+    <section id="tab-mods" class="tab">
+      <h2>Mods <small id="modsFor"></small></h2>
+      <div class="search">
+        <select id="modKind">
+          <option value="mod">Mods</option><option value="resourcepack">Resource packs</option>
+          <option value="shader">Shaders</option><option value="datapack">Data packs</option>
+        </select>
+        <input id="modQuery" type="search" placeholder="Search Modrinth">
+      </div>
+      <div id="mods" class="list"></div>
+      <h3>In this instance</h3>
+      <div id="installed" class="list small"></div>
+    </section>
+
+    <section id="tab-settings" class="tab">
+      <h2>Settings</h2>
+      <label>Memory for the game: <b id="ramLabel"></b>
+        <input id="ram" type="range" min="1024" max="8192" step="256">
+      </label>
+      <p class="hint">Phones have far less memory than computers. 2 to 3 GB is a good start; too much and Android closes the game.</p>
+      <label class="check"><input type="checkbox" id="verify"> Check game files against Mojang's checksums</label>
+      <h3>Game</h3>
+      <p class="hint">The game itself runs on Amethyst, the continuation of PojavLauncher: its renderers, Java and touch controls. Its control layouts and renderer choice are in its in-game menu.</p>
+      <h3>About</h3>
+      <p class="hint" id="about"></p>
+    </section>
+  </main>
+
+  <div id="playbar" class="playbar">
+    <div class="sel">
+      <img id="selIcon" alt="">
+      <span><b id="selName">Pick an instance</b><small id="selInfo"></small></span>
+    </div>
+    <button id="logBtn" class="icon" aria-label="Log"><i class="material-icons">article</i></button>
+    <button id="play" class="play" disabled><i class="material-icons">play_arrow</i><span>Play</span></button>
+    <div class="progress"><i id="progressFill"></i></div>
+    <small id="progressText" class="ptext"></small>
+  </div>
+
+  <nav class="bottom">
+    <button data-go="play" class="on"><i class="material-icons">sports_esports</i>Play</button>
+    <button data-go="new"><i class="material-icons">add_box</i>New</button>
+    <button data-go="mods"><i class="material-icons">extension</i>Mods</button>
+    <button data-go="settings"><i class="material-icons">settings</i>Settings</button>
+  </nav>
+
+  <div id="sheet" class="sheet" hidden>
+    <div class="sheet-card">
+      <div class="grab"></div>
+      <div id="sheetBody"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
