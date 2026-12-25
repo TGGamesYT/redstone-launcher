@@ -44,7 +44,7 @@ await p.addInitScript(() => {
   ipc.invoke = async (c, a) => {
     if (c === "activity:list") return [{ key: "add:3", kind: "instance", id: "3", title: "Adding what you picked", label: "Sodium", current: 0, total: 3,
       items: [{ title: "Sodium", state: "now" }, { title: "Lithium", state: "waiting" }, { title: "Iris", state: "waiting" }] }];
-    if (c === "get-profile-by-id") return { id: 3, name: "Fresh Pack", version: "1.21.4" };
+    if (c === "get-profile-by-id") return window.__prof || { id: 3, name: "Fresh Pack", version: "1.21.4" };
     if (c === "get-server-info") return { name: a, version: "1.21.4" };
     if (c === "get-running-instances" || c === "get-launching-instances") return [];
     return real(c, a);
@@ -62,6 +62,22 @@ const row = () => p.$eval("#instance-processes .ib-row.act", r => [r.querySelect
   [...r.querySelectorAll(".ib-items li")].map(li => [li.textContent.replace(/^(autorenew|check|schedule|close|remove)/, ""), li.className]), !!r.querySelector(".ib-act")]);
 check("opened: what it is doing, how far, and the list with the one under way",
   await row(), ["Fresh Pack", "Adding what you picked (1 of 3) — Sodium", [["Sodium", "now"], ["Lithium", "waiting"], ["Iris", "waiting"]], false]);
+
+// Renamed and given a new icon while it is in the list: both used to stay as
+// they were when its row was made.
+{
+  const icon = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  await p.evaluate((icon) => {
+    window.__prof = { id: 3, name: "Renamed Pack", version: "1.21.4", icon };
+    (window.__h["profiles-updated"] || []).forEach(f => f({}, [window.__prof]));
+  }, icon);
+  await p.waitForTimeout(400);
+  check("renamed, with a new icon: the pill and its row follow",
+    [await pill(), await p.$eval("#instance-processes .ib-row.act .n", n => n.textContent), await p.$eval("#instance-processes .ib-row.act img", (i, icon) => i.src === icon, icon)],
+    ["Renamed Pack", "Renamed Pack", true]);
+  await p.evaluate(() => { window.__prof = null; (window.__h["profiles-updated"] || []).forEach(f => f({}, [{ id: 3, name: "Fresh Pack" }])); });
+  await p.waitForTimeout(300);
+}
 
 // Progress, then a server being set up alongside it.
 await p.evaluate(() => (window.__h.activity || []).forEach(f => f({}, [

@@ -5182,7 +5182,11 @@ ipcMain.handle("make-server", async (event, params) => {
   // Forge/NeoForge run an installer with Java, so resolve the right JDK first.
   let java = "java";
   try { if (params && params.version) java = await getJavaForMinecraft(params.version); } catch { /* fall back to system java */ }
-  return await serverManager.makeServer(params, java);
+  // What it is doing, as it does it: a Forge or NeoForge server spends
+  // minutes in its installer, which used to read as one stuck line.
+  const name = params && params.name;
+  const onStep = (label) => { try { if (!event.sender.isDestroyed()) event.sender.send("make-server:step", { name, label }); } catch { /* the page went */ } };
+  return await serverManager.makeServer(params, java, onStep);
 });
 
 // Create a desktop shortcut for a server or instance. icon is an optional
@@ -5262,7 +5266,10 @@ ipcMain.handle("edit-server", async (event, { name, ...changes }) => {
   try {
     let java = "java";
     try { if (changes.version) java = await getJavaForMinecraft(changes.version); } catch { /* system java */ }
-    return await serverManager.editServer(name, changes, java);
+    const r = await serverManager.editServer(name, changes, java);
+    // A new name or icon: the title bar's running list shows both.
+    sendEverywhere("servers-changed");
+    return r;
   }
   catch (err) { return { success: false, error: err.message }; }
 });
@@ -18910,42 +18917,58 @@ ipcMain.handle("server:fromInstance", async (event, { fromId, to: serverName, ke
     if (!fs.existsSync(path.join(to, "serverinfo.json"))) return { success: false, error: "The new server is not there" };
     const kept = (Array.isArray(keep) ? keep : []).map(k => String(k).replace(/\\/g, "/"))
       .filter(k => /^(mods|saves|resourcepacks)\/[^/]+$/.test(k) && !k.includes(".."));
-    const copyTree = (a, b) => {
-      const st = fs.statSync(a);
+    // Each thing as it comes across, so the page that asked can say which,
+    // and an open server page fills in as it goes. Copied without blocking:
+    // a big pack's mods and a world are thousands of files, and the copy
+    // used to hold the whole app still while it ran.
+    const tell = (x) => { try { if (!event.sender.isDestroyed()) event.sender.send("server:fromInstance:progress", { to: serverName, ...x }); } catch { /* the page went */ } };
+    const copyTree = async (a, b) => {
+      const st = await fs.promises.stat(a);
       if (st.isDirectory()) {
-        fs.mkdirSync(b, { recursive: true });
-        for (const e of fs.readdirSync(a)) { if (e === "session.lock") continue; copyTree(path.join(a, e), path.join(b, e)); }
-      } else { fs.mkdirSync(path.dirname(b), { recursive: true }); try { fs.copyFileSync(a, b); } catch { /* a locked file is skipped */ } }
+        await fs.promises.mkdir(b, { recursive: true });
+        for (const e of await fs.promises.readdir(a)) { if (e === "session.lock") continue; await copyTree(path.join(a, e), path.join(b, e)); }
+      } else { await fs.promises.mkdir(path.dirname(b), { recursive: true }); try { await fs.promises.copyFile(a, b); } catch { /* a locked file is skipped */ } }
     };
+    const GROUP = { mods: "mods", saves: "worlds", resourcepacks: "packs" };
+    const totals = {};
+    for (const k of kept) { const g = GROUP[k.split("/")[0]]; totals[g] = (totals[g] || 0) + 1; }
+    const counts = {};
     const done = [], failed = [];
-    let firstWorld = null;
+    let firstWorld = null, lastModsTell = 0;
     const cfg = loadPackCfg(serverName);
     for (const k of kept) {
       const [dir, name] = k.split("/");
+      const group = GROUP[dir];
       const src = path.join(from, dir, name);
+      tell({ group, name, at: counts[group] || 0, total: totals[group] });
       try {
         if (!fs.existsSync(src)) throw new Error("not there any more");
-        if (dir === "mods") copyTree(src, path.join(to, "mods", name));
+        if (dir === "mods") await copyTree(src, path.join(to, "mods", name));
         else if (dir === "saves") {
           let world = name.replace(/[\\/:*?"<>|]/g, "_"), n = 1;
           while (fs.existsSync(path.join(to, world))) world = `${name} (${++n})`;
-          copyTree(src, path.join(to, world));
+          await copyTree(src, path.join(to, world));
           if (!firstWorld) firstWorld = world;
         } else {
           const pd = packDir(serverName);
-          fs.mkdirSync(pd, { recursive: true });
-          fs.copyFileSync(src, path.join(pd, name));
+          await fs.promises.mkdir(pd, { recursive: true });
+          await fs.promises.copyFile(src, path.join(pd, name));
           if (!cfg.order.includes(name)) cfg.order.push(name);
         }
         done.push(name);
       } catch (e) { failed.push(`${name} (${e.message})`); }
+      counts[group] = (counts[group] || 0) + 1;
+      tell({ group, name, at: counts[group], total: totals[group], done: counts[group] === totals[group] });
+      if (dir === "mods" && Date.now() - lastModsTell > 500) { lastModsTell = Date.now(); sendEverywhere("mods-changed", { type: "server", id: serverName }); }
     }
     savePackCfg(serverName, cfg);
     // The mods' own settings, and the folders packs keep scripts and
     // defaults in, so the server's mods are set up as the instance's are.
-    for (const d of ["config", "defaultconfigs", "kubejs", "scripts"]) {
-      const src = path.join(from, d);
-      if (fs.existsSync(src)) { try { copyTree(src, path.join(to, d)); } catch { } }
+    const settingsDirs = ["config", "defaultconfigs", "kubejs", "scripts"].filter(d => fs.existsSync(path.join(from, d)));
+    for (const [i, d] of settingsDirs.entries()) {
+      tell({ group: "settings", name: d, at: i, total: settingsDirs.length });
+      try { await copyTree(path.join(from, d), path.join(to, d)); } catch { }
+      tell({ group: "settings", name: d, at: i + 1, total: settingsDirs.length, done: i + 1 === settingsDirs.length });
     }
     if (firstWorld) {
       const propsFile = path.join(to, "server.properties");

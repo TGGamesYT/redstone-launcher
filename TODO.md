@@ -9,6 +9,24 @@ started.
 
 ---
 
+## 0. Round 133
+
+- [x] **A server made from a modpack instance re-downloads its mods, says only "Setting the server up — Downloading N…", and opens empty.**
+  Nothing re-downloaded the mods: they were already marked to be copied from the instance's folder. The "Downloading N…" was
+  "Downloading NeoForge …", and behind it the NeoForge server installer, which fetches the game's and the loader's own
+  libraries and then patches the game jar for minutes. That was one unchanging line. The copy afterwards was synchronous
+  and held the whole app still, and the server's page only opened at the very end. Now:
+  - the installer's real steps show as they happen (read off a real NeoForge 21.1.77 install's output): each library it
+    fetches, then each processor;
+  - the pill is titled "Setting up <name>" and lists the server and then its mods, worlds, resource packs and mod settings,
+    each with a count and "Copying its mods: 37 of 412, <file>";
+  - the copy is asynchronous: a 400-mod pack plus a 300-file world no longer blocks anything;
+  - the server's page opens as soon as it exists, shows what is still being done under its name (with Start greyed out
+    until then), and its Mods tab fills in as they land.
+- [x] **The running pill keeps an instance's old name and icon after it is renamed or given a new icon.**
+  The pill kept names in a cache that was never cleared, and read a row's icon once, when the row was made. Both are
+  read again whenever profiles change, and when a server is edited (which now says so).
+
 ## 0. Round 132
 
 - [x] **A modpack install's progress: nothing for the first part of it, and

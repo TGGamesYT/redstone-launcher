@@ -1314,6 +1314,18 @@ async function createInstanceInfoBar(container) {
     }
     ipcRenderer.on("activity", (_e, list) => { acts = Array.isArray(list) ? list : []; refreshInstances(true); });
 
+    // Renamed, or given a new icon: the names were kept so a repaint is not a
+    // round trip, and the icon was read once when the row was made, so both
+    // went stale until the row went away.
+    const restale = (profiles) => {
+        names.clear();
+        if (Array.isArray(profiles)) for (const p of profiles) if (p && p.id != null) names.set(String(p.id), p.name || String(p.id));
+        for (const r of rows.values()) if (r.loadIcon) r.loadIcon();
+        if (entries.length) refreshInstances(true);
+    };
+    ipcRenderer.on("profiles-updated", (_e, profiles) => restale(profiles));
+    ipcRenderer.on("servers-changed", () => restale(null));
+
     // What makes a row its own row: one per process, and one for a launch that
     // has no process yet.
     const rowKey = (e) => (e.activity ? `act#${e.key}` : `${e.id}#${e.pid == null ? "starting" : e.pid}`);
@@ -1352,11 +1364,14 @@ async function createInstanceInfoBar(container) {
             if (e.link) return goToPage(e.link);
             goToPage(e.kind === "server" ? `server.html?srv=${encodeURIComponent(e.id)}` : `instances.html?i=${encodeURIComponent(e.id)}`);
         };
-        (kind === "server" ? ipcRenderer.invoke("get-server-info", id) : ipcRenderer.invoke("get-profile-by-id", id)).then(p => {
-            if (p && window.instanceIconInto) window.instanceIconInto(img, p);
+        // Read again whenever the instance or server is edited (see the
+        // listeners below), so a new icon shows here as well.
+        const loadIcon = () => (kind === "server" ? ipcRenderer.invoke("get-server-info", id) : ipcRenderer.invoke("get-profile-by-id", id)).then(p => {
+            if (p && window.instanceIconInto) { img.style.visibility = ""; window.instanceIconInto(img, p); }
             else img.style.visibility = "hidden";
         }).catch(() => { img.style.visibility = "hidden"; });
-        return { row, n, st, bar, fill, act, items };
+        loadIcon();
+        return { row, n, st, bar, fill, act, items, loadIcon };
     }
 
     const ITEM_ICON = { done: "check", now: "autorenew", failed: "close", waiting: "schedule", skipped: "remove" };

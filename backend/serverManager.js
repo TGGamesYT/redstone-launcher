@@ -195,12 +195,49 @@ async function resolveNeoForgeVersion(mc) {
 }
 
 // Run a modded-server installer and wait for it to finish.
-function runInstaller(java, cwd, installerName, args) {
+// What a Forge/NeoForge installer is doing, from a line it printed. Read
+// off a real NeoForge 21.1 server install: it fetches the libraries the
+// server runs on ("Downloading library from <url>" -- the game's own and the
+// loader's, never a mod), then runs "Processor: <tool> -> <TASK>" steps that
+// remap and patch the game jar, printing thousands of class names between
+// them, which are noise. Null for anything that is not a step.
+function installerStep(line) {
+  const l = String(line || "").trim();
+  if (!l) return null;
+  const dl = l.match(/^Downloading library from (\S+)/i);
+  if (dl) {
+    const last = dl[1].split(/[\\/]/).pop() || dl[1];
+    let label = last;
+    try { label = decodeURIComponent(last); } catch { /* shown as printed */ }
+    return { library: true, label };
+  }
+  if (/^Downloading libraries\b/i.test(l)) return { library: false, label: "fetching the libraries the server runs on" };
+  if (/^Processor:/i.test(l)) {
+    // "Processor: <group>:<artifact> -> <TASK>", or "...: <what it is doing>".
+    const rest = l.replace(/^Processor:\s*/i, "");
+    const [coord, ...said] = rest.split(/\s*->\s*|:\s+/);
+    const tool = coord.split(":").pop();
+    const what = said.join(", ").replace(/_/g, " ").toLowerCase();
+    return { library: false, label: `preparing the game's files (${tool}${what ? `, ${what}` : ""})` };
+  }
+  if (/^The server installed successfully/i.test(l)) return { library: false, label: "installed" };
+  return null;
+}
+
+function runInstaller(java, cwd, installerName, args, onLine) {
   return new Promise((resolve, reject) => {
     const proc = spawn(java, ["-jar", installerName, ...args], { cwd });
-    let out = "";
-    proc.stdout.on("data", d => out += d);
-    proc.stderr.on("data", d => out += d);
+    let out = "", held = "";
+    const feed = (d) => {
+      out += d;
+      if (!onLine) return;
+      held += d;
+      const lines = held.split(/\r?\n/);
+      held = lines.pop();
+      for (const ln of lines) { try { onLine(ln); } catch { /* a progress hiccup is not a failed install */ } }
+    };
+    proc.stdout.on("data", feed);
+    proc.stderr.on("data", feed);
     proc.on("error", reject);
     proc.on("close", (code) => code === 0 ? resolve(out) : reject(new Error("Installer exited " + code + "\n" + out.slice(-500))));
   });
@@ -223,8 +260,9 @@ function findArgFileDir(root) {
 }
 
 // Provision a server's files. Returns extra serverInfo fields (launch metadata).
-async function provisionServer(serverDir, version, type, javaPath, loaderVersion, jarPath) {
+async function provisionServer(serverDir, version, type, javaPath, loaderVersion, jarPath, onStep) {
   const t = (type || "").toLowerCase();
+  const step = (label) => { if (onStep) { try { onStep(label); } catch { /* only a progress line */ } } };
   // A jar of your own: a fork, a build you made, something with no download
   // service behind it at all. Copied in rather than fetched, and nothing else
   // about running it changes.
@@ -236,30 +274,44 @@ async function provisionServer(serverDir, version, type, javaPath, loaderVersion
   }
   if (t === "forge" || t === "neoforge") {
     const isNeo = t === "neoforge";
+    const kind = isNeo ? "NeoForge" : "Forge";
+    step(`Finding the ${kind} build for ${version}`);
     const build = isNeo ? await resolveNeoForgeVersion(version) : await resolveForgeVersion(version);
     if (!build) throw new Error(`No ${type} build found for Minecraft ${version}`);
     const installerName = "installer.jar";
     const url = isNeo
       ? `https://maven.neoforged.net/releases/net/neoforged/neoforge/${build}/neoforge-${build}-installer.jar`
       : `https://maven.minecraftforge.net/net/minecraftforge/forge/${version}-${build}/forge-${version}-${build}-installer.jar`;
+    step(`Downloading the ${kind} ${build} installer`);
     await download(url, path.join(serverDir, installerName));
-    await runInstaller(javaPath || "java", serverDir, installerName, ["--installServer"]);
+    // The installer fetches the server's own libraries -- the game's and the
+    // loader's, never a mod -- which is most of the wait, so say which.
+    let libs = 0;
+    step(`Installing ${kind} ${build}`);
+    await runInstaller(javaPath || "java", serverDir, installerName, ["--installServer"], (line) => {
+      const s = installerStep(line);
+      if (!s) return;
+      if (s.library) libs++;
+      step(s.library ? `Installing ${kind} ${build}: fetching library ${libs}, ${s.label}` : `Installing ${kind} ${build}: ${s.label}`);
+    });
     const argDir = findArgFileDir(path.join(serverDir, "libraries")) || findArgFileDir(serverDir);
     if (!argDir) throw new Error(`${type} installed but no launch args file was produced`);
     return { launchType: "argfile", argFileDir: argDir.startsWith("libraries") ? argDir : path.join("libraries", argDir), buildVersion: build };
   }
   // Everything else is a single runnable jar.
+  step(`Finding the ${type || "server"} jar for ${version}`);
   const jarUrl = await resolveJarUrl(version, type, loaderVersion);
+  step(`Downloading the ${type || "server"} ${version} jar`);
   await download(jarUrl, path.join(serverDir, "server.jar"));
   return { launchType: "jar", customJar: null };
 }
 
 // --- Create a server ---
-async function makeServer({ name, version, type, launchArgs, loaderVersion, icon, jarPath }, javaPath) {
+async function makeServer({ name, version, type, launchArgs, loaderVersion, icon, jarPath }, javaPath, onStep) {
   const serverDir = path.join(serversDir, name);
   fs.mkdirSync(serverDir, { recursive: true });
 
-  const launchMeta = await provisionServer(serverDir, version, type, javaPath, loaderVersion, jarPath);
+  const launchMeta = await provisionServer(serverDir, version, type, javaPath, loaderVersion, jarPath, onStep);
 
   // Leave the EULA UNaccepted — the launcher prompts the user on first launch.
   fs.writeFileSync(path.join(serverDir, "eula.txt"), "eula=false\n");
@@ -866,6 +918,7 @@ function getServerInfo(name) {
 
 export default {
   makeServer,
+  installerStep,
   editServer,
   startServer,
   stopServer,

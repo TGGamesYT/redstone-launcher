@@ -92,6 +92,13 @@
     .srv-top-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
     .srv-top-row img { width: 64px; height: 64px; border-radius: 8px; }
     .srv-identity { display: flex; align-items: center; gap: 12px; }
+    /* A server still being set up: what it is on, under its name. */
+    .srv-setup { display: none; margin-top: 4px; font-size: 0.82em; opacity: 0.9; max-width: 460px; }
+    .srv-setup.on { display: block; }
+    #dToggle:disabled { opacity: .4; cursor: not-allowed; }
+    .srv-setup .t { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .srv-setup .bar { height: 4px; margin-top: 4px; border-radius: 2px; background: rgba(127,127,127,.25); overflow: hidden; }
+    .srv-setup .bar i { display: block; height: 100%; width: 0; background: var(--base-color); transition: width .25s; }
     /* The look is `.tabstrip` in server.css. */
     .srv-tabs { margin-bottom: 10px; }
     .srv-tab { cursor: pointer; }
@@ -221,6 +228,7 @@
           <div>
             <div id="srvDetailName" style="font-size:1.2em; font-weight:bold;"></div>
             <div id="srvDetailInfo" style="font-size:0.9em; opacity:0.85;"></div>
+            <div id="srvSetup" class="srv-setup"><span class="t"></span><div class="bar"><i></i></div></div>
           </div>
         </div>
         <div class="server-actions">
@@ -605,6 +613,21 @@
 
     // ---------- Detail ----------
     let detailStatusTimer = null;
+    // Servers still being set up (newServerOpts' onCreate): what they are on,
+    // shown under the name of the one whose page is open, which cannot be
+    // started until it is done.
+    const settingUp = new Map();          // name -> { label, frac }
+    function paintSetup() {
+      const el = $('srvSetup');
+      if (!el) return;
+      const s = selectedServer && settingUp.get(selectedServer.name);
+      el.classList.toggle('on', !!s);
+      const t = $('dToggle');
+      if (t) t.disabled = !!s;
+      if (!s) return;
+      el.querySelector('.t').textContent = s.label;
+      el.querySelector('i').style.width = (Math.max(0, Math.min(1, s.frac || 0)) * 100).toFixed(1) + '%';
+    }
     // `tab` opens the detail on something other than the console -- the Join
     // button in the list goes straight to the Join tab.
     async function openDetail(server, fromHistory, tab) {
@@ -643,6 +666,7 @@
       selectTab(tab || 'console');
       setTimeout(() => { const c = $('cmdInput'); if (c && $('serverDetail').style.display !== 'none') c.focus(); }, 80);
       refreshDetailStatus();
+      paintSetup();
       startConsolePolling();
       // Files tab starts at the server root.
       loadFiles('');
@@ -1751,17 +1775,57 @@
           // comes across, and each thing added, wherever you are by then.
           const actKey = `add:server:${name}`;
           const toAdd = all.filter(x => !x.copy && !x.local);
+          // Made from an instance: what is copied over, by kind -- copied
+          // from the instance's own folder, never downloaded again -- so the
+          // pill says which part it is on and how far through.
+          const keptIn = (dir) => all.filter(x => x.copy && String(x.file || '').startsWith(dir + '/')).length;
+          const groups = fromInst ? [
+            ['mods', `Its mods (${keptIn('mods')})`, keptIn('mods')],
+            ['worlds', `Its worlds (${keptIn('saves')})`, keptIn('saves')],
+            ['packs', `Its resource packs (${keptIn('resourcepacks')})`, keptIn('resourcepacks')],
+            ['settings', 'Its mod settings', 1],
+          ].filter(g => g[2]) : [];
+          const GROUP_WORD = { mods: 'mods', worlds: 'worlds', packs: 'resource packs', settings: 'mod settings' };
           const actItems = [
-            { title: 'The server itself', state: 'now' },
-            ...((copyOf || fromInst) ? [{ title: copyOf ? `From ${copyOf.name}` : `From ${fromInst.name}`, state: 'waiting' }] : []),
-            ...toAdd.map(x => ({ title: x.title, state: 'waiting' })),
+            { id: 'server', title: `The ${typeLabel} ${profile.version} server`, state: 'now' },
+            ...(copyOf ? [{ id: 'from', title: `From ${copyOf.name}`, state: 'waiting' }] : []),
+            ...groups.map(([id, title]) => ({ id, title, state: 'waiting' })),
+            ...toAdd.map((x, i) => ({ id: `add${i}`, title: x.title, state: 'waiting' })),
           ];
-          const tellAct = (label, at) => ipcRenderer.send('activity:report', {
-            key: actKey, kind: 'server', id: name, title: 'Setting the server up', label,
-            current: at, total: actItems.length, items: actItems,
-          });
-          const mark = (title, state) => { const it = actItems.find(i => i.title === title && i.state !== 'done' && i.state !== 'failed'); if (it) it.state = state; };
-          tellAct(`Downloading ${typeLabel} ${profile.version}`, 0);
+          const tellAct = (label, at) => {
+            ipcRenderer.send('activity:report', {
+              key: actKey, kind: 'server', id: name, title: `Setting up ${name}`, label,
+              current: at, total: actItems.length, items: actItems,
+            });
+            settingUp.set(name, { label, frac: actItems.length ? at / actItems.length : 0 });
+            paintSetup();
+          };
+          const mark = (id, state) => { const it = actItems.find(i => i.id === id); if (it && it.state !== 'failed') it.state = state; };
+          // The installer's own steps (a Forge or NeoForge server spends
+          // minutes there), and each thing copied across, as they happen.
+          const onStep = (_e, m) => { if (m && m.name === name && m.label) tellAct(m.label, 0); };
+          let modsShown = 0;
+          const onCopy = (_e, m) => {
+            if (!m || m.to !== name) return;
+            const at = actItems.findIndex(i => i.id === m.group);
+            mark(m.group, m.done ? 'done' : 'now');
+            const word = GROUP_WORD[m.group] || m.group;
+            tellAct(m.done ? `Copied its ${word}` : `Copying its ${word}: ${Math.min(m.at + 1, m.total)} of ${m.total}, ${m.name}`, Math.max(0, at));
+            // The server's page, if it is open on its mods, fills in as they land.
+            if (m.group === 'mods' && selectedServer && selectedServer.name === name && Date.now() - modsShown > 1000) {
+              const tab = document.querySelector('.srv-tab.active');
+              if (tab && tab.dataset.tab === 'mods') { modsShown = Date.now(); loadServerMods(); }
+            }
+          };
+          ipcRenderer.on('make-server:step', onStep);
+          ipcRenderer.on('server:fromInstance:progress', onCopy);
+          const stopListening = () => {
+            ipcRenderer.removeListener('make-server:step', onStep);
+            ipcRenderer.removeListener('server:fromInstance:progress', onCopy);
+            settingUp.delete(name);
+            paintSetup();
+          };
+          tellAct(`Getting the ${typeLabel} ${profile.version} server`, 0);
           try {
             const r = await ipcRenderer.invoke('make-server', {
               name, version: profile.version, type,
@@ -1770,8 +1834,16 @@
               jarPath: profile.jarPath || undefined,
             });
             if (r && r.error) throw new Error(r.error);
-            mark('The server itself', 'done');
-            if (copyOf || fromInst) { mark(copyOf ? `From ${copyOf.name}` : `From ${fromInst.name}`, 'now'); tellAct('Bringing its files across', 1); }
+            mark('server', 'done');
+            if (copyOf) { mark('from', 'now'); tellAct('Bringing its files across', 1); }
+            if (fromInst && groups.length) { mark(groups[0][0], 'now'); tellAct(`Copying its ${GROUP_WORD[groups[0][0]]}`, 1); }
+            // It exists now: its page, rather than nothing until the end. What
+            // is still being copied shows on it, and its mods fill in.
+            await loadServers();
+            {
+              const made = (await ipcRenderer.invoke('list-servers') || []).find(x => x.name === name);
+              if (made) openDetail(made);
+            }
             // Started from a plugin or a mod: put it in, which is the whole
             // reason that project was picked.
             // Plugin updaters switched on on the last page.
@@ -1833,23 +1905,32 @@
             // And what was added on the last page, one after another so a
             // miss names the one that missed.
             const added = [], missed = [];
-            if (copyOf || fromInst) mark(copyOf ? `From ${copyOf.name}` : `From ${fromInst.name}`, 'done');
+            if (copyOf) mark('from', 'done');
+            for (const [id] of groups) mark(id, 'done');
             for (const [i, x] of toAdd.entries()) {
-              mark(x.title, 'now');
-              tellAct(x.title, actItems.length - toAdd.length + i);
+              mark(`add${i}`, 'now');
+              tellAct(`Downloading ${x.title}`, actItems.length - toAdd.length + i);
               const got = await installCarried(name, type, profile.version, { source: x.source, projectId: x.id, projectTitle: x.title });
               (got ? added : missed).push(x.title);
-              mark(x.title, got ? 'done' : 'failed');
+              mark(`add${i}`, got ? 'done' : 'failed');
             }
             ipcRenderer.send('activity:report', { key: actKey, done: true });
+            stopListening();
             await loadServers();
-            const made = (await ipcRenderer.invoke('list-servers') || []).find(x => x.name === name);
-            if (made) openDetail(made);
+            // Its page, opened when it was made, shown again with everything in.
+            if (selectedServer && selectedServer.name === name) {
+              const made = (await ipcRenderer.invoke('list-servers') || []).find(x => x.name === name);
+              if (made) { selectedServer = made; const tab = document.querySelector('.srv-tab.active'); selectTab(tab ? tab.dataset.tab : 'console'); }
+            } else if (!selectedServer) {
+              const made = (await ipcRenderer.invoke('list-servers') || []).find(x => x.name === name);
+              if (made) openDetail(made);
+            }
             const withWhat = [put, added.length ? `${added.length} added` : null].filter(Boolean).join(' and ');
             if (window.notify) notify(withWhat ? `"${name}" is ready, with ${withWhat}.` : `"${name}" is ready.`, 'success');
             if (missed.length && window.notify) notify(`No build for this server: ${missed.join(', ')}`, 'error');
           } catch (e) {
             ipcRenderer.send('activity:report', { key: actKey, done: true });
+            stopListening();
             // What goes wrong here is a version a server kind has no build
             // for, which is worth saying rather than dropping the whole flow.
             const why = e.message || String(e);
