@@ -3411,7 +3411,9 @@ async function mrpackFromUrl(url) {
 // unpacking the overrides; onProgress(done, total, path) covers the downloads.
 async function mrpack(mrpackPath, onProgress, hooks) {
   hooks = hooks || {};
-  const zip = new AdmZip(mrpackPath);
+  let zip;
+  try { zip = await openPackZip(mrpackPath); }
+  catch (e) { return { success: false, error: "Not a readable .mrpack: " + (e && e.message || e) }; }
 
   const indexEntry = zip.getEntry("modrinth.index.json");
   if (!indexEntry) return { success: false, error: "modrinth.index.json not found in .mrpack" };
@@ -3498,24 +3500,25 @@ async function mrpack(mrpackPath, onProgress, hooks) {
     const packFiles = {};
 
     // Handle overrides inside the .mrpack (everything except modrinth.index.json)
-    const entries = zip.getEntries().filter(e => !e.isDirectory);
+    const entries = zip.files;
     let exDone = 0;
-    entries.forEach(entry => {
+    for (const entry of entries) {
       exDone++;
-      const relativePath = mrpackRelPath(entry.entryName);
+      await yieldEvery(exDone);                  // see yieldEvery
+      const relativePath = mrpackRelPath(entry.path);
       if (relativePath) {
-        const data = entry.getData();
+        const data = await entry.read();
         // Never outside the instance: a pack is downloaded, and an entry
         // named ../../something would otherwise be written there.
         const entryPath = safeInstancePath(profileFolder, relativePath);
-        if (!entryPath) { if (typeof hooks.onExtract === "function") hooks.onExtract(exDone, entries.length); return; }
+        if (!entryPath) { if (typeof hooks.onExtract === "function") hooks.onExtract(exDone, entries.length); continue; }
         const entryDir = path.dirname(entryPath);
         if (!fs.existsSync(entryDir)) fs.mkdirSync(entryDir, { recursive: true });
         fs.writeFileSync(entryPath, data);
         packFiles[relativePath.split(path.sep).join("/")] = sha1OfBuffer(data);
       }
       if (typeof hooks.onExtract === "function") hooks.onExtract(exDone, entries.length);
-    });
+    }
 
     // Download files listed in indexJson.files -- less any switched off
     // before installing (a preset's options), by their path in the pack.
@@ -4236,10 +4239,48 @@ async function getModInfo(projectID) {
   return data.data; // CF wraps data inside { data: {...} }
 }
 
+// A pack's files are unzipped and written on the main process, and every
+// window's events go through it. A loop over thousands of them with nothing in
+// between -- All the Mods 10's overrides are -- held the whole app frozen
+// until it finished. Every so many, this lets everything else have a turn.
+function yieldEvery(n, every = 25) {
+  return n % every === 0 ? new Promise(r => setImmediate(r)) : Promise.resolve();
+}
+
+// A modpack archive, opened without holding the app up. AdmZip indexes the
+// whole archive in one go when its list of files is first asked for -- 370 ms
+// for a pack of 9000 files, and it was asked twice (which kind of pack, then
+// the install) -- with the app frozen throughout. unzipper reads the index a
+// piece at a time. The few small files read by name (the manifest, the
+// index, the icon packIcon looks for) are read up front and handed out the
+// way AdmZip hands them out, getEntry(name).getData(); everything else is
+// read as it is written.
+const PACK_NAMED = ["manifest.json", "modrinth.index.json", "icon.png", "overrides/icon.png",
+  "overrides/pack.png", "pack.png", "client-overrides/icon.png"];
+async function openPackZip(file) {
+  const dir = await unzipper.Open.file(file);
+  const byPath = new Map();
+  for (const e of (dir.files || [])) {
+    if (e.type === "Directory" || /\/$/.test(e.path)) continue;
+    byPath.set(e.path.replace(/\\/g, "/"), e);
+  }
+  const named = new Map();
+  for (const name of PACK_NAMED) {
+    const e = byPath.get(name);
+    if (e) { try { named.set(name, await e.buffer()); } catch { /* unreadable: as if absent */ } }
+  }
+  return {
+    getEntry(name) { const b = named.get(name); return b ? { getData: () => b } : null; },
+    files: [...byPath].map(([path, e]) => ({ path, read: () => e.buffer() })),
+  };
+}
+
 async function curseforgeImport(zipPath, onProgress, hooks) {
   hooks = hooks || {};
   const projectIdForPack = hooks.projectId ? String(hooks.projectId) : null;
-  const zip = new AdmZip(zipPath);
+  let zip;
+  try { zip = await openPackZip(zipPath); }
+  catch (e) { return { success: false, error: "Not a readable modpack: " + (e && e.message || e) }; }
 
   const manifestEntry = zip.getEntry("manifest.json");
   if (!manifestEntry)
@@ -4252,8 +4293,13 @@ async function curseforgeImport(zipPath, onProgress, hooks) {
     || (manifest.minecraft.modLoaders || [])[0];
   const { loader, loaderVersion } = loaderFromCurseId(primaryLoader && primaryLoader.id, mcVersion);
 
+  // A name chosen before installing (the creator's last page) wins over the
+  // pack's own, as it does for a .mrpack -- it was read there and never here,
+  // so a CurseForge pack always came out under the pack's name.
+  const chosenName = hooks.name && String(hooks.name).trim() ? String(hooks.name).trim() : null;
+
   // Create profile folder
-  const profileId = getUniqueFolderName(manifest.name);
+  const profileId = getUniqueFolderName(chosenName || manifest.name);
   const profilesDir = path.join(dataDir, "client");
   if (!fs.existsSync(profilesDir)) fs.mkdirSync(profilesDir, { recursive: true });
   const profileFolder = path.join(profilesDir, `${profileId}`);
@@ -4262,18 +4308,21 @@ async function curseforgeImport(zipPath, onProgress, hooks) {
   // CurseForge packs rarely carry an icon, so the same fallback chain as a
   // .mrpack applies: whatever is in the archive, else the project icon the
   // caller was showing, else the pack looked up by its own name.
-  const icon = await packIcon(zip, hooks.iconUrl, manifest.name);
+  let icon = await packIcon(zip, hooks.iconUrl, manifest.name);
+  const packOwnIcon = icon;
+  // An icon picked on the last page, likewise.
+  if (hooks.icon) icon = hooks.icon;
 
   const newProfile = {
     id: profileId,
-    name: manifest.name || "Imported CurseForge Pack",
+    name: chosenName || manifest.name || "Imported CurseForge Pack",
     version: mcVersion,
     loader,
     loaderVersion,
     icon,
     // See the .mrpack installer: the pack's own icon, kept so the picker can
     // offer it after the instance's has been changed.
-    modpackIcon: icon || null,
+    modpackIcon: packOwnIcon || null,
     modpackName: manifest.name || null,
     projectId: projectIdForPack || null,
     projectProvider: projectIdForPack ? "curseforge" : null,
@@ -4308,19 +4357,23 @@ async function curseforgeImport(zipPath, onProgress, hooks) {
 
   try {
     // Extract overrides/
-    const overrides = zip.getEntries().filter(e => !e.isDirectory && e.entryName.startsWith("overrides/"));
+    const overrides = zip.files.filter(e => e.path.startsWith("overrides/"));
     let exDone = 0;
-    overrides.forEach(entry => {
-      const relativePath = entry.entryName.replace(/^overrides\//, "");
+    for (const entry of overrides) {
+      const relativePath = entry.path.replace(/^overrides\//, "");
       exDone++;
-      if (!relativePath) return;
+      // A big pack's overrides are thousands of files, written here on the
+      // main process; done in one go they held up the whole app for seconds
+      // (see yieldEvery).
+      await yieldEvery(exDone);
+      if (!relativePath) continue;
       const outPath = safeInstancePath(profileFolder, relativePath);
-      if (!outPath) return;                      // a path out of the instance
+      if (!outPath) continue;                    // a path out of the instance
       const outDir = path.dirname(outPath);
       if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
-      fs.writeFileSync(outPath, entry.getData());
+      fs.writeFileSync(outPath, await entry.read());
       if (typeof hooks.onExtract === "function") hooks.onExtract(exDone, overrides.length);
-    });
+    }
 
     // Download mods
     const cfList = manifest.files || [];
@@ -9958,10 +10011,11 @@ const MP_PHASE_LABELS = {
 // at its root and a CurseForge pack has manifest.json; nothing else is a pack
 // this launcher can install, and assuming .mrpack was what made a CurseForge
 // download fail with "modrinth.index.json not found".
-function packImporter(zipPath) {
+async function packImporter(zipPath) {
   try {
-    const names = new AdmZip(zipPath).getEntries().map(e => e.entryName);
-    if (names.includes("manifest.json") && !names.includes("modrinth.index.json")) return curseforgeImport;
+    const dir = await unzipper.Open.file(zipPath);
+    const names = new Set((dir.files || []).map(e => e.path));
+    if (names.has("manifest.json") && !names.has("modrinth.index.json")) return curseforgeImport;
   } catch { /* let the importer give the real reason */ }
   return mrpack;
 }
@@ -9995,7 +10049,7 @@ async function runModpackInstall({ ticket, url, name, iconUrl, skip, rename, ico
     // just as likely to arrive here as a .mrpack now that the new-instance
     // search offers both sites. Decided by what is inside rather than by the
     // file name, which for CurseForge is a .zip either way.
-    const importer = packImporter(tmpPath);
+    const importer = await packImporter(tmpPath);
     const res = await importer(
       tmpPath,
       (done, total, rel) => emit({ phase: "mods", done, total, detail: rel }),

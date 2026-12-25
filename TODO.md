@@ -9,6 +9,24 @@ started.
 
 ---
 
+## 0. Round 131
+
+- [x] **A CurseForge modpack ignored the name given on the last page.** The
+  CurseForge importer named the instance (and its folder) from the pack's
+  manifest and never read the chosen name; only the .mrpack importer did.
+  It reads the name, and the icon picked there, now. The pack's own name and
+  icon are kept as modpackName / modpackIcon.
+- [x] **The app froze for seconds when a big modpack's install started.** The
+  pack's files were unzipped and written on the main process in one loop
+  with nothing in between: All the Mods 10's overrides are thousands of
+  files. Every window froze until it finished. On top of that, AdmZip
+  indexes the whole archive in one go when its file list is first asked for
+  (370 ms at 9000 files), and that happened twice: once to tell the kind of
+  pack, once to install it. Both importers now read packs through unzipper,
+  which reads the index a piece at a time (openPackZip), and the writing
+  yields every 25 files. curseforge-pack-test measures the longest the
+  process goes without a turn: 793 ms before, about 20 now, at 9000 files.
+
 ## 0. Round 130
 
 - [x] **A resolution failure with missing libraries offered no fix.** Fabric
