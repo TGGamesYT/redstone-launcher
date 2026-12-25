@@ -9,6 +9,17 @@ started.
 
 ---
 
+## 0. Round 130
+
+- [x] **A resolution failure with missing libraries offered no fix.** Fabric
+  names a dependency that is installed as "of 'Fabric API' (fabric-api)",
+  but one that is not installed at all only as "of fabric-api, which is
+  missing!", since it has no name for it. That is the commonest case, a
+  mod's library not added (here fabric-api and rinku for Virtual Camera and
+  MChromium). The parser only read the quoted form, so it found nothing and
+  no window was offered. Both forms are read now; installing a missing
+  dependency already works from its id.
+
 ## 0. Round 129
 
 - [x] **Clicking a group's fold quickly sent the cards all over the place.**

@@ -44,19 +44,27 @@ export function parse(lines) {
   };
 
   // Fabric / Quilt.
+  //
+  // The dependency is named two ways. One that is installed has a name to
+  // give: "of 'Fabric API' (fabric-api)". One that is not installed at all
+  // has only the id it was asked for by: "of fabric-api, which is missing!"
+  // -- which is exactly the commonest case, a mod's library not added, and
+  // the only form the parser used to read was the first.
   const head = String.raw`Mod '([^']+)' \(([^)]+)\) (\S+)`;
-  const dep = String.raw`'([^']+)' \(([^)]+)\)`;
+  const dep = String.raw`(?:'([^']+)' \(([^)]+)\)|([A-Za-z0-9_.\-]+))`;
   const reNeeds = new RegExp(`${head} requires (.+?) of ${dep}, (which is missing|but only the wrong version is present: ([^!\\n]+))!`, "g");
   const reBreaks = new RegExp(`${head} is incompatible with (.+?) of ${dep}, but a matching version is present: ([^!\\n]+)!`, "g");
   let m;
   while ((m = reNeeds.exec(text))) {
-    const [, modName, modId, modVersion, need, depName, depId, how, present] = m;
+    const [, modName, modId, modVersion, need, depNamed, depIdNamed, depBare, how, present] = m;
+    const depId = depIdNamed || depBare, depName = depNamed || depBare;
     const missing = /missing/.test(how);
     const kind = missing ? "missing" : (GAME_IDS.has(depId) && depId === "minecraft" ? "wrong-game" : "wrong-dep");
     add({ kind, modId, modName, modVersion, depId, depName, need: need.trim(), present: missing ? null : String(present).trim() });
   }
   while ((m = reBreaks.exec(text))) {
-    const [, modName, modId, modVersion, need, depName, depId, present] = m;
+    const [, modName, modId, modVersion, need, depNamed, depIdNamed, depBare, present] = m;
+    const depId = depIdNamed || depBare, depName = depNamed || depBare;
     add({ kind: "conflict", modId, modName, modVersion, depId, depName, need: need.trim(), present: String(present).trim() });
   }
 

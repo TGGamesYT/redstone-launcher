@@ -36,6 +36,24 @@ const neo = `Missing or unsupported mandatory dependencies:
 	Mod ID: 'architectury', Requested by: 'rei', Expected range: '[13,)', Actual version: '[MISSING]'`;
 check("NeoForge's wording too", parse(neo).map(x => [x.kind, x.modId, x.depId, x.need, x.present]),
   [["wrong-game", "sodium", "minecraft", "[1.21.4]", "1.21.1"], ["missing", "rei", "architectury", "[13,)", null]]);
+// A dependency that is not installed at all has no name to give, only the id
+// it was asked for by -- and that is the commonest case, a library not added.
+// The parser only read the quoted form, so this log offered nothing.
+const bare = `[19:37:45] [main/WARN]: Mod resolution failed
+[19:37:45] [main/INFO]: Immediate reason: [HARD_DEP_NO_CANDIDATE cameramod 26.2-26.12.22 {depends fabric-api @ [*]}, ROOT_FORCELOAD_SINGLE cameramod 26.2-26.12.22]
+[19:37:45] [main/INFO]: Fix: add [add:fabric-api 1 ([(-∞,∞)]), add:rinku 1 ([(-∞,∞)])], remove [], replace []
+[19:37:45] [main/ERROR]: Incompatible mods found!
+net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!
+A potential solution has been determined, this may resolve your problem:
+\t - Install fabric-api, any version.
+\t - Install rinku, any version.
+More details:
+\t - Mod 'Virtual Camera' (cameramod) 26.2-26.12.22 requires any version of fabric-api, which is missing!
+\t - Mod 'MChromium' (mchromium) 26.2-26.12.23 requires any version of fabric-api, which is missing!
+\t - Mod 'MChromium' (mchromium) 26.2-26.12.23 requires any version of rinku, which is missing!
+\tat net.fabricmc.loader.impl.FormattedException.ofLocalized(FormattedException.java:51)`.split("\n");
+check("a dependency named only by its id: each missing library is found", parse(bare).map(x => [x.kind, x.modId, x.depId, x.need]),
+  [["missing", "cameramod", "fabric-api", "any version"], ["missing", "mchromium", "fabric-api", "any version"], ["missing", "mchromium", "rinku", "any version"]]);
 check("an ordinary crash is not one", parse("Exception in thread main java.lang.NullPointerException"), []);
 console.log(bad ? `\n${bad} FAILURES` : "\nall pass");
 process.exit(bad ? 1 : 0);
