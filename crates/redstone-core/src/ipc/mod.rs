@@ -441,6 +441,7 @@ impl Backend {
 pub fn startup(b: Arc<Backend>) {
     crate::version_icons::configure(b.paths.data.clone());
     app::start_plugins(&b);
+    relay::adopt_e4mc_shares(&b);
     servers::startup(&b);
     desktop::refresh_shortcut_icons(&b);
     dev::startup(&b);

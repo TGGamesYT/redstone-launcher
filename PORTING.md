@@ -122,9 +122,15 @@ Ported so far, by area:
   (deterministically, as backend/serverpack.js does) and served to players
   through the relay's HTTP tunnel, or on the LAN address when not shared.
   Checked against a fake relay speaking the same frames; the real one is
-  not reachable from where this was built. e4mc is not here: its helper
-  speaks QUIC, and "auto" and "e4mc" both use the launcher's own relay, as
-  in an Electron copy built without the helper.
+  not reachable from where this was built.
+- e4mc: the QUIC helper (sidecar/quiclime) is a module of the core now.
+  On the desktop a share runs in a copy of the app started with
+  `--quiclime`, detached, so a world stays shared while the launcher is
+  closed, restarted or updated, and is picked up again when it starts; the
+  phone runs it inside the app. "auto" means e4mc again. Checked with the
+  sidecar's own loopback test (a quiclime relay of its own, with its own
+  certificate) run against the app in helper mode; e4mc's real relays are
+  not reachable from the build machine.
 - Desktop shortcuts and their redstonelauncher:// links (one copy of the
   app at a time: a second start hands its link to the first), schematics
   from shulkr.com in a window of their own whose downloads go into the
@@ -192,6 +198,5 @@ Ported so far, by area:
   and an updater that moved an instance to the newest release at startup.
   The phone runs plugin styles only.
 
-Not yet, by area, roughly in the order they are being done:
-
-1. Servers: e4mc.
+Nothing that a page calls is left. Fourteen channels no page calls were
+not ported (scripts/unported.mjs lists them).

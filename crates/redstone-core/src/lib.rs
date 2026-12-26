@@ -53,6 +53,7 @@ pub mod entity_models;
 pub mod version_icons;
 pub mod app_icon;
 pub mod pack_tools;
+pub mod quiclime;
 pub mod cloud;
 pub mod skin_pixels;
 pub mod skinlib;
