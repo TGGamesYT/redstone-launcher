@@ -1,6 +1,7 @@
 //! The Tauri app: one window showing the launcher's pages, and the Rust
 //! backend (crates/redstone-core) answering them. The desktop shows the same
-//! pages as the Electron app did; the phone shows its own (mobile/).
+//! pages as the Electron app did; the phone shows the same pages laid out for
+//! a phone (frontend/phone.css).
 
 use redstone_core::{ipc::Backend, Emitter, Paths};
 use serde_json::{json, Value};
@@ -207,8 +208,10 @@ impl redstone_core::ui::Ui for TauriUi {
 /// is started while it runs with its window closed and a game still going).
 fn main_window(app: &AppHandle, page: &str, phone_ui: bool) -> tauri::Result<tauri::WebviewWindow> {
     #[allow(unused_mut)]
-    let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(page.into()))
-        .initialization_script_for_all_frames(SHIM);
+    let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(page.into()));
+    // A phone shows the desktop's pages laid out for a phone (frontend/phone.css).
+    if phone_ui { w = w.initialization_script_for_all_frames("window.__redstonePhone = true;"); }
+    let mut w = w.initialization_script_for_all_frames(SHIM);
     #[cfg(desktop)]
     {
         // The pages draw their own title bar, as they did in Electron.
@@ -218,8 +221,6 @@ fn main_window(app: &AppHandle, page: &str, phone_ui: bool) -> tauri::Result<tau
             w.title("Redstone Launcher").inner_size(1280.0, 800.0).min_inner_size(900.0, 600.0).decorations(false)
         };
     }
-    #[cfg(not(desktop))]
-    let _ = phone_ui;
     let w = w.build()?;
     // The title bar's maximise button shows which way it goes.
     #[cfg(desktop)]
@@ -384,15 +385,13 @@ pub fn run() {
                 let b = backend.clone();
                 tauri::async_runtime::spawn(async move { redstone_core::ipc::startup(b) });
             }
-            // Where it opens: the phone's own pages; on the desktop the
-            // welcome pages until they have been gone through, as before.
-            // REDSTONE_MOBILE_UI=1 shows the phone's pages in a phone-sized
-            // desktop window, for working on them without a phone.
+            // Where it opens: the welcome pages until they have been gone
+            // through, then the launcher -- on a phone too, laid out for one.
+            // REDSTONE_MOBILE_UI=1 shows the phone's layout in a phone-sized
+            // desktop window, for working on it without a phone.
             let phone_ui = mobile || std::env::var_os("REDSTONE_MOBILE_UI").is_some();
-            let first = if phone_ui { "mobile/index.html".to_string() } else {
-                let done = backend.store.get("welcomeDone").and_then(|v| v.as_bool()).unwrap_or(false);
-                if done { "shell.html".into() } else { "welcome.html".into() }
-            };
+            let done = backend.store.get("welcomeDone").and_then(|v| v.as_bool()).unwrap_or(false);
+            let first = if done { "shell.html".to_string() } else { "welcome.html".to_string() };
             // Restarted from a page that asked to come back to it (app:relaunch).
             if let Some(back) = backend.store.get("reopenPage").and_then(|v| v.as_str().map(String::from)) {
                 let _ = backend.store.delete("reopenPage");

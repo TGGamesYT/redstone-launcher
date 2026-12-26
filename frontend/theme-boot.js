@@ -10,6 +10,35 @@
 // on <body> as well, so a page could open with no background over a
 // transparent body — a white window until the next navigation. One file now.
 (function () {
+  // ── On a phone ────────────────────────────────────────────────────────────
+  //
+  // The phone app shows these same pages, laid out for a phone: the sidebar
+  // becomes a bar along the bottom, the title bar a compact one at the top,
+  // dialogs fill the screen and lists go to one column (phone.css). The app
+  // says it is a phone with window.__redstonePhone, which a framed page
+  // reads from the shell.
+  let phone = !!window.__redstonePhone;
+  if (!phone) { try { phone = !!(window.top && window.top.__redstonePhone); } catch { /* another origin */ } }
+  window.__redstonePhone = phone;
+  if (phone) {
+    document.documentElement.classList.add('phone');
+    const head = document.head || document.documentElement;
+    if (!document.querySelector('meta[name=viewport]')) {
+      const m = document.createElement('meta');
+      m.name = 'viewport';
+      m.content = 'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content';
+      head.appendChild(m);
+    }
+    const css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = 'phone.css';
+    css.id = 'phone-css';
+    // Last in the head once it is parsed, so its rules win over the page's.
+    const place = () => { (document.head || head).appendChild(css); };
+    place();
+    document.addEventListener('DOMContentLoaded', place, { once: true });
+  }
+
   // ── Inside the shell ──────────────────────────────────────────────────────
   //
   // The launcher is one page now: a shell holding the title bar and the

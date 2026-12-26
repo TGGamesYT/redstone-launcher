@@ -133,6 +133,13 @@ impl Backend {
     pub fn settings(&self) -> Value {
         let mut m = default_settings();
         for (k, v) in self.store.all() { m.insert(k, v); }
+        // A phone has no developer tools (no Gradle, no Java of its own to
+        // build with) and updates through its store, so both are off there
+        // whatever a synced settings file says.
+        if self.mobile {
+            m.insert("devMode".into(), Value::Bool(false));
+            m.insert("autoUpdates".into(), Value::Bool(false));
+        }
         Value::Object(m)
     }
 

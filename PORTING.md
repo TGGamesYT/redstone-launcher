@@ -5,7 +5,8 @@ backend is Rust (`crates/redstone-core`), shared by the desktop app and the
 phone app. The desktop window shows the same pages as before (`frontend/`),
 through a shim (`src-tauri/src/electron-shim.js`) that gives them Electron's
 `ipcRenderer`, answered by the Rust backend on the same channel names. The
-phone has its own pages (`mobile/`) on the same backend.
+phone shows the same pages, laid out for a phone (`frontend/phone.css`): the
+sidebar becomes a bar along the bottom and the title bar a compact one.
 
 Data stays where and how the Electron app kept it (`profiles.json`,
 `players.json`, `config.json`, `client/<id>`, `assets/`), so an existing
@@ -18,7 +19,7 @@ install's instances, accounts and settings carry over.
 | `crates/redstone-core` | The backend: settings, instances, accounts, game files, Java, loaders, launching, Modrinth, and the page channels (`ipc.rs`). |
 | `src-tauri` | The Tauri app: the window, the channel bridge, the Android hand-off. |
 | `src-tauri/gen/android` | The Android project. `AmethystPlugin.kt` hands a prepared game to Amethyst. |
-| `mobile/` | The phone's pages. |
+| `frontend/phone.css` | The phone's layout of the same pages. |
 | `android/amethyst-bridge` | The one class added to Amethyst so its game process uses our instance's folders. |
 | `scripts/fetch-amethyst.mjs` | Puts the latest Amethyst release into the Android build. |
 | `backend/` | The Electron backend, kept as the reference for what is still to port. Not built. |

@@ -410,10 +410,10 @@
   position: fixed;
   /* Only cover the content area — the toolbar (top 38px) and sidebar (left
      70px) stay sharp AND clickable while a modal is open. */
-  top: 38px;
-  left: 70px;
+  top: var(--bar-top,38px);
+  left: var(--bar-left,70px);
   right: 0;
-  bottom: 0;
+  bottom: var(--bar-bottom,0px);
   background: rgba(0, 0, 0, 0.6);
   display: none;
   justify-content: center;
@@ -574,10 +574,10 @@
 .loading-overlay {
   position: fixed;
   /* Cover only the content area, not the fixed toolbar/sidebar. */
-  top: 38px;
-  left: 70px;
+  top: var(--bar-top,38px);
+  left: var(--bar-left,70px);
   right: 0;
-  bottom: 0;
+  bottom: var(--bar-bottom,0px);
   background: linear-gradient(135deg, var(--very-dark) 0%, color-mix(in srgb, var(--secondary-color) 40%, black) 100%);
   display: flex;
   /* The background the launcher is actually wearing, not a stand-in for it.
@@ -855,9 +855,9 @@ body {
   background: transparent;
   color: var(--text-color);
   overflow: hidden;
-  margin-left: 70px;
+  margin-left: var(--bar-left,70px);
   padding-left: 20px;
-  margin-top: 38px;
+  margin-top: var(--bar-top,38px);
   border-top: 3px var(--toolbar-bg);
   border-left: 3px var(--toolbar-bg);
   border-top-left-radius: var(--border-radius);
@@ -886,8 +886,8 @@ html.custom-bg::before,
 #shell-notch {
   content: "";
   position: fixed;
-  left: 70px;
-  top: 38px;
+  left: var(--bar-left,70px);
+  top: var(--bar-top,38px);
   width: var(--border-radius);
   height: var(--border-radius);
   background: radial-gradient(circle at 100% 100%,
@@ -975,7 +975,7 @@ textarea::placeholder {
   top: 0;
   left: 0;
   right: 0;
-  height: 38px;
+  height: var(--bar-top,38px);
   background: linear-gradient(90deg, var(--toolbar-bg) 0%, color-mix(in srgb, var(--toolbar-bg) 85%, black) 100%);
   display: flex;
   align-items: center;
@@ -993,7 +993,7 @@ textarea::placeholder {
 #toolbar::after {
   content: "";
   position: absolute;
-  left: 70px;
+  left: var(--bar-left,70px);
   right: 0;
   top: 100%;
   height: 8px;
@@ -1135,10 +1135,10 @@ textarea::placeholder {
 }
 .sidebar {
   position: fixed;
-  top: 38px;
+  top: var(--bar-top,38px);
   left: 0;
   width: 70px;
-  height: calc(100vh - 38px);
+  height: calc(100vh - var(--bar-top,38px));
   background: var(--sidebar-bg);
   display: flex;
   flex-direction: column;
@@ -1295,8 +1295,8 @@ textarea::placeholder {
 
 main,
 .content {
-  margin-top: 38px;
-  margin-left: 70px;
+  margin-top: var(--bar-top,38px);
+  margin-left: var(--bar-left,70px);
   padding: 20px;
 }
 

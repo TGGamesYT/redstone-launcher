@@ -1,0 +1,156 @@
+/* The launcher on a phone.
+
+   The same pages as the desktop, laid out for a phone (theme-boot.js adds
+   this sheet and the `phone` class when the app says it is one). The
+   structure stays the desktop's: the bars are where the pages expect them,
+   only sized for a phone -- the title bar becomes a compact one at the top,
+   the sidebar a bar along the bottom -- so every page is laid out around
+   them through --bar-top / --bar-left / --bar-bottom, which default to the
+   desktop's 38px, 70px and nothing.
+
+   Dialogs fill the screen, lists and grids go to one column, and anything
+   that only answers to a hover is made to answer to a tap. */
+
+html.phone {
+  --bar-top: calc(48px + env(safe-area-inset-top, 0px));
+  --bar-left: 0px;
+  --bar-bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ── The shell's bars ─────────────────────────────────────────────────── */
+
+/* The title bar: no window to move or close, just where you are and who. */
+html.phone #toolbar {
+  padding-top: env(safe-area-inset-top, 0px);
+  box-sizing: border-box;
+  -webkit-app-region: no-drag;
+}
+html.phone #toolbar #min-btn,
+html.phone #toolbar #max-btn,
+html.phone #toolbar #close-btn,
+html.phone #toolbar #forwardBtn { display: none !important; }
+html.phone #toolbar .drag-region { font-size: 0; flex: 1 1 auto; min-width: 0; }
+html.phone #toolbar .toolbar-buttons-left { flex: 0 0 auto; }
+html.phone #toolbar .toolbar-buttons {
+  flex: 0 1 auto; min-width: 0; max-width: calc(100vw - 56px);
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+}
+html.phone #toolbar .toolbar-buttons::-webkit-scrollbar { display: none; }
+html.phone #toolbar::after { left: 0; }
+
+/* The sidebar: along the bottom, its places side by side. */
+html.phone .sidebar {
+  top: auto !important;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  width: 100% !important;
+  height: var(--bar-bottom) !important;
+  padding: 0 4px env(safe-area-inset-bottom, 0px) !important;
+  box-sizing: border-box;
+  flex-direction: row !important;
+  justify-content: space-around !important;
+  align-items: center !important;
+  gap: 0 !important;
+  overflow: visible;
+}
+html.phone .sidebar .menu {
+  display: contents !important;
+}
+html.phone .sidebar .menu.middle,
+html.phone .sidebar #update { display: none !important; }
+html.phone .sidebar .menu > a,
+html.phone .sidebar .menu > li {
+  flex: 1 1 0;
+  display: flex;
+  justify-content: center;
+  margin: 0 !important;
+}
+html.phone .sidebar li { margin: 0 !important; }
+html.phone .sidebar .menu li { width: 44px; height: 44px; }
+/* The names beside the icons are tooltips on the desktop; there is no
+   hovering here. (The mod browser's site logo is a span too, and stays.) */
+html.phone .sidebar li > span:not(.provider-icon) { display: none !important; }
+/* Where you are: the edge bar runs along the bottom bar's top edge instead of
+   down the sidebar's leading one. */
+html.phone .sidebar .menu li::after {
+  left: 50%; top: -9px; width: 26px; height: 4px;
+  border-radius: 0 0 3px 3px;
+  transform: translateX(-50%) scaleX(0.2);
+}
+html.phone .sidebar .menu li.current::after { transform: translateX(-50%) scaleX(1); }
+html.phone .sidebar .menu li.current:hover::after { height: 4px; width: 34px; }
+/* No lifting on a tap. */
+html.phone .sidebar .menu li:hover { transform: none; }
+html.phone #shell-notch { display: none; }
+
+/* The frame the pages are shown in stops at the bottom bar, so a page's
+   "full height" (100vh, or fitheight.js's measure to the window's bottom) is
+   the space above it, and nothing a page draws ends up under the bar. Inside
+   the frame there is therefore no bottom bar to keep clear of. */
+html.phone #view { bottom: auto; height: calc(100% - var(--bar-bottom)); }
+html.phone.in-shell { --bar-bottom: 0px; }
+
+/* ── Pages ────────────────────────────────────────────────────────────── */
+
+/* The page fills the space between the two bars. */
+html.phone body:not(:has(#view)) {
+  padding-left: 0 !important;
+  border-left: 0 !important;
+  border-top-left-radius: 0 !important;
+}
+html.phone.custom-bg::before { display: none; }
+
+/* No dialog is wider than the screen: they fill it, less a margin. */
+html.phone .modal-content,
+html.phone .modal,
+html.phone .uim-card,
+html.phone [class*="-card"][role="dialog"] {
+  max-width: calc(100vw - 24px) !important;
+  max-height: calc(100vh - var(--bar-top) - var(--bar-bottom) - 24px);
+  box-sizing: border-box;
+}
+
+/* Wide tables and rows scroll sideways rather than squeeze. */
+html.phone table { display: block; overflow-x: auto; max-width: 100%; }
+
+/* Tap targets at least as big as a finger. */
+html.phone button, html.phone .btn, html.phone select, html.phone input[type="text"], html.phone input[type="search"] {
+  min-height: 36px;
+}
+
+/* Nothing running: no pill saying so (the desktop has the room for it). */
+html.phone #toolbar .ib-pill.flat { display: none !important; }
+/* The pills' pop-downs fit the screen. */
+html.phone #toolbar .ib-panel, html.phone #toolbar .tp-wrap .ib-panel {
+  position: fixed !important; left: 8px !important; right: 8px !important;
+  top: calc(var(--bar-top) + 4px) !important; width: auto !important; max-width: none !important;
+  max-height: calc(100vh - var(--bar-top) - var(--bar-bottom) - 16px); overflow: auto;
+}
+
+/* ── Skins ───────────────────────────────────────────────────────────── */
+/* The player above, the library under it, rather than side by side. */
+html.phone #content-wrapper { flex-direction: column !important; margin-top: 8px !important; align-items: stretch; }
+html.phone #skin_container { margin: 0 auto !important; }
+html.phone #cards-column { min-height: 0; }
+
+/* ── An instance ──────────────────────────────────────────────────────── */
+/* Its name and details on one line, its buttons on the next. */
+html.phone .instance-top-row { flex-wrap: wrap !important; gap: 8px; }
+html.phone .instance-top-row > div:first-child { flex: 1 1 100%; min-width: 0; }
+html.phone .instance-top-row > div:first-child > img { width: 48px !important; height: 48px !important; }
+html.phone .instance-top-row > div:last-child { flex: 1 1 100%; justify-content: flex-start !important; }
+html.phone pre#logs { max-width: 100% !important; width: 100% !important; box-sizing: border-box; }
+
+/* ── What a phone does not have ───────────────────────────────────────── */
+/* Developer mode (and everything it switches on) and the launcher updating
+   itself: the backend keeps both off on a phone; their switches go too. */
+html.phone label:has(#dev-mode),
+html.phone label:has(#auto-updates),
+html.phone #devModsSection { display: none !important; }
+/* The welcome pages' window buttons: there is no window. */
+html.phone .wl-bar button { display: none !important; }
+html.phone .wl-bar { height: env(safe-area-inset-top, 0px); flex-basis: env(safe-area-inset-top, 0px); }

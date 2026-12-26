@@ -61,10 +61,10 @@
     .modal-overlay {
       position: fixed;
       /* Content area only — the toolbar and sidebar stay sharp and functional. */
-      top: 38px;
-      left: 70px;
+      top: var(--bar-top,38px);
+      left: var(--bar-left,70px);
       right: 0;
-      bottom: 0;
+      bottom: var(--bar-bottom,0px);
       background: rgba(0, 0, 0, 0.5);
       display: none;
       justify-content: center;
