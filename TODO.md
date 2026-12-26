@@ -39,6 +39,9 @@ folder picker, and every other feature, in a phone layout that keeps the desktop
   commands over RCON. Up to three at a time.
 - [x] **"Open folder".** No other app can open the app's own folders on a phone, so it opens the page's Files tab.
 
+- [x] **The Android build failed (manifest merge).** The app asked for the storage permissions up to Android 12/10
+  while Amethyst, built in, asks for them up to Android 9 only; the two disagreed. The app's limits now win.
+
 Not checked on a phone: none of the Android side (pickers, shortcuts, widgets, Java for servers) could be run here,
 only built. The pages were checked in a desktop browser made to act as a phone, and the backend's server path with a
 stand-in for Java.
