@@ -122,7 +122,7 @@ fn downloaded_versions(b: &Backend) -> Vec<String> {
     seen
 }
 
-fn jar_source(b: &Arc<Backend>, version: &str) -> BoxFuture<'static, Option<Arc<Source>>> {
+pub fn jar_source(b: &Arc<Backend>, version: &str) -> BoxFuture<'static, Option<Arc<Source>>> {
     let b = b.clone();
     let v = version.trim().to_string();
     Box::pin(async move {
@@ -249,7 +249,7 @@ async fn instance_sources(b: &Arc<Backend>, profile_id: Option<&str>) -> Vec<Arc
     }).await.unwrap_or_default()
 }
 
-async fn default_version(b: &Arc<Backend>) -> Option<String> {
+pub async fn default_version(b: &Arc<Backend>) -> Option<String> {
     if let Some(v) = b.models.fallback.lock().clone() { return Some(v); }
     let mut have = downloaded_versions(b);
     have.sort_by(|x, y| vi::compare_versions(y, x));

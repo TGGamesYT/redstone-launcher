@@ -219,3 +219,9 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
         _ => return Ok(None),
     }))
 }
+
+/// The icon the settings describe now, as a PNG (a generated pack's picture).
+pub async fn current_png(b: &Backend) -> Vec<u8> {
+    let icon = b.settings()["appIcon"].clone();
+    render(b, if icon.is_object() { icon } else { json!({ "kind": "theme" }) }, Opts { color: None, merge_block: None, parts: None }).await
+}

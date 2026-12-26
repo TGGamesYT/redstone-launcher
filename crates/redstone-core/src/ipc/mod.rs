@@ -42,6 +42,7 @@ pub mod cloud;
 pub mod icons;
 pub mod models;
 pub mod appicon;
+pub mod packs;
 
 /// On a phone the game is not started here: the files are made ready, then
 /// this takes over (Amethyst, through the Android side of the app).
@@ -87,6 +88,7 @@ pub struct Backend {
     pub icons: icons::State,
     pub models: models::State,
     pub appicon: appicon::State,
+    pub packs: packs::State,
     launching: Mutex<HashMap<String, Value>>,
     qr: Mutex<Option<Arc<AtomicBool>>>,
 }
@@ -106,7 +108,7 @@ impl Backend {
         let plugins = crate::plugins::Plugins::new(paths.data.join("plugins"));
         plugins.load(&store.get("pluginsDisabled").and_then(|v| serde_json::from_value::<Vec<String>>(v).ok()).unwrap_or_default());
         let heads = crate::heads::Heads::new(&paths.data, emit.clone());
-        Arc::new(Self { presence, plugins, heads, skins: Default::default(), gender: crate::gender::Gender::new(&paths.data), modpacks: Default::default(), manual: crate::curse_manual::Manual::new(paths.clone(), emit.clone()), lan: Default::default(), servers: crate::servers::Servers::new(&paths.data, emit.clone()), relay: Default::default(), events: Default::default(), dev: Default::default(), remod: Default::default(), cloud: Default::default(), icons: Default::default(), models: Default::default(), appicon: Default::default(), ui_activity: Mutex::new(("In launcher".into(), "Idle".into())), paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(), pending_nav: Default::default(), allow_cracked: AtomicBool::new(false),
+        Arc::new(Self { presence, plugins, heads, skins: Default::default(), gender: crate::gender::Gender::new(&paths.data), modpacks: Default::default(), manual: crate::curse_manual::Manual::new(paths.clone(), emit.clone()), lan: Default::default(), servers: crate::servers::Servers::new(&paths.data, emit.clone()), relay: Default::default(), events: Default::default(), dev: Default::default(), remod: Default::default(), cloud: Default::default(), icons: Default::default(), models: Default::default(), appicon: Default::default(), packs: Default::default(), ui_activity: Mutex::new(("In launcher".into(), "Idle".into())), paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(), pending_nav: Default::default(), allow_cracked: AtomicBool::new(false),
             launching: Mutex::new(HashMap::new()), qr: Mutex::new(None) })
     }
 
@@ -160,7 +162,7 @@ impl Backend {
         // computers a few seconds later (the relay's skin sync).
         let skin_change = matches!(channel, "skins:add" | "skins:remove" | "skins:reorder" | "skins:rename" | "skins:setVariant" | "skins:update" | "skins:reconcileMojang" | "skins:setMojangUrl");
         macro_rules! areas { ($($m:ident),*) => { $( if let Some(v) = Box::pin($m::invoke(self, channel, &a)).await? { if skin_change { relay::schedule_skin_sync(self); } return Ok(Some(v)); } )* } }
-        areas!(instance, local_files, shell, home, app, skins, modpacks, imports, extras, themes, servers, relay, server_more, eventserver, desktop, dev, remod, cloud, icons, models, appicon);
+        areas!(instance, local_files, shell, home, app, skins, modpacks, imports, extras, themes, servers, relay, server_more, eventserver, desktop, dev, remod, cloud, icons, models, appicon, packs);
         let p = &self.paths;
         let v = match channel {
             "app:info" => json!({ "version": crate::VERSION, "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "mobile": self.mobile }),
@@ -370,6 +372,7 @@ impl Backend {
         // Dev mods brought up to their newest build, and a dev instance
         // started through its own project's Gradle.
         dev::sync(&self, "instance", id).await;
+        packs::refresh(&self, id).await;
         if profile.pointer("/project/root").and_then(|v| v.as_str()).is_some() {
             let run = self.runs.begin(id);
             return dev::launch_gradle(&self, id, &profile, &auth, &run).await;

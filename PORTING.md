@@ -171,8 +171,17 @@ Ported so far, by area:
   JavaScript's sharp output for six themes: the same picture to within a
   few antialiased edge pixels.
 
+- The resource packs the launcher makes: the totem wearing the account's
+  skin (or a pinned one), the game's GUI in the theme's palette out of the
+  version's own jar (with the GUI Tint masks), and Vanilla Tweaks packs
+  through their API; the ones that follow the account or the theme are
+  made again before a launch. The totems (six skins, one of them 64x32),
+  all 544 recoloured GUI textures for two palettes and the previews are
+  pixel for pixel the JavaScript's; Vanilla Tweaks checked live. A
+  snapshot now gets the Vanilla Tweaks line of the release it leads to:
+  the Electron launcher tried the newest line first.
+
 Not yet, by area, roughly in the order they are being done:
 
 1. Servers: e4mc.
-3. The resource-pack tools.
 5. Plugin scripts (updaters), which need a sandboxed hidden webview.
