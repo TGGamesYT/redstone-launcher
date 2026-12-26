@@ -176,8 +176,6 @@ fn with_modrinth_db<T>(f: impl FnOnce(&rusqlite::Connection) -> Option<T>) -> Op
     for p in [tmp.clone(), side(&tmp, "-wal"), side(&tmp, "-shm")] { let _ = std::fs::remove_file(p); }
     r
 }
-#[cfg(target_os = "android")]
-fn with_modrinth_db<T>(_f: impl FnOnce(&()) -> Option<T>) -> Option<T> { None }
 
 #[cfg(not(target_os = "android"))]
 fn table_exists(c: &rusqlite::Connection, name: &str) -> bool {

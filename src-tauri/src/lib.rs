@@ -31,8 +31,13 @@ impl redstone_core::ui::Ui for TauriUi {
         let mut d = self.0.dialog().file().set_title(title);
         for f in filters { let ext: Vec<&str> = f.extensions.iter().map(|s| s.as_str()).collect(); d = d.add_filter(&f.name, &ext); }
         let out: Vec<tauri_plugin_dialog::FilePath> = match (folders, multiple) {
+            // Phones have no folder picker here.
+            #[cfg(desktop)]
             (true, true) => d.blocking_pick_folders().unwrap_or_default(),
+            #[cfg(desktop)]
             (true, false) => d.blocking_pick_folder().into_iter().collect(),
+            #[cfg(mobile)]
+            (true, _) => vec![],
             (false, true) => d.blocking_pick_files().unwrap_or_default(),
             (false, false) => d.blocking_pick_file().into_iter().collect(),
         };
@@ -150,6 +155,7 @@ pub fn run() {
                 *backend.pending_nav.lock() = Some(back);
             }
             app.manage(State(backend));
+            #[allow(unused_mut)]
             let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(first.into()))
                 .initialization_script_for_all_frames(SHIM);
             #[cfg(desktop)]
