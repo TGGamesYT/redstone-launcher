@@ -3,8 +3,7 @@
 //! Mojang profile (skins, capes, uploads), the local skin library, the
 //! in-game friends list, and the skin creator and gallery.
 //!
-//! Not here yet: the library's cloud sync through the relay (skins:cloudSync
-//! answers that it is not available), which comes with the rest of the cloud.
+//! The library's sync between computers is in ipc/relay.rs (skins:cloudSync).
 
 use super::{arg, s, Backend};
 use crate::{accounts, skinlib};
@@ -714,7 +713,6 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             std::fs::write(f, all.to_string())?;
             Value::Null
         }
-        "skins:cloudSync" => json!({ "success": false, "error": "Syncing skins through the cloud is not in this version yet." }),
 
         // ── Finding skins ──
         "skins:fetchByName" => {

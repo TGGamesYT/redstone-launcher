@@ -1,7 +1,7 @@
 //! Themes: the saved list, which one is in use, saving, applying, exporting
-//! and importing. Signing an exported theme goes through the relay, which
-//! comes with the cloud; until then an export says it is unsigned, and an
-//! import is checked against the relay's key if this launcher has it.
+//! and importing. An exported theme is signed by the relay with the author
+//! it verified (ipc/relay.rs), and an import is checked against the relay's
+//! key, asked once and then pinned.
 
 use super::{arg, s, Backend};
 use crate::themes;
@@ -101,12 +101,21 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             };
             let title: String = saved.as_ref().map(|x| s(&x["name"])).filter(|n| !n.is_empty()).unwrap_or_else(|| s(&o["name"])).trim().chars().take(60).collect();
             let title = if title.is_empty() { "My theme".to_string() } else { title };
-            let file = json!({ "format": "redstone-theme", "version": 1, "name": title, "theme": theme, "icon": icon, "author": null,
+            let mut file = json!({ "format": "redstone-theme", "version": 1, "name": title, "theme": theme, "icon": icon, "author": null,
                 "wallpapers": wallpapers, "wallpaper": wallpapers.first() });
+            // Signed by the relay, which takes the author from the account it
+            // has verified with Mojang, never from the request.
+            let signed = super::relay::theme_call(b, json!({ "op": "sign", "hash": themes::hash(&file["theme"]) })).await;
+            let note = if signed["ok"] == true && signed["signature"].is_string() {
+                file["author"] = json!({ "uuid": signed["author"]["uuid"], "name": signed["author"]["name"], "hash": signed["hash"],
+                    "signature": signed["signature"], "algorithm": signed["algorithm"], "version": signed["version"] });
+                if signed["publicKey"].is_string() && b.store.get("themeSigningKey").map(|v| v.is_null()).unwrap_or(true) { b.store.set("themeSigningKey", signed["publicKey"].clone())?; }
+                Value::Null
+            } else { json!(signed["error"].as_str().unwrap_or("It could not be signed, so it will not say who made it.")) };
             let safe: String = regex::Regex::new(r"[^\w .-]+").unwrap().replace_all(&title, "_").into_owned();
             let Some(dest) = b.ui.save_as("Export theme", &format!("{}.rstheme", if safe.is_empty() { "theme" } else { &safe }), &crate::ui::filters(&[("Redstone theme", &["rstheme", "json"])])) else { return Ok(Some(json!({ "canceled": true }))) };
             match std::fs::write(&dest, serde_json::to_string_pretty(&file)?) {
-                Ok(()) => json!({ "success": true, "file": dest, "signed": false, "note": "Signing a theme needs the relay, which this version does not reach yet, so it will not say who made it." }),
+                Ok(()) => json!({ "success": true, "file": dest, "signed": !file["author"].is_null(), "note": note }),
                 Err(e) => json!({ "success": false, "error": e.to_string() }),
             }
         }
@@ -118,7 +127,12 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             if file["format"] != "redstone-theme" || !file["theme"].is_object() { return Ok(Some(json!({ "success": false, "error": "That is not a Redstone theme file" }))); }
             let mut theme = serde_json::Map::new();
             for k in themes::all_fields() { if let Some(v) = file["theme"].get(k) { theme.insert(k.into(), v.clone()); } }
-            let key = b.store.get("themeSigningKey").and_then(|v| v.as_str().map(String::from));
+            // The relay's key, asked once and then pinned.
+            let mut key = b.store.get("themeSigningKey").and_then(|v| v.as_str().map(String::from));
+            if key.is_none() && !file["author"].is_null() {
+                let r = super::relay::theme_call(b, json!({ "op": "key" })).await;
+                if let Some(k) = r["publicKey"].as_str().filter(|_| r["ok"] == true) { b.store.set("themeSigningKey", json!(k))?; key = Some(k.to_string()); }
+            }
             let (verified, reason) = themes::verify(&file, key.as_deref());
             let walls = themes::read_wallpapers(&file);
             let mut list = themes::load(data);

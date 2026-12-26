@@ -30,15 +30,17 @@ started.
   phone yet.
 - [x] **A build workflow that does not make a release.** `.github/workflows/tauri-build.yml`: desktop for three
   systems and the Android APK, uploaded as artifacts, on every push to `tauri`.
-- [ ] **Port everything.** In progress: `node scripts/unported.mjs` measures it (256 of 405 channels the pages call,
-  24 more that no page calls are skipped). Done since phase 1: the instance pages, the shell and home page, updates,
+- [ ] **Port everything.** In progress: `node scripts/unported.mjs` measures it (281 of 408 channels the pages call,
+  21 more that no page calls are skipped). Done since phase 1: the instance pages, the shell and home page, updates,
   plugin styles, Discord presence, heads/skins/capes/friends, modpacks and CurseForge hand downloads, imports from
-  other launchers, credits, loader builds, themes and fonts, and the server manager (attached and detached, RCON).
+  other launchers, credits, loader builds, themes and fonts, the server manager (attached and detached, RCON), and the
+  relay (sharing, UPnP, server resource packs merged and hosted, suggestions, friends seen, admin, theme signing, skin
+  sync), checked against a fake relay since the real one cannot be reached from the build machine.
   Found on the way: the NeoForge build prefix for 26.x versions matched the wrong builds (26.1 took 26.1.2's), an
   imported account without a refresh token asked to sign in at once, a detached server was never reaped and looked
-  alive for ever, and the Android build broke on a folder picker phones do not have. Still to port: server resource
-  packs, the relay, UPnP, event servers and making servers from instances or packs; cloud sync, Git/GitHub, admin;
-  mod development; icon and model rendering, the app icon, the resource-pack tools; plugin scripts.
+  alive for ever, and the Android build broke on a folder picker phones do not have. Still to port: event servers,
+  server mods, joining, making servers from instances or packs, e4mc; cloud sync, Git/GitHub; mod development; icon and
+  model rendering, the app icon, the resource-pack tools; plugin scripts.
 
 ## 0. Round 133
 

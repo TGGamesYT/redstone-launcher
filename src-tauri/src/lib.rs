@@ -59,6 +59,29 @@ impl redstone_core::ui::Ui for TauriUi {
     }
     fn relaunch(&self) { self.0.restart(); }
     fn quit(&self) { self.0.exit(0); }
+    fn open_window(&self, spec: &redstone_core::ui::Window) -> bool {
+        #[cfg(desktop)]
+        {
+            if let Some(w) = self.0.get_webview_window(&spec.label) {
+                let _ = w.unminimize();
+                return w.set_focus().is_ok();
+            }
+            let url = if spec.ours { WebviewUrl::App(spec.url.clone().into()) } else {
+                match spec.url.parse() { Ok(u) => WebviewUrl::External(u), Err(_) => return false }
+            };
+            let mut w = WebviewWindowBuilder::new(&self.0, &spec.label, url)
+                .title(&spec.title).inner_size(spec.size.0, spec.size.1).min_inner_size(spec.min_size.0, spec.min_size.1);
+            if spec.ours {
+                let sticky: serde_json::Map<String, Value> = spec.sticky.iter().cloned().collect();
+                w = w.decorations(false)
+                    .initialization_script_for_all_frames(&format!("window.__ipcSticky = {};", Value::Object(sticky)))
+                    .initialization_script_for_all_frames(SHIM);
+            }
+            return w.build().is_ok();
+        }
+        #[allow(unreachable_code)]
+        { let _ = spec; false }
+    }
     fn navigate(&self, page: &str) {
         if let Some(w) = self.0.get_webview_window("main") {
             if let Ok(u) = w.url().and_then(|u| u.join(page).map_err(|e| tauri::Error::Anyhow(e.into()))) { let _ = w.navigate(u); }

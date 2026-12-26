@@ -3260,9 +3260,11 @@ dependencies = [
  "tar",
  "tempfile",
  "tokio",
+ "tokio-rustls",
  "url",
  "urlencoding",
  "uuid",
+ "webpki-roots",
  "zip",
 ]
 

@@ -103,14 +103,28 @@ Ported so far, by area:
   from other launchers: Prism, MultiMC, CurseForge, the Modrinth App (its
   SQLite database), the vanilla launcher and Lunar Client, for instances,
   accounts and skins; Prism instance zips and their Java agents.
+- Themes and fonts (saving, applying, exporting signed by the relay,
+  importing checked against its pinned key, the font from the game jar).
+- Servers: making them (vanilla, Paper, Purpur, Fabric, Quilt, Forge,
+  NeoForge, a custom jar), running them attached or detached and adopting
+  them after a restart, the console, RCON, EULA, players and setup.
+- The relay: sharing a server or a LAN world (with a UPnP direct route when
+  the router allows it), the account's admin status and domains, the admin
+  panel (its own window), suggestions, `friends:seen`, and the skin
+  library's sync between computers. A server's resource packs are merged
+  (deterministically, as backend/serverpack.js does) and served to players
+  through the relay's HTTP tunnel, or on the LAN address when not shared.
+  Checked against a fake relay speaking the same frames; the real one is
+  not reachable from where this was built. e4mc is not here: its helper
+  speaks QUIC, and "auto" and "e4mc" both use the launcher's own relay, as
+  in an Electron copy built without the helper.
 
 Not yet, by area, roughly in the order they are being done:
 
-1. Servers: making, running, consoles, resource packs, the relay, UPnP,
-   event servers, and installing a modpack as a server.
-2. Themes, fonts, desktop shortcuts, the launcher's icon editor.
-3. Cloud sync (including the skin library's and `friends:seen`), Git and
-   GitHub, admin, suggestions.
+1. Servers: event servers, server mods and joining, making a server from an
+   instance or a modpack, e4mc.
+2. Desktop shortcuts, the launcher's icon editor.
+3. Cloud sync (Google Drive), Git and GitHub.
 4. Mod development (dev mods, Gradle builds, remod, deobfuscation), icon and
    model rendering, the resource-pack tools.
 5. Plugin scripts (updaters), which need a sandboxed hidden webview.

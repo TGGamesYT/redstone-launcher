@@ -50,7 +50,8 @@
         try { window.top.history[channel === "go-back" ? "back" : "forward"](); } catch { }
         return;
       }
-      const win = { "min-app": "minimize", "max-app": "maximize", "close-app": "close" }[channel];
+      const win = { "min-app": "minimize", "max-app": "maximize", "close-app": "close" }[channel]
+        || (channel === "admin:window" ? { min: "minimize", max: "maximize", close: "close" }[args[0]] : undefined);
       if (win) { call("window_control", { action: win }).catch(() => { }); return; }
       call("ipc_send", { channel, args: args.map(a => a === undefined ? null : a) })
         .then(ok => { if (ok === false) say(channel); }).catch(e => console.error(e));
@@ -59,6 +60,10 @@
     on(channel, fn) {
       if (!listeners.has(channel)) listeners.set(channel, []);
       listeners.get(channel).push({ fn, once: false });
+      // What the window was opened with (an admin panel's session), handed
+      // to the first listener as if it had been sent.
+      const sticky = window.__ipcSticky;
+      if (sticky && channel in sticky) { const v = sticky[channel]; delete sticky[channel]; setTimeout(() => { try { fn({ sender: ipcRenderer }, v); } catch (e) { console.error(e); } }, 0); }
       listen();
       return ipcRenderer;
     },

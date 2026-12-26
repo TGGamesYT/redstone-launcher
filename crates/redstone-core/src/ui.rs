@@ -21,6 +21,23 @@ pub trait Ui: Send + Sync {
     fn quit(&self) {}
     /// Load another page in the main window (the welcome pages hand over to the shell).
     fn navigate(&self, _page: &str) {}
+    /// Another window: one of the launcher's own pages (with the backend,
+    /// handed `sticky` messages as soon as it listens for them), or someone
+    /// else's web page with nothing of ours in it. Focuses it if it is open.
+    fn open_window(&self, _w: &Window) -> bool { false }
+}
+
+pub struct Window {
+    pub label: String,
+    /// A page of the launcher's ("adminpanel.html") or an https address.
+    pub url: String,
+    pub title: String,
+    pub size: (f64, f64),
+    pub min_size: (f64, f64),
+    /// The launcher's own page: the shim and its own title bar.
+    pub ours: bool,
+    /// (channel, payload) delivered to the page's first listener for it.
+    pub sticky: Vec<(String, serde_json::Value)>,
 }
 
 pub struct NoUi;

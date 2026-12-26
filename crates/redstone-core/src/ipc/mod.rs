@@ -32,6 +32,7 @@ pub mod imports;
 pub mod extras;
 pub mod themes;
 pub mod servers;
+pub mod relay;
 
 /// On a phone the game is not started here: the files are made ready, then
 /// this takes over (Amethyst, through the Android side of the app).
@@ -69,6 +70,7 @@ pub struct Backend {
     /// The LAN port a running instance's world was opened on.
     pub lan: Mutex<HashMap<String, u16>>,
     pub servers: Arc<crate::servers::Servers>,
+    pub relay: relay::State,
     launching: Mutex<HashMap<String, Value>>,
     qr: Mutex<Option<Arc<AtomicBool>>>,
 }
@@ -88,7 +90,7 @@ impl Backend {
         let plugins = crate::plugins::Plugins::new(paths.data.join("plugins"));
         plugins.load(&store.get("pluginsDisabled").and_then(|v| serde_json::from_value::<Vec<String>>(v).ok()).unwrap_or_default());
         let heads = crate::heads::Heads::new(&paths.data, emit.clone());
-        Arc::new(Self { presence, plugins, heads, skins: Default::default(), gender: crate::gender::Gender::new(&paths.data), modpacks: Default::default(), manual: crate::curse_manual::Manual::new(paths.clone(), emit.clone()), lan: Default::default(), servers: crate::servers::Servers::new(&paths.data, emit.clone()), ui_activity: Mutex::new(("In launcher".into(), "Idle".into())), paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(), pending_nav: Default::default(), allow_cracked: AtomicBool::new(false),
+        Arc::new(Self { presence, plugins, heads, skins: Default::default(), gender: crate::gender::Gender::new(&paths.data), modpacks: Default::default(), manual: crate::curse_manual::Manual::new(paths.clone(), emit.clone()), lan: Default::default(), servers: crate::servers::Servers::new(&paths.data, emit.clone()), relay: Default::default(), ui_activity: Mutex::new(("In launcher".into(), "Idle".into())), paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(), pending_nav: Default::default(), allow_cracked: AtomicBool::new(false),
             launching: Mutex::new(HashMap::new()), qr: Mutex::new(None) })
     }
 
@@ -133,8 +135,11 @@ impl Backend {
     /// `ipcRenderer.invoke`. `Ok(None)`: not a channel this backend has yet.
     pub async fn invoke(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> Result<Option<Value>> {
         // Each area answers the channels it has, and None for the rest.
-        macro_rules! areas { ($($m:ident),*) => { $( if let Some(v) = $m::invoke(self, channel, &a).await? { return Ok(Some(v)); } )* } }
-        areas!(instance, local_files, shell, home, app, skins, modpacks, imports, extras, themes, servers);
+        // A change to the skin library is carried to the account's other
+        // computers a few seconds later (the relay's skin sync).
+        let skin_change = matches!(channel, "skins:add" | "skins:remove" | "skins:reorder" | "skins:rename" | "skins:setVariant" | "skins:update" | "skins:reconcileMojang" | "skins:setMojangUrl");
+        macro_rules! areas { ($($m:ident),*) => { $( if let Some(v) = $m::invoke(self, channel, &a).await? { if skin_change { relay::schedule_skin_sync(self); } return Ok(Some(v)); } )* } }
+        areas!(instance, local_files, shell, home, app, skins, modpacks, imports, extras, themes, servers, relay);
         let p = &self.paths;
         let v = match channel {
             "app:info" => json!({ "version": crate::VERSION, "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "mobile": self.mobile }),
@@ -226,7 +231,7 @@ impl Backend {
     /// `ipcRenderer.send`: fire and forget; answers come back as events.
     /// Returns whether the channel is one this backend has.
     pub fn send(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> bool {
-        if instance::send(self, channel, &a) || shell::send(self, channel, &a) || app::send(self, channel, &a) { return true; }
+        if instance::send(self, channel, &a) || shell::send(self, channel, &a) || app::send(self, channel, &a) || relay::send(self, channel, &a) { return true; }
         let me = self.clone();
         let latest = channel == "get-profiles-latest";
         let p = &self.paths;
