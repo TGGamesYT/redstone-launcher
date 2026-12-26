@@ -1,4 +1,14 @@
 <resources>
     <string name="app_name">"Redstone Launcher"</string>
     <string name="main_activity_title">"Redstone Launcher"</string>
+    <string name="widget_recent_desc">Continue playing: start your last instances in one tap.</string>
+    <string name="widget_recent_name">Continue playing</string>
+    <string name="widget_news_desc">Latest from Mojang.</string>
+    <string name="widget_news_name">Latest from Mojang</string>
+    <string name="widget_player_desc">Your player.</string>
+    <string name="widget_player_name">Your player</string>
+    <string name="widget_playtime_desc">How long you have played.</string>
+    <string name="widget_playtime_name">Play time</string>
+    <string name="widget_friends_desc">Which of your friends are online.</string>
+    <string name="widget_friends_name">Friends</string>
 </resources>

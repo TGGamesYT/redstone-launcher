@@ -37,6 +37,10 @@
     const place = () => { (document.head || head).appendChild(css); };
     place();
     document.addEventListener('DOMContentLoaded', place, { once: true });
+    // "Desktop shortcut" is a home screen one on a phone.
+    document.addEventListener('DOMContentLoaded', () => {
+      for (const el of document.querySelectorAll('[data-shortcut-word]')) el.textContent = 'Home screen shortcut';
+    }, { once: true });
   }
 
   // ── Inside the shell ──────────────────────────────────────────────────────

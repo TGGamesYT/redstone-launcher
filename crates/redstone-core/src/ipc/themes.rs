@@ -115,7 +115,7 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             } else { json!(signed["error"].as_str().unwrap_or("It could not be signed, so it will not say who made it.")) };
             let safe: String = regex::Regex::new(r"[^\w .-]+").unwrap().replace_all(&title, "_").into_owned();
             let Some(dest) = b.ui.save_as("Export theme", &format!("{}.rstheme", if safe.is_empty() { "theme" } else { &safe }), &crate::ui::filters(&[("Redstone theme", &["rstheme", "json"])])) else { return Ok(Some(json!({ "canceled": true }))) };
-            match std::fs::write(&dest, serde_json::to_string_pretty(&file)?) {
+            match std::fs::write(&dest, serde_json::to_string_pretty(&file)?).map_err(|e| e.to_string()).and_then(|_| b.ui.finish_save(&dest)) {
                 Ok(()) => json!({ "success": true, "file": dest, "signed": !file["author"].is_null(), "note": note }),
                 Err(e) => json!({ "success": false, "error": e.to_string() }),
             }

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/w_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:src="@drawable/widget_bg" android:scaleType="fitXY" android:contentDescription="@null" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:padding="14dp">
+        <TextView android:id="@+id/w_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Continue playing" android:textStyle="bold" android:textSize="15sp" android:maxLines="1" android:ellipsize="end" />
+        <LinearLayout android:id="@+id/r0" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="8dp">
+            <ImageView android:id="@+id/r0_icon" android:layout_width="40dp" android:layout_height="40dp"
+                android:scaleType="fitCenter" android:contentDescription="@null" />
+            <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:orientation="vertical" android:paddingStart="10dp">
+                <TextView android:id="@+id/r0_name" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+                <TextView android:id="@+id/r0_sub" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/r1" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="8dp">
+            <ImageView android:id="@+id/r1_icon" android:layout_width="40dp" android:layout_height="40dp"
+                android:scaleType="fitCenter" android:contentDescription="@null" />
+            <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:orientation="vertical" android:paddingStart="10dp">
+                <TextView android:id="@+id/r1_name" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+                <TextView android:id="@+id/r1_sub" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/r2" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="8dp">
+            <ImageView android:id="@+id/r2_icon" android:layout_width="40dp" android:layout_height="40dp"
+                android:scaleType="fitCenter" android:contentDescription="@null" />
+            <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:orientation="vertical" android:paddingStart="10dp">
+                <TextView android:id="@+id/r2_name" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+                <TextView android:id="@+id/r2_sub" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
+            </LinearLayout>
+        </LinearLayout>
+        <TextView android:id="@+id/w_empty" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:paddingTop="10dp" android:textSize="13sp" android:text="Nothing played yet. Make an instance in the launcher." />
+
+    </LinearLayout>
+</FrameLayout>

@@ -66,6 +66,8 @@ async fn plugin_protocol(app: &AppHandle, label: &str, req: tauri::http::Request
 struct TauriUi(AppHandle);
 impl redstone_core::ui::Ui for TauriUi {
     fn pick(&self, title: &str, filters: &[redstone_core::ui::Filter], multiple: bool, folders: bool) -> Vec<std::path::PathBuf> {
+        #[cfg(target_os = "android")]
+        if let Some(f) = self.0.try_state::<android::Files>() { let _ = (title, filters); return f.pick(multiple, folders); }
         use tauri_plugin_dialog::DialogExt;
         let mut d = self.0.dialog().file().set_title(title);
         for f in filters { let ext: Vec<&str> = f.extensions.iter().map(|s| s.as_str()).collect(); d = d.add_filter(&f.name, &ext); }
@@ -83,10 +85,29 @@ impl redstone_core::ui::Ui for TauriUi {
         out.into_iter().filter_map(|p| p.into_path().ok()).collect()
     }
     fn save_as(&self, title: &str, default_name: &str, filters: &[redstone_core::ui::Filter]) -> Option<std::path::PathBuf> {
+        #[cfg(target_os = "android")]
+        if let Some(f) = self.0.try_state::<android::Files>() { let _ = (title, filters); return f.save_as(default_name); }
         use tauri_plugin_dialog::DialogExt;
         let mut d = self.0.dialog().file().set_title(title).set_file_name(default_name);
         for f in filters { let ext: Vec<&str> = f.extensions.iter().map(|s| s.as_str()).collect(); d = d.add_filter(&f.name, &ext); }
         d.blocking_save_file().and_then(|p| p.into_path().ok())
+    }
+    fn widgets_changed(&self, dir: &std::path::Path) {
+        #[cfg(target_os = "android")]
+        if let Some(h) = self.0.try_state::<android::Home>() { h.widgets(dir); }
+        let _ = dir;
+    }
+    fn pin_shortcut(&self, id: &str, label: &str, link: &str, png: Option<&[u8]>) -> Result<(), String> {
+        #[cfg(target_os = "android")]
+        if let Some(h) = self.0.try_state::<android::Home>() { return h.pin(id, label, link, png); }
+        let _ = (id, label, link, png);
+        Err("Not on this system".into())
+    }
+    fn finish_save(&self, path: &std::path::Path) -> Result<(), String> {
+        #[cfg(target_os = "android")]
+        if let Some(f) = self.0.try_state::<android::Files>() { return f.finish(path); }
+        let _ = path;
+        Ok(())
     }
     fn open_path(&self, path: &std::path::Path) -> bool {
         use tauri_plugin_opener::OpenerExt;
@@ -207,11 +228,10 @@ impl redstone_core::ui::Ui for TauriUi {
 /// The launcher's window, showing `page` (also made again when the launcher
 /// is started while it runs with its window closed and a game still going).
 fn main_window(app: &AppHandle, page: &str, phone_ui: bool) -> tauri::Result<tauri::WebviewWindow> {
-    #[allow(unused_mut)]
     let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(page.into()));
     // A phone shows the desktop's pages laid out for a phone (frontend/phone.css).
     if phone_ui { w = w.initialization_script_for_all_frames("window.__redstonePhone = true;"); }
-    let mut w = w.initialization_script_for_all_frames(SHIM);
+    w = w.initialization_script_for_all_frames(SHIM);
     #[cfg(desktop)]
     {
         // The pages draw their own title bar, as they did in Electron.
@@ -350,9 +370,10 @@ pub fn run() {
             // Its window was closed while a game ran: opened again.
             None => { let _ = main_window(app, "shell.html", false); }
         }
-    })).plugin(tauri_plugin_deep_link::init());
+    }));
+    let builder = builder.plugin(tauri_plugin_deep_link::init());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(android::init());
+    let builder = builder.plugin(android::init()).plugin(android::files_init()).plugin(android::home_init());
     builder
         .register_asynchronous_uri_scheme_protocol("rlplugin", |ctx, req, responder| {
             let (app, label) = (ctx.app_handle().clone(), ctx.webview_label().to_string());
@@ -401,7 +422,6 @@ pub fn run() {
             if let Some(link) = std::env::args().find(|a| a.starts_with("redstonelauncher://")) {
                 if let Some(page) = redstone_core::shortcuts::page_for(&link) { *backend.pending_nav.lock() = Some(page); }
             }
-            #[cfg(desktop)]
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 // Installed copies register the scheme when installed; one
@@ -410,6 +430,12 @@ pub fn run() {
                 { let _ = app.deep_link().register_all(); }
                 let b = backend.clone();
                 app.deep_link().on_open_url(move |ev| { for u in ev.urls() { b.deep_link(u.as_str()); } });
+                // A phone opened by a home-screen shortcut or widget: the link
+                // it was opened with.
+                #[cfg(mobile)]
+                if let Ok(Some(urls)) = app.deep_link().get_current() {
+                    if let Some(page) = urls.first().and_then(|u| redstone_core::shortcuts::page_for(u.as_str())) { *backend.pending_nav.lock() = Some(page); }
+                }
             }
             app.manage(State(backend.clone()));
             #[cfg(desktop)]

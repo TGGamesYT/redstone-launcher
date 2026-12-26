@@ -3188,7 +3188,7 @@
     <div class="menu-item" data-action="restart">Restart instance</div>
     <div class="menu-item" data-action="again">Run again</div>
     <div class="menu-item" data-action="open">Open Folder</div>
-    <div class="menu-item" data-action="shortcut">Desktop shortcut</div>
+    <div class="menu-item" data-action="shortcut" data-shortcut-word>Desktop shortcut</div>
     <div class="menu-item" data-action="share" style="display:none;">Share over internet</div>
     <div class="menu-item" data-action="copy">Copy instance…</div>
     <div class="menu-item" data-action="make-server">Make a server…</div>
@@ -5518,7 +5518,7 @@
           overlay.style.zIndex = 5000;
           overlay.innerHTML = `
             <div class="modal-content" style="max-width:480px;">
-              <div class="modal-header"><h2>Desktop shortcut</h2><button class="modal-close" id="scClose">✕</button></div>
+              <div class="modal-header"><h2>${window.__redstonePhone ? "Home screen shortcut" : "Desktop shortcut"}</h2><button class="modal-close" id="scClose">✕</button></div>
               <div class="modal-section">
                 <label>When the shortcut is clicked</label>
                 <div class="sc-action-row">
@@ -5636,8 +5636,9 @@
             });
             close();
             if (r && r.success) {
-              if (window.notify) window.notify("Desktop shortcut created", "success");
-              else alert("Desktop shortcut created.");
+              const said = window.__redstonePhone ? "Added to your home screen" : "Desktop shortcut created";
+              if (window.notify) window.notify(said, "success");
+              else alert(said + ".");
             } else {
               alert("Failed to create shortcut" + (r && r.error ? ": " + r.error : ""));
             }

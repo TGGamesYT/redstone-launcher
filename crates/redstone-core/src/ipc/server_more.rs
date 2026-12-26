@@ -612,7 +612,7 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             let safe = regex::Regex::new(r#"[\\/:*?"<>|]"#).unwrap().replace_all(&name, "_").into_owned();
             let Some(dest) = b.ui.save_as("Export server", &format!("{safe}.zip"), &crate::ui::filters(&[("Zip", &["zip"])])) else { return Ok(Some(json!({ "canceled": true }))) };
             let d2 = dest.clone();
-            match tokio::task::spawn_blocking(move || zip_dir(&root, &d2, &["logs", "crash-reports", "cache"])).await? {
+            match tokio::task::spawn_blocking(move || zip_dir(&root, &d2, &["logs", "crash-reports", "cache"])).await?.and_then(|_| b.ui.finish_save(&dest).map_err(anyhow::Error::msg)) {
                 Ok(()) => json!({ "success": true, "file": dest }),
                 Err(e) => fail(e),
             }

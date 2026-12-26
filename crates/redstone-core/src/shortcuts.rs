@@ -251,6 +251,12 @@ pub fn page_for(link: &str) -> Option<String> {
             q.append_pair("shortcut", "1");
             Some(format!("instances.html?{}", q.finish()))
         }
+        // A page of the launcher's own (the phone's widgets open these).
+        "page" => {
+            let p = get("p");
+            let ok = regex::Regex::new(r"^[a-z_-]+\.html(\?[^#\s]*)?$").unwrap().is_match(&p);
+            ok.then_some(p)
+        }
         _ => None,
     }
 }
@@ -261,6 +267,8 @@ mod tests {
     use serde_json::json;
     #[test]
     fn links() {
+        assert_eq!(page_for("redstonelauncher://page?p=profile-manager.html").as_deref(), Some("profile-manager.html"));
+        assert_eq!(page_for("redstonelauncher://page?p=https://evil.example/x.html"), None);
         let l = deep_link("instance", "My Pack", "", &json!({ "mode": "play", "account": 12, "x": null }));
         assert_eq!(l, "redstonelauncher://instance?id=My+Pack&mode=play&account=12");
         assert_eq!(page_for(&l).unwrap(), "instances.html?id=My+Pack&mode=play&account=12&i=My+Pack&shortcut=1");

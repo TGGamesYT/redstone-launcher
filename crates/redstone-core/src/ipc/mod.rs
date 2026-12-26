@@ -45,6 +45,7 @@ pub mod appicon;
 pub mod packs;
 pub mod older;
 pub mod gamelife;
+pub mod widgets;
 
 /// On a phone the game is not started here: the files are made ready, then
 /// this takes over (Amethyst, through the Android side of the app).
@@ -168,12 +169,20 @@ impl Backend {
         self.emit.emit("devtools-log", json!(m));
     }
 
-    fn players_updated(&self) { self.emit.emit("players-updated", Value::Array(accounts::load(&self.paths))); }
+    fn players_updated(&self) {
+        self.emit.emit("players-updated", Value::Array(accounts::load(&self.paths)));
+        if let Some(me) = self.me.upgrade() { widgets::soon(&me); }
+    }
     pub fn profiles_updated(self: &Arc<Self>) {
         let me = self.clone();
         tokio::spawn(async move { me.emit.emit("profiles-updated", Value::Array(profiles::sorted(&me.paths).await)); });
+        widgets::soon(self);
     }
-    fn select_player(&self, id: Value) { let _ = self.store.set("selectedPlayerId", id.clone()); self.emit.emit("selected-player-changed", id); }
+    fn select_player(&self, id: Value) {
+        let _ = self.store.set("selectedPlayerId", id.clone());
+        self.emit.emit("selected-player-changed", id);
+        if let Some(me) = self.me.upgrade() { widgets::soon(&me); }
+    }
 
     /// `ipcRenderer.invoke`. `Ok(None)`: not a channel this backend has yet.
     pub async fn invoke(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> Result<Option<Value>> {
@@ -590,6 +599,7 @@ pub fn startup(b: Arc<Backend>) {
         });
     }
     gamelife::prune_sized_heads(&b.paths.data);
+    widgets::start(&b);
     let h = b.heads.clone();
     tokio::spawn(async move { if let Err(e) = h.build_defaults().await { eprintln!("default skins: {e:#}"); } });
     // The gender-mod easter egg looks at what is running every few seconds.

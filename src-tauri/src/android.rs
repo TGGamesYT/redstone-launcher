@@ -25,6 +25,70 @@ pub fn init() -> TauriPlugin<Wry> {
         .build()
 }
 
+/// The phone's pickers (FilesPlugin.kt): files copied in, folders as their
+/// real paths, and saving through a file of the app's own.
+pub struct Files(pub PluginHandle<Wry>, pub std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, String>>);
+
+pub fn files_init() -> TauriPlugin<Wry> {
+    Builder::new("files")
+        .setup(|app, api| {
+            let h = api.register_android_plugin("com.redstonelauncher.app", "FilesPlugin")?;
+            app.manage(Files(h, Default::default()));
+            Ok(())
+        })
+        .build()
+}
+
+impl Files {
+    pub fn pick(&self, multiple: bool, folder: bool) -> Vec<std::path::PathBuf> {
+        match self.0.run_mobile_plugin::<Value>("pick", json!({ "multiple": multiple, "folder": folder })) {
+            Ok(v) => v["paths"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).map(std::path::PathBuf::from).collect(),
+            Err(e) => { eprintln!("[files] {e}"); vec![] }
+        }
+    }
+    pub fn save_as(&self, name: &str) -> Option<std::path::PathBuf> {
+        let v = self.0.run_mobile_plugin::<Value>("save", json!({ "name": name })).ok()?;
+        let (path, uri) = (v["path"].as_str()?.to_string(), v["uri"].as_str()?.to_string());
+        let path = std::path::PathBuf::from(path);
+        self.1.lock().unwrap().insert(path.clone(), uri);
+        Some(path)
+    }
+    pub fn finish(&self, path: &std::path::Path) -> Result<(), String> {
+        let Some(uri) = self.1.lock().unwrap().remove(path) else { return Ok(()) };
+        self.0.run_mobile_plugin::<Value>("finish", json!({ "path": path, "uri": uri })).map(|_| ()).map_err(|e| e.to_string())
+    }
+}
+
+/// The home screen (HomeScreenPlugin.kt): pinned shortcuts, and the widgets.
+pub struct Home(pub PluginHandle<Wry>, pub std::path::PathBuf);
+
+pub fn home_init() -> TauriPlugin<Wry> {
+    Builder::new("homescreen")
+        .setup(|app, api| {
+            let h = api.register_android_plugin("com.redstonelauncher.app", "HomeScreenPlugin")?;
+            let cache = app.path().app_cache_dir().unwrap_or_else(|_| std::env::temp_dir());
+            app.manage(Home(h, cache));
+            Ok(())
+        })
+        .build()
+}
+
+impl Home {
+    pub fn pin(&self, id: &str, label: &str, link: &str, png: Option<&[u8]>) -> Result<(), String> {
+        // The icon goes over as a file the plugin reads.
+        let icon = png.and_then(|p| {
+            let f = self.1.join(format!("shortcut-{}.png", id.bytes().fold(0u64, |h, c| h.wrapping_mul(31).wrapping_add(c as u64))));
+            std::fs::create_dir_all(&self.1).ok()?;
+            std::fs::write(&f, p).ok().map(|_| f)
+        });
+        self.0.run_mobile_plugin::<Value>("pin", json!({ "id": id, "label": label, "link": link, "icon": icon }))
+            .map(|_| ()).map_err(|e| e.to_string())
+    }
+    pub fn widgets(&self, dir: &std::path::Path) {
+        if let Err(e) = self.0.run_mobile_plugin::<Value>("widgets", json!({ "dir": dir })) { eprintln!("[widgets] {e}"); }
+    }
+}
+
 pub struct Amethyst {
     handle: PluginHandle<Wry>,
     data: std::path::PathBuf,

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/w_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:src="@drawable/widget_bg" android:scaleType="fitXY" android:contentDescription="@null" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:padding="14dp">
+        <TextView android:id="@+id/w_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Latest from Mojang" android:textStyle="bold" android:textSize="15sp" android:maxLines="1" android:ellipsize="end" />
+        <ImageView android:id="@+id/n_image" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:layout_marginTop="8dp" android:scaleType="centerCrop" android:contentDescription="@null" />
+        <TextView android:id="@+id/n_tag" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:paddingTop="8dp" android:textSize="11sp" android:textAllCaps="true" android:maxLines="1" />
+        <TextView android:id="@+id/n_head" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="14sp" android:textStyle="bold" android:maxLines="2" android:ellipsize="end" />
+
+    </LinearLayout>
+</FrameLayout>

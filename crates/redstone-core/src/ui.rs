@@ -12,6 +12,13 @@ pub trait Ui: Send + Sync {
     fn pick(&self, title: &str, filters: &[Filter], multiple: bool, folders: bool) -> Vec<PathBuf>;
     /// Where to save; None when cancelled.
     fn save_as(&self, title: &str, default_name: &str, filters: &[Filter]) -> Option<PathBuf>;
+    /// The file `save_as` gave has been written. On a phone it was a file of
+    /// the app's own, and this puts it where the person chose.
+    fn finish_save(&self, _path: &std::path::Path) -> Result<(), String> { Ok(()) }
+    /// The home-screen widgets' data was written again (a phone redraws them).
+    fn widgets_changed(&self, _dir: &std::path::Path) {}
+    /// A shortcut on the phone's home screen that opens `link`.
+    fn pin_shortcut(&self, _id: &str, _label: &str, _link: &str, _png: Option<&[u8]>) -> Result<(), String> { Err("Not on this system".into()) }
     /// A folder or file in the system's file manager / default app.
     fn open_path(&self, path: &std::path::Path) -> bool;
     fn open_url(&self, url: &str) -> bool;

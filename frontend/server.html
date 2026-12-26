@@ -239,7 +239,7 @@
             <button id="dMenuBtn" title="More"><i class="material-icons">more_vert</i></button>
             <div id="dMenu" class="srv-menu">
               <div class="menu-item" id="dShare">Share over internet</div>
-              <div class="menu-item" id="dShortcut">Desktop shortcut</div>
+              <div class="menu-item" id="dShortcut" data-shortcut-word>Desktop shortcut</div>
               <div class="menu-item" id="dFolder">Open folder</div>
               <div class="menu-item" id="dCopy">Copy server…</div>
               <div class="menu-item" id="dExport">Export…</div>
@@ -431,7 +431,7 @@
   <!-- Desktop shortcut modal -->
   <div id="shortcutModal" class="modal-overlay">
     <div class="modal-content" style="max-width:400px;">
-      <div class="modal-header"><h2>Desktop shortcut</h2>
+      <div class="modal-header"><h2 data-shortcut-word>Desktop shortcut</h2>
         <button class="modal-close" onclick="document.getElementById('shortcutModal').classList.remove('active');">✕</button>
       </div>
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
@@ -1089,7 +1089,7 @@
     $('scCreate').onclick = async () => {
       const res = await ipcRenderer.invoke('create-shortcut', { kind: 'server', id: selectedServer.name, name: selectedServer.name, icon: scIconData });
       $('shortcutModal').classList.remove('active');
-      alert(res && res.success ? 'Shortcut created on your desktop.' : ('Failed to create shortcut: ' + (res?.error || 'unknown')));
+      alert(res && res.success ? (window.__redstonePhone ? 'Added to your home screen.' : 'Shortcut created on your desktop.') : ('Failed to create shortcut: ' + (res?.error || 'unknown')));
     };
     $('dDelete').onclick = async () => {
       $('dMenu').classList.remove('open');

@@ -102,6 +102,16 @@ pub fn refresh_shortcut_icons(b: &Backend) {
 pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Value>> {
     let o = arg(a, 0);
     Ok(Some(match ch {
+        // On a phone: pinned to the home screen, opening the same link.
+        "create-shortcut" if b.mobile => {
+            let png = icon_png(b, o["icon"].as_str().unwrap_or("")).await;
+            let (kind, id, name) = (s(&o["kind"]), s(&o["id"]), s(&o["name"]));
+            let link = shortcuts::deep_link(&kind, &id, &name, &o["action"]);
+            match b.ui.pin_shortcut(&format!("{kind}:{id}"), if name.is_empty() { &id } else { &name }, &link, png.as_deref()) {
+                Ok(()) => json!({ "success": true }),
+                Err(e) => json!({ "success": false, "error": e }),
+            }
+        }
         "create-shortcut" => {
             let png = icon_png(b, o["icon"].as_str().unwrap_or("")).await;
             match shortcuts::create(&b.paths.data.join("shortcut-icons"), &s(&o["kind"]), &s(&o["id"]), &s(&o["name"]), &o["action"], png.as_deref()) {
