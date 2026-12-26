@@ -25,6 +25,17 @@ pub trait Ui: Send + Sync {
     /// handed `sticky` messages as soon as it listens for them), or someone
     /// else's web page with nothing of ours in it. Focuses it if it is open.
     fn open_window(&self, _w: &Window) -> bool { false }
+    /// Back, reload, home (`url`) or external, in a window opened above.
+    fn window_nav(&self, _label: &str, _action: &str, _home: &str) {}
+    fn close_window(&self, _label: &str) {}
+}
+
+/// Where a window's downloads go: `save` answers a file name with the path
+/// to save it at (None refuses it), `done` hears how it went.
+#[derive(Clone)]
+pub struct Downloads {
+    pub save: std::sync::Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>,
+    pub done: std::sync::Arc<dyn Fn(&std::path::Path, bool) + Send + Sync>,
 }
 
 pub struct Window {
@@ -38,6 +49,10 @@ pub struct Window {
     pub ours: bool,
     /// (channel, payload) delivered to the page's first listener for it.
     pub sticky: Vec<(String, serde_json::Value)>,
+    /// Someone else's page: the hosts it may navigate within (anything else
+    /// opens in the browser). Empty: anywhere.
+    pub hosts: Vec<String>,
+    pub downloads: Option<Downloads>,
 }
 
 pub struct NoUi;

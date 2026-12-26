@@ -125,11 +125,16 @@ Ported so far, by area:
   not reachable from where this was built. e4mc is not here: its helper
   speaks QUIC, and "auto" and "e4mc" both use the launcher's own relay, as
   in an Electron copy built without the helper.
+- Desktop shortcuts and their redstonelauncher:// links (one copy of the
+  app at a time: a second start hands its link to the first), schematics
+  from shulkr.com in a window of their own whose downloads go into the
+  instance, and the schematics list. The window's downloads are not
+  checked against the real site from here.
 
 Not yet, by area, roughly in the order they are being done:
 
 1. Servers: e4mc.
-2. Desktop shortcuts, the launcher's icon editor.
+2. The launcher's icon editor.
 3. Cloud sync (Google Drive), Git and GitHub.
 4. Mod development (dev mods, Gradle builds, remod, deobfuscation), icon and
    model rendering, the resource-pack tools.

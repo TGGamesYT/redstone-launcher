@@ -37,5 +37,14 @@
     "android": {
       "minSdkVersion": 26
     }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "redstonelauncher"
+        ]
+      }
+    }
   }
 }

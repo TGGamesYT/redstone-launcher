@@ -35,6 +35,7 @@ pub mod servers;
 pub mod relay;
 pub mod server_more;
 pub mod eventserver;
+pub mod desktop;
 
 /// On a phone the game is not started here: the files are made ready, then
 /// this takes over (Amethyst, through the Android side of the app).
@@ -99,6 +100,11 @@ impl Backend {
 
     pub fn launching_empty(&self) -> bool { self.launching.lock().is_empty() }
 
+    /// A redstonelauncher:// link (a desktop shortcut): the page it opens.
+    pub fn deep_link(&self, link: &str) -> bool {
+        match crate::shortcuts::page_for(link) { Some(page) => { self.show_in_shell(&page); true } None => false }
+    }
+
     /// Asks the shell to show a page now, or when it next asks.
     pub fn show_in_shell(&self, page: &str) {
         *self.pending_nav.lock() = Some(page.to_string());
@@ -142,7 +148,7 @@ impl Backend {
         // computers a few seconds later (the relay's skin sync).
         let skin_change = matches!(channel, "skins:add" | "skins:remove" | "skins:reorder" | "skins:rename" | "skins:setVariant" | "skins:update" | "skins:reconcileMojang" | "skins:setMojangUrl");
         macro_rules! areas { ($($m:ident),*) => { $( if let Some(v) = $m::invoke(self, channel, &a).await? { if skin_change { relay::schedule_skin_sync(self); } return Ok(Some(v)); } )* } }
-        areas!(instance, local_files, shell, home, app, skins, modpacks, imports, extras, themes, servers, relay, server_more, eventserver);
+        areas!(instance, local_files, shell, home, app, skins, modpacks, imports, extras, themes, servers, relay, server_more, eventserver, desktop);
         let p = &self.paths;
         let v = match channel {
             "app:info" => json!({ "version": crate::VERSION, "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "mobile": self.mobile }),
@@ -234,7 +240,7 @@ impl Backend {
     /// `ipcRenderer.send`: fire and forget; answers come back as events.
     /// Returns whether the channel is one this backend has.
     pub fn send(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> bool {
-        if instance::send(self, channel, &a) || shell::send(self, channel, &a) || app::send(self, channel, &a) || relay::send(self, channel, &a) { return true; }
+        if instance::send(self, channel, &a) || shell::send(self, channel, &a) || app::send(self, channel, &a) || relay::send(self, channel, &a) || desktop::send(self, channel, &a) { return true; }
         let me = self.clone();
         let latest = channel == "get-profiles-latest";
         let p = &self.paths;
@@ -410,6 +416,7 @@ impl Backend {
 /// default skins (from the latest client jar) for heads.
 pub fn startup(b: Arc<Backend>) {
     servers::startup(&b);
+    desktop::refresh_shortcut_icons(&b);
     tokio::spawn(app::stage_update(b.clone()));
     let h = b.heads.clone();
     tokio::spawn(async move { if let Err(e) = h.build_defaults().await { eprintln!("default skins: {e:#}"); } });

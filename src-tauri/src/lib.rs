@@ -71,6 +71,34 @@ impl redstone_core::ui::Ui for TauriUi {
             };
             let mut w = WebviewWindowBuilder::new(&self.0, &spec.label, url)
                 .title(&spec.title).inner_size(spec.size.0, spec.size.1).min_inner_size(spec.min_size.0, spec.min_size.1);
+            if !spec.hosts.is_empty() {
+                // Someone else's site stays on its own hosts; links off it
+                // open in the browser.
+                let (hosts, app) = (spec.hosts.clone(), self.0.clone());
+                w = w.on_navigation(move |u| {
+                    let h = u.host_str().unwrap_or("").to_lowercase();
+                    let ok = hosts.iter().any(|x| h == *x || h.ends_with(&format!(".{x}")));
+                    if !ok && (u.scheme() == "https" || u.scheme() == "http") {
+                        use tauri_plugin_opener::OpenerExt;
+                        let _ = app.opener().open_url(u.as_str(), None::<&str>);
+                    }
+                    ok
+                });
+            }
+            if let Some(dl) = spec.downloads.clone() {
+                w = w.on_download(move |_w, ev| match ev {
+                    tauri::webview::DownloadEvent::Requested { url, destination } => {
+                        let name = destination.file_name().map(|f| f.to_string_lossy().into_owned()).filter(|n| !n.is_empty())
+                            .or_else(|| url.path_segments().and_then(|mut s| s.next_back().map(String::from))).unwrap_or_default();
+                        match (dl.save)(&name) { Some(dest) => { *destination = dest; true } None => false }
+                    }
+                    tauri::webview::DownloadEvent::Finished { path, success, .. } => {
+                        if let Some(p) = path { (dl.done)(&p, success); }
+                        true
+                    }
+                    _ => true,
+                });
+            }
             if spec.ours {
                 let sticky: serde_json::Map<String, Value> = spec.sticky.iter().cloned().collect();
                 w = w.decorations(false)
@@ -81,6 +109,23 @@ impl redstone_core::ui::Ui for TauriUi {
         }
         #[allow(unreachable_code)]
         { let _ = spec; false }
+    }
+    fn window_nav(&self, label: &str, action: &str, home: &str) {
+        let Some(w) = self.0.get_webview_window(label) else { return };
+        match action {
+            "back" => { let _ = w.eval("history.back()"); }
+            "reload" => { let _ = w.eval("location.reload()"); }
+            "home" => { if let Ok(u) = home.parse() { let _ = w.navigate(u); } }
+            "external" => {
+                use tauri_plugin_opener::OpenerExt;
+                let u = w.url().map(|u| u.to_string()).unwrap_or_else(|_| home.to_string());
+                let _ = self.0.opener().open_url(u, None::<&str>);
+            }
+            _ => {}
+        }
+    }
+    fn close_window(&self, label: &str) {
+        if let Some(w) = self.0.get_webview_window(label) { let _ = w.close(); }
     }
     fn navigate(&self, page: &str) {
         if let Some(w) = self.0.get_webview_window("main") {
@@ -133,6 +178,15 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_dialog::init());
+    // One copy at a time: a second start (a desktop shortcut's link, or the
+    // launcher opened again) is handed to the one already running.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+        if let Some(link) = argv.iter().find(|a| a.starts_with("redstonelauncher://")) {
+            if let Some(st) = app.try_state::<State>() { st.0.deep_link(link); }
+        }
+        if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.show(); let _ = w.set_focus(); }
+    })).plugin(tauri_plugin_deep_link::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(android::init());
     builder
@@ -176,6 +230,20 @@ pub fn run() {
             if let Some(back) = backend.store.get("reopenPage").and_then(|v| v.as_str().map(String::from)) {
                 let _ = backend.store.delete("reopenPage");
                 *backend.pending_nav.lock() = Some(back);
+            }
+            // Started from a desktop shortcut: the page its link names.
+            if let Some(link) = std::env::args().find(|a| a.starts_with("redstonelauncher://")) {
+                if let Some(page) = redstone_core::shortcuts::page_for(&link) { *backend.pending_nav.lock() = Some(page); }
+            }
+            #[cfg(desktop)]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                // Installed copies register the scheme when installed; one
+                // run from a folder (or in development) registers itself.
+                #[cfg(any(windows, target_os = "linux"))]
+                { let _ = app.deep_link().register_all(); }
+                let b = backend.clone();
+                app.deep_link().on_open_url(move |ev| { for u in ev.urls() { b.deep_link(u.as_str()); } });
             }
             app.manage(State(backend));
             #[allow(unused_mut)]

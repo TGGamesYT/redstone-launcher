@@ -584,7 +584,7 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             b.emit.emit("admin:session", session.clone());
             b.ui.open_window(&crate::ui::Window {
                 label: "admin".into(), url: "adminpanel.html".into(), title: "Redstone admin".into(),
-                size: (1100.0, 760.0), min_size: (820.0, 520.0), ours: true, sticky: vec![("admin:session".into(), session)],
+                size: (1100.0, 760.0), min_size: (820.0, 520.0), ours: true, sticky: vec![("admin:session".into(), session)], hosts: vec![], downloads: None,
             });
             json!({ "ok": true, "panels": panels.as_array().map(|a| a.len()).unwrap_or(0) })
         }
@@ -598,7 +598,7 @@ pub fn send(b: &Arc<Backend>, ch: &str, _a: &[Value]) -> bool {
         // nothing of ours in it.
         "admin:openApi" => { b.ui.open_window(&crate::ui::Window {
             label: "news-admin".into(), url: "https://rlscapi.muaves.com/admin".into(), title: "Website News Admin".into(),
-            size: (1100.0, 800.0), min_size: (700.0, 500.0), ours: false, sticky: vec![],
+            size: (1100.0, 800.0), min_size: (700.0, 500.0), ours: false, sticky: vec![], hosts: vec![], downloads: None,
         }); true }
         _ => false,
     }

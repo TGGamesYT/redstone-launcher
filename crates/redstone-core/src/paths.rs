@@ -83,6 +83,15 @@ pub fn file_url(p: &Path) -> String {
     }
 }
 
+/// The file a URL from `file_url` (or a file:// one) names.
+pub fn path_from_file_url(u: &str) -> Option<PathBuf> {
+    if u.starts_with("file://") { return url::Url::parse(u).ok()?.to_file_path().ok(); }
+    for base in ["asset://localhost/", "http://asset.localhost/", "https://asset.localhost/"] {
+        if let Some(rest) = u.strip_prefix(base) { return Some(PathBuf::from(urlencoding::decode(rest).ok()?.into_owned())); }
+    }
+    None
+}
+
 /// `rel` under `root`, refusing anything that would land outside it.
 pub fn inside(root: &Path, rel: &str) -> Option<PathBuf> {
     let rel = rel.replace('\\', "/");
