@@ -120,11 +120,15 @@ async fn heads_follow(b: &Arc<Backend>, said: Option<(String, bool)>) {
 
 /// Uploads a skin to Mojang (which also wears it) and says where it landed.
 async fn post_skin(b: &Arc<Backend>, base64: &str, variant: &str) -> Result<Option<String>> {
-    let t = token(b, None).await?;
     let png = b64().decode(skinlib::payload(base64).trim())?;
+    post_png(b, png, variant, "skin.png").await
+}
+
+async fn post_png(b: &Arc<Backend>, png: Vec<u8>, variant: &str, name: &str) -> Result<Option<String>> {
+    let t = token(b, None).await?;
     let variant = if variant.is_empty() { "classic".to_string() } else { variant.to_lowercase() };
     let form = reqwest::multipart::Form::new().text("variant", variant.clone())
-        .part("file", reqwest::multipart::Part::bytes(png).file_name("skin.png").mime_str("image/png")?);
+        .part("file", reqwest::multipart::Part::bytes(png).file_name(name.to_string()).mime_str("image/png")?);
     let r = crate::http::CLIENT.post(format!("{SERVICES}/minecraft/profile/skins")).bearer_auth(t).multipart(form).send().await?;
     if !r.status().is_success() { bail!(http_error(r).await); }
     b.skins.profile.lock().clear();
@@ -136,6 +140,11 @@ async fn post_skin(b: &Arc<Backend>, base64: &str, variant: &str) -> Result<Opti
     heads_follow(b, url.as_ref().map(|u| (u.rsplit('/').next().unwrap_or("").to_string(), slim))).await;
     Ok(url)
 }
+
+fn read_list(f: &std::path::Path) -> Vec<Value> {
+    std::fs::read_to_string(f).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_array().cloned()).unwrap_or_default()
+}
+fn write_list(f: &std::path::Path, list: &[Value]) -> Result<()> { Ok(std::fs::write(f, serde_json::to_string_pretty(list)?)?) }
 
 fn remember_mojang_url(b: &Backend, uuid: &str, id: &Value, url: &str) -> bool {
     let mut lib = skinlib::load(&b.paths.data);
@@ -767,6 +776,87 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             match starlight_render(&s(&o["pathSeg"]), &q).await { Ok(buf) => json!({ "base64": b64().encode(buf) }), Err(e) => json!({ "error": e.to_string() }) }
         }
         "starlight:generateFromCode" => from_code(b, &s(&o["code"])).await,
+        // ── Older calls no page makes any more ──
+        "get-player" => {
+            let id = arg(a, 0);
+            accounts::load(&b.paths).into_iter().find(|p| accounts::same_id(&p["id"], &id)).ok_or_else(|| anyhow!("Player not found"))?
+        }
+        // Another account's skin from a file on the computer.
+        "set-player-skin" => {
+            let id = o["playerId"].clone();
+            let p = accounts::load(&b.paths).into_iter().find(|p| accounts::same_id(&p["id"], &id));
+            if p.as_ref().map(|p| p["type"] != "microsoft").unwrap_or(true) { bail!("Invalid Microsoft player"); }
+            let path = std::path::PathBuf::from(s(&o["skinPath"]));
+            let png = std::fs::read(&path)?;
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "skin.png".into());
+            let t = token(b, Some(&id)).await?;
+            let form = reqwest::multipart::Form::new().text("model", s(&o["model"]))
+                .part("file", reqwest::multipart::Part::bytes(png).file_name(name).mime_str("image/png")?);
+            let r = crate::http::CLIENT.post(format!("{SERVICES}/minecraft/profile/skins")).bearer_auth(t).multipart(form).send().await?;
+            if !r.status().is_success() { bail!(http_error(r).await); }
+            b.skins.profile.lock().clear();
+            heads_follow(b, None).await;
+            Value::Null
+        }
+        // Wears a skin found online: fetched, then posted.
+        "mc:applySkin" => {
+            let png = fetch_png(&s(&o["url"])).await?;
+            post_png(b, png, &s(&o["variant"]), "skin.png").await?;
+            json!(true)
+        }
+        // The first skin list, textures/skins.json.
+        "skin:delete" => {
+            let file = textures(b).join("skins.json");
+            let mut list = read_list(&file);
+            let Some(i) = list.iter().position(|x| x["hash"] == arg(a, 0)) else { return Ok(Some(json!(false))) };
+            let gone = list.remove(i);
+            if let Some(f) = gone["file"].as_str() { let _ = std::fs::remove_file(f); }
+            write_list(&file, &list)?;
+            json!(true)
+        }
+        "skin:add" => {
+            use sha2::Digest;
+            let dir = textures(b);
+            std::fs::create_dir_all(&dir)?;
+            let url = o["url"].as_str().filter(|u| !u.is_empty()).map(String::from);
+            let path = if let Some(u) = &url {
+                let path = dir.join(format!("{}.png", hex::encode(sha2::Sha256::digest(u.as_bytes()))));
+                if !path.exists() { std::fs::write(&path, fetch_png(u).await?)?; }
+                path
+            } else if let Some(f) = o["localFile"].as_str() {
+                let bytes = std::fs::read(f)?;
+                let path = dir.join(format!("{}.png", hex::encode(sha2::Sha256::digest(&bytes))));
+                std::fs::write(&path, bytes)?;
+                path
+            } else { bail!("No url or localFile provided") };
+            // The JS hashed this by fetching the path as a URL, which always
+            // failed and gave null; the file's own hash is what it meant.
+            let hash = std::fs::read(&path).ok().map(|d| hex::encode(sha2::Sha256::digest(&d)));
+            let file = dir.join("skins.json");
+            let mut list = read_list(&file);
+            list.push(json!({ "url": url, "file": path, "hash": hash }));
+            write_list(&file, &list)?;
+            json!({ "file": path, "hash": hash })
+        }
+        "capes:fetch" => {
+            let dir = textures(b);
+            std::fs::create_dir_all(&dir)?;
+            let file = dir.join("capes.json");
+            let got: Result<Vec<Value>> = async {
+                let r = crate::http::CLIENT.get(format!("{SERVICES}/minecraft/profile")).bearer_auth(s(&arg(a, 0))).send().await?;
+                if !r.status().is_success() { bail!("Mojang API error"); }
+                let j: Value = r.json().await?;
+                let mut capes = j["capes"].as_array().cloned().unwrap_or_default();
+                for c in capes.iter_mut() {
+                    let path = dir.join(format!("{}.png", s(&c["id"])));
+                    if !path.exists() { std::fs::write(&path, fetch_png(&s(&c["url"])).await?)?; }
+                    c["localFile"] = json!(path);
+                }
+                write_list(&file, &capes)?;
+                Ok(capes)
+            }.await;
+            Value::Array(got.unwrap_or_else(|_| read_list(&file)))
+        }
         _ => return Ok(None),
     }))
 }

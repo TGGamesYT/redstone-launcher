@@ -30,8 +30,8 @@ started.
   phone yet.
 - [x] **A build workflow that does not make a release.** `.github/workflows/tauri-build.yml`: desktop for three
   systems and the Android APK, uploaded as artifacts, on every push to `tauri`.
-- [ ] **Port everything.** In progress: `node scripts/unported.mjs` measures it (all 415 channels the pages call,
-  14 more that no page calls are skipped). Done since phase 1: the instance pages, the shell and home page, updates,
+- [x] **Port everything.** All 429 channels, measured by `node scripts/unported.mjs`, including the 14 no page
+  calls any more (`open-modrinth-browser` opens the site in the browser). Done since phase 1: the instance pages, the shell and home page, updates,
   plugin styles, Discord presence, heads/skins/capes/friends, modpacks and CurseForge hand downloads, imports from
   other launchers, credits, loader builds, themes and fonts, the server manager (attached and detached, RCON), and the
   relay (sharing, UPnP, server resource packs merged and hosted, suggestions, friends seen, admin, theme signing, skin
@@ -46,8 +46,8 @@ started.
   imported account without a refresh token asked to sign in at once, a detached server was never reaped and looked
   alive for ever, and the Android build broke on a folder picker phones do not have; and the JavaScript's class reader
   gave up on every method holding a `long` constant, which is why the ghast was never in the mob list; and a snapshot
-  was given the newest Vanilla Tweaks line rather than the one of the release it leads to. Nothing the pages call is
-  left; fourteen channels no page calls were not ported.
+  was given the newest Vanilla Tweaks line rather than the one of the release it leads to. And `skin:add` stored a null
+  hash for every skin, because the JavaScript fetched the file path as if it were a URL.
 
 ## 0. Round 133
 

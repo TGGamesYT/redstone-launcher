@@ -198,5 +198,12 @@ Ported so far, by area:
   and an updater that moved an instance to the newest release at startup.
   The phone runs plugin styles only.
 
-Nothing that a page calls is left. Fourteen channels no page calls were
-not ported (scripts/unported.mjs lists them).
+- The fourteen channels no page calls any more (crates/redstone-core/src/ipc/older.rs
+  and the skins area): the one-format pack imports and CurseForge share codes, the
+  old server.properties editor, `download-file`, `get-instance-tab-file-info`,
+  `get-player`, `set-player-skin`, `mc:applySkin` and the first skin and cape list.
+  Two differences: `open-modrinth-browser` opens modrinth.com in the browser, since
+  the app's window does not load other sites, and `skin:add` hashes the file itself
+  (the JavaScript fetched the path as a URL, which always failed and stored null).
+
+All 429 channels are ported.

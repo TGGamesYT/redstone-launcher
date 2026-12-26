@@ -43,6 +43,7 @@ pub mod icons;
 pub mod models;
 pub mod appicon;
 pub mod packs;
+pub mod older;
 
 /// On a phone the game is not started here: the files are made ready, then
 /// this takes over (Amethyst, through the Android side of the app).
@@ -162,7 +163,7 @@ impl Backend {
         // computers a few seconds later (the relay's skin sync).
         let skin_change = matches!(channel, "skins:add" | "skins:remove" | "skins:reorder" | "skins:rename" | "skins:setVariant" | "skins:update" | "skins:reconcileMojang" | "skins:setMojangUrl");
         macro_rules! areas { ($($m:ident),*) => { $( if let Some(v) = Box::pin($m::invoke(self, channel, &a)).await? { if skin_change { relay::schedule_skin_sync(self); } return Ok(Some(v)); } )* } }
-        areas!(instance, local_files, shell, home, app, skins, modpacks, imports, extras, themes, servers, relay, server_more, eventserver, desktop, dev, remod, cloud, icons, models, appicon, packs);
+        areas!(instance, local_files, shell, home, app, skins, modpacks, imports, extras, themes, servers, relay, server_more, eventserver, desktop, dev, remod, cloud, icons, models, appicon, packs, older);
         let p = &self.paths;
         let v = match channel {
             "app:info" => json!({ "version": crate::VERSION, "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "mobile": self.mobile }),
@@ -254,7 +255,7 @@ impl Backend {
     /// `ipcRenderer.send`: fire and forget; answers come back as events.
     /// Returns whether the channel is one this backend has.
     pub fn send(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> bool {
-        if instance::send(self, channel, &a) || shell::send(self, channel, &a) || app::send(self, channel, &a) || relay::send(self, channel, &a) || desktop::send(self, channel, &a) { return true; }
+        if instance::send(self, channel, &a) || shell::send(self, channel, &a) || app::send(self, channel, &a) || relay::send(self, channel, &a) || desktop::send(self, channel, &a) || older::send(self, channel, &a) { return true; }
         let me = self.clone();
         let latest = channel == "get-profiles-latest";
         let p = &self.paths;
