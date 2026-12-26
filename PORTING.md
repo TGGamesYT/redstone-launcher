@@ -130,12 +130,21 @@ Ported so far, by area:
   from shulkr.com in a window of their own whose downloads go into the
   instance, and the schematics list. The window's downloads are not
   checked against the real site from here.
+- Mod development: a mod project read without running Gradle (loader,
+  version, run folder, mod id, icon, the Java it wants), an instance that is
+  a project and launches through its own Gradle's run task, dev mods swapped
+  in for each new build, building either, the project's git repository
+  (fetch, fast-forward pull, checkout, remotes, cloning) and signing in to
+  GitHub through GitHub CLI, Yarn names for crash logs, and remod (editing
+  an installed mod's or pack's manifest, icon and requirements; the TOML
+  edits are byte for byte the JavaScript's). Checked by cloning Fabric's
+  example mod and running its Gradle wrapper on Java 25 up to dependency
+  resolution, which Maven Central refused from the build machine (429).
 
 Not yet, by area, roughly in the order they are being done:
 
 1. Servers: e4mc.
 2. The launcher's icon editor.
-3. Cloud sync (Google Drive), Git and GitHub.
-4. Mod development (dev mods, Gradle builds, remod, deobfuscation), icon and
-   model rendering, the resource-pack tools.
+3. Cloud sync (Google Drive).
+4. Icon and model rendering, the resource-pack tools.
 5. Plugin scripts (updaters), which need a sandboxed hidden webview.

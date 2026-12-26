@@ -300,8 +300,13 @@ pub fn censor(line: &str) -> String {
 }
 
 pub fn stop(pid: u32) -> bool {
+    // A dev instance's Gradle leads its own process group, with the game in
+    // it: the whole group goes. Anything else is not a group leader.
     #[cfg(unix)]
-    { std::process::Command::new("kill").arg(pid.to_string()).status().map(|s| s.success()).unwrap_or(false) }
+    {
+        let group = std::process::Command::new("kill").args(["-TERM", "--", &format!("-{pid}")]).stderr(std::process::Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
+        group || std::process::Command::new("kill").arg(pid.to_string()).status().map(|s| s.success()).unwrap_or(false)
+    }
     #[cfg(windows)]
     { std::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).status().map(|s| s.success()).unwrap_or(false) }
 }

@@ -117,12 +117,32 @@ async fn mojang_runtime(runtimes: &Path, platform: &str, component: &str, on: Op
     java_in(&home).ok_or_else(|| anyhow!("the runtime has no java in it"))
 }
 
-async fn temurin(runtimes: &Path, major: u32) -> Result<PathBuf> {
-    let home = runtimes.join("temurin").join(major.to_string());
+/// A JDK of this major version (Gradle needs javac): the custom Java when it
+/// is one, else the launcher's own Temurin JDK, else one on the computer.
+pub async fn jdk(runtimes: &Path, major: u32, custom: Option<&str>) -> Result<PathBuf> {
+    let has_javac = |java: &Path| java.parent().map(|bin| bin.join(if cfg!(windows) { "javac.exe" } else { "javac" }).exists()).unwrap_or(false);
+    if let Some(c) = custom.filter(|c| !c.is_empty()) {
+        let p = PathBuf::from(c);
+        if p.exists() && major_of(&p) == Some(major) && has_javac(&p) { return Ok(p); }
+    }
+    match temurin_image(runtimes, major, "jdk").await {
+        Ok(p) => return Ok(p),
+        Err(e) => eprintln!("[java] Temurin JDK {major}: {e}"),
+    }
+    system_java(major).filter(|j| has_javac(j)).ok_or_else(|| anyhow!("No JDK {major} could be found or downloaded for this computer"))
+}
+
+/// The folder a java binary is the bin/ of.
+pub fn home_of(java: &Path) -> PathBuf { java.parent().and_then(|b| b.parent()).map(Path::to_path_buf).unwrap_or_default() }
+
+async fn temurin(runtimes: &Path, major: u32) -> Result<PathBuf> { temurin_image(runtimes, major, "jre").await }
+
+async fn temurin_image(runtimes: &Path, major: u32, image: &str) -> Result<PathBuf> {
+    let home = if image == "jre" { runtimes.join("temurin").join(major.to_string()) } else { runtimes.join(format!("temurin-{image}")).join(major.to_string()) };
     if let Some(j) = java_in(&home) { if home.join(".complete").exists() { return Ok(j); } }
     let os = match std::env::consts::OS { "macos" => "mac", "windows" => "windows", "linux" => "linux", o => bail!("no Temurin for {o}") };
     let arch = match std::env::consts::ARCH { "x86_64" => "x64", "aarch64" => "aarch64", "x86" => "x86-32", "arm" => "arm", a => bail!("no Temurin for {a}") };
-    let url = format!("https://api.adoptium.net/v3/binary/latest/{major}/ga/{os}/{arch}/jre/hotspot/normal/eclipse");
+    let url = format!("https://api.adoptium.net/v3/binary/latest/{major}/ga/{os}/{arch}/{image}/hotspot/normal/eclipse");
     let r = http::CLIENT.get(&url).send().await?;
     if !r.status().is_success() { bail!("Temurin {major}: HTTP {}", r.status()); }
     let bytes = r.bytes().await?;
