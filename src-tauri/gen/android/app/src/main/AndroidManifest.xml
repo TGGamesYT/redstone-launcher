@@ -42,6 +42,36 @@
         <activity android:name=".SiteActivity" android:exported="false"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode" />
 
+        <!-- Java for servers and mod-loader installers, in processes of
+             their own (JavaRun.kt): Java cannot be started as a program here. -->
+        <activity android:name=".JavaRun1" android:process=":java1" android:exported="false"
+            android:taskAffinity="com.redstonelauncher.app.java1" android:excludeFromRecents="true"
+            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode" />
+        <service android:name=".JavaKeep1" android:process=":java1" android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs a Minecraft server the user started, which keeps running while the launcher is in the background." />
+        </service>
+        <activity android:name=".JavaRun2" android:process=":java2" android:exported="false"
+            android:taskAffinity="com.redstonelauncher.app.java2" android:excludeFromRecents="true"
+            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode" />
+        <service android:name=".JavaKeep2" android:process=":java2" android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs a Minecraft server the user started, which keeps running while the launcher is in the background." />
+        </service>
+        <activity android:name=".JavaRun3" android:process=":java3" android:exported="false"
+            android:taskAffinity="com.redstonelauncher.app.java3" android:excludeFromRecents="true"
+            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode" />
+        <service android:name=".JavaKeep3" android:process=":java3" android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs a Minecraft server the user started, which keeps running while the launcher is in the background." />
+        </service>
+
         <!-- The home-screen widgets: the home page's segments (Widgets.kt). -->
         <receiver android:name=".RecentWidget" android:label="@string/widget_recent_name" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

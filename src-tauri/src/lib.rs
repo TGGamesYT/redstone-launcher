@@ -103,6 +103,12 @@ impl redstone_core::ui::Ui for TauriUi {
         if let Some(h) = self.0.try_state::<android::Home>() { h.widgets(dir); }
         let _ = dir;
     }
+    fn run_java(&self, dir: &std::path::Path, args: &[String], major: u32, ram_mb: u64) -> Result<u32, String> {
+        #[cfg(target_os = "android")]
+        if let Some(h) = self.0.try_state::<android::Handle>() { return h.run_java(dir, args, major, ram_mb); }
+        let _ = (dir, args, major, ram_mb);
+        Err("Not on this system".into())
+    }
     fn pin_shortcut(&self, id: &str, label: &str, link: &str, png: Option<&[u8]>) -> Result<(), String> {
         #[cfg(target_os = "android")]
         if let Some(h) = self.0.try_state::<android::Home>() { return h.pin(id, label, link, png); }

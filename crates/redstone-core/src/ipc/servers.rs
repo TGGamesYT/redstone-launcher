@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 /// The Java a Minecraft version needs, downloaded if need be.
 pub async fn java_for(b: &Backend, version: &str) -> PathBuf {
+    if b.servers.has_runner() { return crate::servers::phone_java(crate::servers::java_major(version).await); }
     let r: Result<PathBuf> = async {
         let m: Value = crate::http::get_json("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json").await?;
         let url = m["versions"].as_array().into_iter().flatten().find(|v| v["id"] == version).and_then(|v| v["url"].as_str()).ok_or_else(|| anyhow!("no such version"))?.to_string();

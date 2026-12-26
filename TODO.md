@@ -9,6 +9,40 @@ started.
 
 ---
 
+## 0. Round 136 (tauri branch): the phone
+
+"Phone can skip dev stuff and auto update, but it can have shortcuts, widgets like the home page's segments, the
+folder picker, and every other feature, in a phone layout that keeps the desktop's structure."
+
+- [x] **The desktop's pages, laid out for a phone.** The phone had pages of its own (`frontend/mobile/`) with a small
+  part of the launcher in them. It now shows the desktop's pages, with `phone.css` on top: the sidebar becomes a
+  bar along the bottom, the top bar is compact, dialogs fill the screen and lists go to one column. Checked at
+  Pixel 7 size: home, instances and each instance tab, the mod browser (its filters fold under a button so the
+  results come first), servers and each server tab, skins, settings, welcome, and the new-instance, new-server,
+  server-settings and account dialogs. The developer settings and the update controls are hidden, and the backend
+  keeps both off.
+- [x] **File, folder and save pickers.** Android's own pickers: picked files are copied where the backend can read
+  them, a folder is its real path (with access to all files), and a saved file is written to where it was saved
+  once the backend is done with it.
+- [x] **Shortcuts.** "Create shortcut" on an instance or a server pins one to the home screen, with its icon, opening
+  the same `redstonelauncher://` link a desktop shortcut does.
+- [x] **Widgets.** Continue playing, News, the player, play time and friends, from the home page's segments, kept
+  up to date by the backend in the theme's colours.
+- [x] **Plugins.** Plugin scripts (updaters) run in a Web Worker with no network of its own, asking the backend for
+  their plugin's hosts only, as the desktop's separate webview does. (A frame could not be used: Android's webview
+  gives every frame the app's commands.)
+- [x] **shulkr and the admin panel.** shulkr opens in a window of its own inside the app, and what it downloads goes
+  to the schematics as on the desktop; the admin panel opens as a page.
+- [x] **Servers.** A phone cannot start Java as a program, so a server (and a Forge or NeoForge installer) runs on
+  Amethyst's Java in a process of the app's own, kept running by a notification with a Stop button. The backend
+  follows it the way it follows a server left running by the desktop launcher: its log as it is written, its
+  commands over RCON. Up to three at a time.
+- [x] **"Open folder".** No other app can open the app's own folders on a phone, so it opens the page's Files tab.
+
+Not checked on a phone: none of the Android side (pickers, shortcuts, widgets, Java for servers) could be run here,
+only built. The pages were checked in a desktop browser made to act as a phone, and the backend's server path with a
+stand-in for Java.
+
 ## 0. Round 135 (tauri branch)
 
 - [x] **Nothing works: the instance lists, opening an instance, the skins page stuck loading, `[TAURI] Couldn't find

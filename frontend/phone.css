@@ -154,3 +154,11 @@ html.phone #devModsSection { display: none !important; }
 /* The welcome pages' window buttons: there is no window. */
 html.phone .wl-bar button { display: none !important; }
 html.phone .wl-bar { height: env(safe-area-inset-top, 0px); flex-basis: env(safe-area-inset-top, 0px); }
+
+/* The mod browser: its filters fold under a button (modrinth.html), so the
+   results start near the top. */
+html.phone .phone-only { display: inline-flex !important; }
+html.phone #filterRow:not(.open) { display: none !important; }
+html.phone #filterToggle { position: relative; }
+html.phone #filterToggle.open { background: var(--accent-color, #e53935); }
+html.phone #filterToggle.set::after { content: ""; position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-color, #e53935); box-shadow: 0 0 0 2px var(--menu-bg); }

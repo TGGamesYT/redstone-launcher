@@ -12,7 +12,12 @@ pub fn send(b: &Arc<Backend>, ch: &str, a: &[Value]) -> bool {
     let o = arg(a, 0);
     let root_of = |id: &str| profiles::get(p, id).map(|x| profiles::root_of(p, &x)).unwrap_or_else(|| p.clients().join(id));
     let open = |dir: std::path::PathBuf| { let _ = std::fs::create_dir_all(&dir); b.ui.open_path(&dir); };
+    // A phone cannot show the app's own folders in another app: the page's
+    // Files tab is the folder there.
+    let files_tab = |client: bool, id: &str| b.show_in_shell(&if client { format!("instances.html?i={}&tab=files", urlencoding::encode(id)) } else { format!("server.html?srv={}&tab=files", urlencoding::encode(id)) });
     match ch {
+        "open-folder" if b.mobile => files_tab(o["isClient"].as_bool().unwrap_or(false), &s(&o["id"])),
+        "open-instance-folder" if b.mobile => files_tab(true, &s(&o["profileId"])),
         "open-folder" => {
             let sub = s(&o["sub"]);
             let base = if o["isClient"].as_bool().unwrap_or(false) { root_of(&s(&o["id"])) } else { b.server_root(&s(&o["id"])) };

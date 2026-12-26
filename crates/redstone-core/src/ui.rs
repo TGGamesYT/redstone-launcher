@@ -22,6 +22,9 @@ pub trait Ui: Send + Sync {
     /// The home-screen widgets' data was written again (a phone redraws them).
     fn widgets_changed(&self, _dir: &std::path::Path) {}
     /// A shortcut on the phone's home screen that opens `link`.
+    /// Runs `java <args>` in `dir` (a phone, where Java is part of the app
+    /// and cannot be started as a program): the process id, or why not.
+    fn run_java(&self, _dir: &std::path::Path, _args: &[String], _major: u32, _ram_mb: u64) -> Result<u32, String> { Err("Not on this system".into()) }
     fn pin_shortcut(&self, _id: &str, _label: &str, _link: &str, _png: Option<&[u8]>) -> Result<(), String> { Err("Not on this system".into()) }
     /// A folder or file in the system's file manager / default app.
     fn open_path(&self, path: &std::path::Path) -> bool;

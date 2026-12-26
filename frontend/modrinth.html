@@ -102,6 +102,8 @@
       <!-- Install straight into an instance: pick one and the page becomes
            that instance's install page, the same as opening it from the
            instance's own tabs. -->
+      <!-- A phone: the filters fold away under this, the results first. -->
+      <button id="filterToggle" class="api-toggle phone-only" title="Filters"><i class="material-icons">tune</i></button>
       <button id="pickTarget" class="api-toggle target-btn" title="Install into an instance"><i class="material-icons">input</i><span class="target-name"></span></button>
     </div>
 
@@ -162,6 +164,23 @@
   </div>
 
   <ul id="modrinthResults"></ul>
+  <script>
+    // A phone: the filters open from #filterToggle, which is marked while any
+    // of them is away from its first choice.
+    (() => {
+      const row = document.getElementById('filterRow'), btn = document.getElementById('filterToggle');
+      if (!row || !btn) return;
+      btn.addEventListener('click', () => { row.classList.toggle('open'); btn.classList.toggle('open', row.classList.contains('open')); });
+      const mark = () => {
+        const set = [...row.querySelectorAll('select')].some(s => s.offsetParent !== null && s.selectedIndex > 0)
+          || [...row.querySelectorAll('input[type=checkbox]')].some(c => c.checked);
+        btn.classList.toggle('set', set);
+      };
+      row.addEventListener('change', mark);
+      document.getElementById('clearFilters')?.addEventListener('click', () => setTimeout(mark, 0));
+      new MutationObserver(mark).observe(row, { childList: true, subtree: true });
+    })();
+  </script>
 
   <script>
     const { ipcRenderer } = require('electron');

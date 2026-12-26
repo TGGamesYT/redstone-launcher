@@ -59,6 +59,16 @@ impl Files {
     }
 }
 
+impl Handle {
+    /// `java <args>` in `dir`, run by Amethyst's Java in a process of its own
+    /// (JavaRun.kt): a server, or a Forge/NeoForge installer. Its process id.
+    pub fn run_java(&self, dir: &std::path::Path, args: &[String], major: u32, ram_mb: u64) -> Result<u32, String> {
+        let title = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let v = self.0.run_mobile_plugin::<Value>("runJava", json!({ "dir": dir, "args": args, "major": major, "ram": ram_mb, "title": title })).map_err(|e| e.to_string())?;
+        v["pid"].as_u64().map(|p| p as u32).ok_or_else(|| "Java did not start".to_string())
+    }
+}
+
 /// The home screen (HomeScreenPlugin.kt): pinned shortcuts, and the widgets.
 pub struct Home(pub PluginHandle<Wry>, pub std::path::PathBuf);
 

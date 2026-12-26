@@ -114,8 +114,13 @@ impl Backend {
         let plugins = crate::plugins::Plugins::new(paths.data.join("plugins"));
         plugins.load(&store.get("pluginsDisabled").and_then(|v| serde_json::from_value::<Vec<String>>(v).ok()).unwrap_or_default());
         let heads = crate::heads::Heads::new(&paths.data, emit.clone());
-        Arc::new_cyclic(|me| Self { me: me.clone(), presence, plugins, heads, skins: Default::default(), gender: crate::gender::Gender::new(&paths.data), modpacks: Default::default(), manual: crate::curse_manual::Manual::new(paths.clone(), emit.clone()), lan: Default::default(), servers: crate::servers::Servers::new(&paths.data, emit.clone()), relay: Default::default(), events: Default::default(), dev: Default::default(), remod: Default::default(), cloud: Default::default(), icons: Default::default(), models: Default::default(), appicon: Default::default(), packs: Default::default(), ui_activity: Mutex::new(("In launcher".into(), "Idle".into())), paths, store, emit, running: Arc::new(Running::default()), life: Default::default(), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(), pending_nav: Default::default(), allow_cracked: AtomicBool::new(false),
-            launching: Mutex::new(HashMap::new()), qr: Mutex::new(None) })
+        let b = Arc::new_cyclic(|me| Self { me: me.clone(), presence, plugins, heads, skins: Default::default(), gender: crate::gender::Gender::new(&paths.data), modpacks: Default::default(), manual: crate::curse_manual::Manual::new(paths.clone(), emit.clone()), lan: Default::default(), servers: crate::servers::Servers::new(&paths.data, emit.clone()), relay: Default::default(), events: Default::default(), dev: Default::default(), remod: Default::default(), cloud: Default::default(), icons: Default::default(), models: Default::default(), appicon: Default::default(), packs: Default::default(), ui_activity: Mutex::new(("In launcher".into(), "Idle".into())), paths, store, emit, running: Arc::new(Running::default()), life: Default::default(), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(), pending_nav: Default::default(), allow_cracked: AtomicBool::new(false),
+            launching: Mutex::new(HashMap::new()), qr: Mutex::new(None) });
+        if b.mobile {
+            let ui = b.ui.clone();
+            b.servers.set_runner(Arc::new(move |dir, args, major, ram| ui.run_java(dir, args, major, ram)));
+        }
+        b
     }
 
     pub fn launching_empty(&self) -> bool { self.launching.lock().is_empty() }

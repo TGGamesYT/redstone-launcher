@@ -7,7 +7,10 @@ import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.Plugin
+import app.tauri.plugin.JSObject
 import net.kdt.pojavlaunch.Architecture
+import net.kdt.pojavlaunch.JMinecraftVersionList
+import net.kdt.pojavlaunch.multirt.MultiRTUtils
 import net.kdt.pojavlaunch.MainActivity
 import net.kdt.pojavlaunch.NewJREUtil
 import net.kdt.pojavlaunch.PojavApplication
@@ -44,6 +47,15 @@ class LaunchArgs {
     var account: GameAccount = GameAccount()
 }
 
+@InvokeArg
+class RunJavaArgs {
+    var dir: String = ""
+    var args: Array<String> = arrayOf()
+    var major: Int = 21
+    var ram: Int = 2048
+    var title: String = ""
+}
+
 /**
  * Hands a game the Rust backend has made ready to Amethyst (the continuation
  * of PojavLauncher, built into this app), which runs it: its Java for
@@ -63,6 +75,62 @@ class AmethystPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject(e.message ?: e.toString())
             }
         }.start()
+    }
+
+    /** `java <args>` in a folder, in a process of its own (JavaRun.kt): its process id. */
+    @Command
+    fun runJava(invoke: Invoke) {
+        val a = invoke.parseArgs(RunJavaArgs::class.java)
+        Thread {
+            try {
+                val ctx = activity.applicationContext
+                prepare()
+                val runtime = javaFor(a.major)
+                val slot = JavaRun.freeSlot(ctx) ?: throw IllegalStateException("Three servers are running already")
+                val pidFile = JavaRun.pidFile(ctx, slot)
+                pidFile.delete()
+                activity.startActivity(Intent(activity, JavaRun.activityFor(slot))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra("dir", a.dir).putExtra("args", a.args).putExtra("runtime", runtime)
+                    .putExtra("ram", a.ram).putExtra("title", a.title))
+                val deadline = System.currentTimeMillis() + 30_000
+                var pid: Int? = null
+                while (pid == null && System.currentTimeMillis() < deadline) {
+                    Thread.sleep(150)
+                    pid = pidFile.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()
+                }
+                if (pid == null) throw IllegalStateException("Java did not start")
+                invoke.resolve(JSObject().put("pid", pid))
+            } catch (e: Throwable) {
+                invoke.reject(e.message ?: e.toString())
+            }
+        }.start()
+    }
+
+    private fun prepare() {
+        val ctx = activity.applicationContext
+        LauncherPreferences.loadPreferences(ctx)
+        Tools.DEVICE_ARCHITECTURE = Architecture.getDeviceArchitecture()
+        AsyncAssetManager.unpackRuntime(ctx.assets)
+        AsyncAssetManager.unpackSingleFiles(ctx)
+        AsyncAssetManager.unpackComponents(ctx)
+        waitForAmethyst()
+    }
+
+    // The Java (of those Amethyst carries or has fetched) nearest above a major
+    // version. Amethyst chooses it for the current game profile, so that
+    // profile's own choice is put back after.
+    private fun javaFor(major: Int): String {
+        LauncherProfiles.load()
+        val before = LauncherProfiles.getCurrentProfile().javaDir
+        val v = JMinecraftVersionList.Version()
+        v.javaVersion = JMinecraftVersionList.JavaVersionInfo().also { it.component = "java-runtime"; it.majorVersion = major }
+        val ok = NewJREUtil.installNewJreIfNeeded(activity, v)
+        LauncherProfiles.load()
+        LauncherProfiles.getCurrentProfile().javaDir = before
+        LauncherProfiles.write()
+        if (!ok) throw IllegalStateException("Amethyst has no Java $major on this phone")
+        return MultiRTUtils.getNearestJreName(major) ?: throw IllegalStateException("Amethyst has no Java $major on this phone")
     }
 
     private fun start(a: LaunchArgs) {

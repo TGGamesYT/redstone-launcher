@@ -11,4 +11,6 @@
     <string name="widget_playtime_name">Play time</string>
     <string name="widget_friends_desc">Which of your friends are online.</string>
     <string name="widget_friends_name">Friends</string>
+    <string name="javarun_running">Running %1$s</string>
+    <string name="javarun_stop">Stop</string>
 </resources>

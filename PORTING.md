@@ -37,6 +37,14 @@ runs. It builds the release's source as a library module (`:amethyst`), and
 takes from the release's APK the parts Amethyst's own CI builds separately:
 its launcher natives and its bundled Java.
 
+What the desktop starts as a program, the phone runs inside the app. A
+server or a Forge/NeoForge installer runs on Amethyst's Java in a process of
+its own (`JavaRun.kt`, three slots, each kept alive by a notification); the
+backend gets its process id and follows it like a server left running by
+the desktop launcher (its log, RCON). Shortcuts, widgets, the pickers and
+shulkr's window are in `HomeScreenPlugin.kt`, `Widgets.kt`, `FilesPlugin.kt`
+and `SiteActivity.kt`. The phone has no developer tools and no self-update.
+
 ## Building
 
 Desktop needs Node (build time only), Rust from https://rustup.rs and,
@@ -197,7 +205,9 @@ Ported so far, by area:
   schedules. Checked in the running app with a plugin that tried to get
   out (a direct fetch, the app's own commands, another host: all refused)
   and an updater that moved an instance to the newest release at startup.
-  The phone runs plugin styles only.
+  On the phone a plugin's script runs in a Web Worker instead, with fetch
+  and the rest taken away; it asks the backend, which only reaches the
+  hosts that plugin lists.
 
 - The fourteen channels no page calls any more (crates/redstone-core/src/ipc/older.rs
   and the skins area): the one-format pack imports and CurseForge share codes, the
