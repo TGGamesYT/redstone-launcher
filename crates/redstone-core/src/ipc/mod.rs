@@ -51,6 +51,7 @@ pub struct Backend {
     pub runs: crate::runs::Runs,
     /// One servers.dat write at a time (a status ping can add an icon while the page edits the list).
     pub servers_lock: tokio::sync::Mutex<()>,
+    pub activities: crate::activity::Activities,
     launching: Mutex<HashMap<String, Value>>,
     qr: Mutex<Option<Arc<AtomicBool>>>,
 }
@@ -65,7 +66,7 @@ impl Backend {
 
     pub fn with_ui(paths: Paths, emit: SharedEmitter, handoff: Option<Arc<dyn GameHandoff>>, ui: Arc<dyn crate::ui::Ui>, mobile: bool) -> Arc<Self> {
         let store = Store::new(paths.config());
-        Arc::new(Self { paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(),
+        Arc::new(Self { paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(),
             launching: Mutex::new(HashMap::new()), qr: Mutex::new(None) })
     }
 
@@ -78,7 +79,10 @@ impl Backend {
     pub fn server_root(&self, name: &str) -> std::path::PathBuf { self.paths.data.join("servers").join(name) }
 
     fn players_updated(&self) { self.emit.emit("players-updated", Value::Array(accounts::load(&self.paths))); }
-    fn profiles_updated(&self) { self.emit.emit("profiles-updated", Value::Array(profiles::load(&self.paths))); }
+    pub fn profiles_updated(self: &Arc<Self>) {
+        let me = self.clone();
+        tokio::spawn(async move { me.emit.emit("profiles-updated", Value::Array(profiles::sorted(&me.paths).await)); });
+    }
     fn select_player(&self, id: Value) { let _ = self.store.set("selectedPlayerId", id.clone()); self.emit.emit("selected-player-changed", id); }
 
     /// `ipcRenderer.invoke`. `Ok(None)`: not a channel this backend has yet.
@@ -99,7 +103,7 @@ impl Backend {
                 self.store.get(&k).unwrap_or(Value::Null)
             }
             "get-profile-by-id" => profiles::get(p, &s(&arg(&a, 0))).unwrap_or(Value::Null),
-            "get-profiles-list" => Value::Array(profiles::short_list(p)),
+            "get-profiles-list" => Value::Array(profiles::sorted(p).await.iter().map(|x| json!({ "id": x["id"], "name": x["name"], "version": x["version"], "loader": x["loader"] })).collect()),
             "get-running-instances" => self.running.snapshot(),
             "get-launching-instances" => Value::Array(self.launching.lock().values().cloned().collect()),
             "stop-instance-by-pid" => json!(launch::stop(arg(&a, 0).as_u64().unwrap_or(0) as u32)),
@@ -114,7 +118,7 @@ impl Backend {
                 list.sort_by_key(|x| order.iter().position(|o| accounts::same_id(o, &x["id"])).unwrap_or(usize::MAX));
                 accounts::save(p, &list)?; self.players_updated(); json!({ "success": true })
             }
-            "activity:list" => json!([]),
+            "activity:list" => self.activities.list(),
             "versions:list" => versions::manifest().await?,
             "loaders:versions" => {
                 let o = arg(&a, 0);
@@ -151,7 +155,11 @@ impl Backend {
                     profiles::get(p, &id).map(|x| profiles::root_of(p, &x)).unwrap_or_else(|| p.clients().join(&id))
                 };
                 match modrinth::download_into(&base, o["projectType"].as_str().unwrap_or("mod"), server, &s(&o["fileUrl"]), None).await {
-                    Ok(path) => json!({ "success": true, "path": path, "replaced": [] }),
+                    Ok(path) => {
+                        let kind = o["projectType"].as_str().unwrap_or("mod");
+                        let replaced = if kind == "mod" || kind == "plugin" { crate::content::replace_same_mod_id(path.parent().unwrap(), &path.file_name().unwrap().to_string_lossy()) } else { vec![] };
+                        json!({ "success": true, "path": path, "replaced": replaced })
+                    }
                     Err(e) => json!({ "success": false, "error": e.to_string() }),
                 }
             }
@@ -173,13 +181,16 @@ impl Backend {
     /// `ipcRenderer.send`: fire and forget; answers come back as events.
     /// Returns whether the channel is one this backend has.
     pub fn send(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> bool {
+        if instance::send(self, channel, &a) { return true; }
         let me = self.clone();
+        let latest = channel == "get-profiles-latest";
         let p = &self.paths;
         match channel {
             "get-profiles" | "get-profiles-latest" => {
-                let mut list = profiles::load(p);
-                if channel == "get-profiles-latest" { list.sort_by_key(|x| -x["lastUsed"].as_i64().unwrap_or(0)); }
-                self.emit.emit("profiles-list", Value::Array(list));
+                tokio::spawn(async move {
+                    let list = if latest { profiles::sort_by(profiles::load(&me.paths), "lastused-desc", &[]).await } else { profiles::sorted(&me.paths).await };
+                    me.emit.emit("profiles-list", Value::Array(list));
+                });
             }
             "create-profile" => match profiles::create(p, &arg(&a, 0)) {
                 Ok(np) => { self.profiles_updated(); self.emit.emit("profile-created", np); }
@@ -207,6 +218,7 @@ impl Backend {
                 Err(e) => self.emit.emit("login-error", json!(e.to_string())),
             },
             "get-players" => self.emit.emit("players-list", Value::Array(accounts::load(p))),
+            "activity:report" => self.activities.report(&arg(&a, 0), &self.emit),
             "login-microsoft-qr" | "login-microsoft" => { tokio::spawn(async move { me.qr_login().await }); }
             "cancel-qr-login" => { if let Some(f) = self.qr.lock().take() { f.store(true, Ordering::SeqCst); } }
             "launch-profile" => { let o = arg(&a, 0); tokio::spawn(async move { me.launch(o).await }); }

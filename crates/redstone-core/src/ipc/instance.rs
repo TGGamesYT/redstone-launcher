@@ -6,6 +6,31 @@ use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+/// `ipcRenderer.send` channels of the instance page.
+pub fn send(b: &Arc<Backend>, ch: &str, a: &[Value]) -> bool {
+    let p = &b.paths;
+    let o = arg(a, 0);
+    let root_of = |id: &str| profiles::get(p, id).map(|x| profiles::root_of(p, &x)).unwrap_or_else(|| p.clients().join(id));
+    let open = |dir: std::path::PathBuf| { let _ = std::fs::create_dir_all(&dir); b.ui.open_path(&dir); };
+    match ch {
+        "open-folder" => {
+            let sub = s(&o["sub"]);
+            let base = if o["isClient"].as_bool().unwrap_or(false) { root_of(&s(&o["id"])) } else { b.server_root(&s(&o["id"])) };
+            if let Some(d) = super::fsbrowse::safe_path(&base, &sub) { open(d); }
+        }
+        "open-instance-folder" => { if let Some(d) = super::fsbrowse::safe_path(&root_of(&s(&o["profileId"])), &s(&o["sub"])) { open(d); } }
+        "open-folder-path" => {
+            let p = std::path::PathBuf::from(s(&o["pather"]));
+            let is_png = p.extension().map(|e| e.eq_ignore_ascii_case("png")).unwrap_or(false);
+            let target = if (p.is_file() && !is_png) || (!p.exists() && p.extension().is_some() && !is_png) { p.parent().map(|x| x.to_path_buf()).unwrap_or(p) } else { p };
+            if !target.exists() { let _ = std::fs::create_dir_all(&target); }
+            b.ui.open_path(&target);
+        }
+        _ => return false,
+    }
+    true
+}
+
 pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Value>> {
     let p = &b.paths;
     let o = arg(a, 0);
@@ -81,6 +106,93 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
                 json!({ "modrinth": ["P7dR8mSH"], "curseforge": [306612] })
             } else { json!({ "modrinth": [], "curseforge": [] }) }
         }
+        // ── the list's order ──
+        "sort-instances" => {
+            if let Some(m) = o["mode"].as_str() { profiles::set_sort(p, m, o.get("order")); }
+            json!(profiles::sorted(p).await)
+        }
+        "get-sort-mode" => json!(profiles::sort_settings(p).0),
+
+        // ── folders and what is in them ──
+        "check-instance-tab" => {
+            let tab = s(&o["tab"]);
+            let dir = profiles::root_of(p, &prof()?).join(&tab);
+            json!(dir.is_dir() && (tab == "servers" || std::fs::read_dir(&dir).map(|mut r| r.next().is_some()).unwrap_or(false)))
+        }
+        "get-instance-tab-files" => {
+            let dir = profiles::root_of(p, &prof()?).join(s(&o["tab"]));
+            json!(std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.to_lowercase() != "mods.json").collect::<Vec<_>>())
+        }
+        "instance:features" => match prof() { Ok(x) => content::features(&profiles::root_of(p, &x)), Err(_) => json!({ "shaderMod": null, "schematicMod": null, "shaderpacks": false, "schematics": false }) },
+        "instance:installHelperMod" => match prof() {
+            Ok(x) => content::install_helper(&profiles::root_of(p, &x), &s(&o["kind"]), x["loader"].as_str().unwrap_or("vanilla"), x["version"].as_str().unwrap_or("")).await,
+            Err(_) => json!({ "success": false, "error": "No such instance" }),
+        },
+
+        // ── what it is, at a glance ──
+        "instance:summary" => match prof() { Ok(x) => summary(b, &x), Err(_) => json!({ "success": false, "error": "No such instance" }) },
+        "instance:fingerprint" => {
+            use sha1::Digest;
+            let root = profiles::get(p, &s(&o["profileId"])).map(|x| profiles::root_of(p, &x)).unwrap_or_default();
+            let mut parts = vec![];
+            for sub in ["mods", "resourcepacks", "shaderpacks", "saves", "datapacks", "screenshots"] {
+                let Ok(rd) = std::fs::read_dir(root.join(sub)) else { parts.push(format!("{sub}:-")); continue };
+                let mut names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+                names.sort();
+                for n in names {
+                    match std::fs::metadata(root.join(sub).join(&n)) {
+                        Ok(m) => parts.push(format!("{sub}/{n}:{}:{}", m.len(), m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis()).unwrap_or(0))),
+                        Err(_) => parts.push(format!("{sub}/{n}:?")),
+                    }
+                }
+            }
+            for f in ["servers.dat", "options.txt"] {
+                match std::fs::metadata(root.join(f)) {
+                    Ok(m) => parts.push(format!("{f}:{}:{}", m.len(), m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis()).unwrap_or(0))),
+                    Err(_) => parts.push(format!("{f}:-")),
+                }
+            }
+            json!(hex::encode(sha1::Sha1::digest(parts.join("\n").as_bytes())))
+        }
+        "profile:renamedFor" => {
+            let mut after = o["after"].clone();
+            if !after.is_object() { after = json!({}); }
+            after["name"] = o["name"].clone();
+            json!(crate::migrate::renamed_for_change(&o["before"], &after))
+        }
+
+        // ── moving it to another version ──
+        "change-instance-version" => change_version(b, &s(&o["profileId"]), &s(&o["newVersion"]), true).await,
+        "scan-instance-toupdate" => match prof() {
+            Ok(x) => json!({ "success": true, "report": crate::migrate::scan_toupdate(&profiles::root_of(p, &x), x["version"].as_str().unwrap_or(""), x["loader"].as_str().unwrap_or("vanilla")).await }),
+            Err(_) => json!({ "success": false, "error": "Instance not found" }),
+        },
+        "mods:fixIssue" => {
+            let id = s(&o["profileId"]);
+            let r = if s(&o["action"]) == "auto" { crate::migrate::auto_fix(p, &id, &o["issue"]).await }
+                else { crate::migrate::fix(p, &id, &o["issue"], &s(&o["action"]), o["target"].as_str().unwrap_or("mod")).await };
+            b.emit.emit("mods-changed", json!({ "type": "instance", "id": o["profileId"] }));
+            r
+        }
+        "instance:copyFrom" => copy_from(b, &s(&o["fromId"]), &s(&o["toId"]), &o["keep"]),
+
+        // ── exporting ──
+        "export:parts" => crate::export::parts(),
+        "export:defaultDir" => json!(dirs::download_dir().or_else(dirs::home_dir)),
+        "export:pickDir" => json!(b.ui.pick("Where should the export be saved?", &[], false, true).into_iter().next()),
+        "export-instance" => {
+            let r = async {
+                let pr = prof()?;
+                let include: Vec<String> = o["include"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+                let out = o["destDir"].as_str().filter(|d| !d.trim().is_empty()).map(std::path::PathBuf::from)
+                    .or_else(dirs::download_dir).or_else(dirs::home_dir).unwrap_or_default();
+                let emit = b.emit.clone();
+                crate::export::export(&pr, &profiles::root_of(p, &pr), o["format"].as_str().unwrap_or("modrinth"), &include, &out,
+                    |label, done, total| emit.emit("export-progress", json!({ "label": label, "done": done, "total": total }))).await
+            }.await;
+            r.unwrap_or_else(|e| json!({ "success": false, "error": e.to_string() }))
+        }
+
         // ── its multiplayer list ──
         "get-instance-servers" => {
             let pr = prof()?;
@@ -338,4 +450,155 @@ pub fn import_world(root: &std::path::Path, src: &std::path::Path) -> Value {
 /// The tab a kind of content is listed in, and back.
 pub fn tab_kind(tab: &str) -> String {
     match tab { "mods" => "mod", "resourcepacks" => "resourcepack", "shaderpacks" => "shader", "datapacks" => "datapack", t => t }.to_string()
+}
+
+/// How big a folder is, giving up past a number of files.
+pub fn folder_bytes(dir: &std::path::Path, limit: usize) -> (u64, bool) {
+    let (mut total, mut seen) = (0u64, 0usize);
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            match e.file_type() { Ok(t) if t.is_dir() => stack.push(e.path()), Ok(t) if t.is_file() => total += e.metadata().map(|m| m.len()).unwrap_or(0), _ => {} }
+            seen += 1;
+            if seen > limit { return (total, true); }
+        }
+    }
+    (total, false)
+}
+
+fn summary(b: &Backend, x: &Value) -> Value {
+    let p = &b.paths;
+    let root = profiles::root_of(p, x);
+    let ls = |d: &str| -> Vec<std::fs::DirEntry> { std::fs::read_dir(root.join(d)).map(|r| r.flatten().collect()).unwrap_or_default() };
+    let name = |e: &std::fs::DirEntry| e.file_name().to_string_lossy().to_lowercase();
+    let cnt = |d: &str, f: &dyn Fn(&std::fs::DirEntry) -> bool| ls(d).iter().filter(|e| f(e)).count();
+    let isdir = |e: &std::fs::DirEntry| e.path().is_dir();
+    let content = json!({
+        "mods": cnt("mods", &|e| name(e).ends_with(".jar") && !isdir(e)),
+        "modsOff": cnt("mods", &|e| name(e).ends_with(".jar.disabled")),
+        "waiting": cnt("mods", &|e| name(e).ends_with(".toupdate")) + cnt("resourcepacks", &|e| name(e).ends_with(".toupdate")),
+        "resourcepacks": cnt("resourcepacks", &|e| isdir(e) || name(e).ends_with(".zip")),
+        "shaderpacks": cnt("shaderpacks", &|e| isdir(e) || name(e).ends_with(".zip")),
+        "worlds": cnt("saves", &|e| isdir(e)),
+        "screenshots": cnt("screenshots", &|e| { let n = name(e); n.ends_with(".png") || n.ends_with(".jpg") || n.ends_with(".jpeg") }),
+        "schematics": cnt("schematics", &|e| !isdir(e)),
+    });
+    let mut parts = serde_json::Map::new();
+    for d in ["mods", "saves", "resourcepacks", "shaderpacks", "screenshots", "config", "logs"] { parts.insert(d.into(), json!(folder_bytes(&root.join(d), 200_000).0)); }
+    let (size, partial) = folder_bytes(&root, 200_000);
+    let mut worlds: Vec<Value> = ls("saves").into_iter().filter(|e| isdir(e)).map(|e| {
+        let folder = e.file_name().to_string_lossy().into_owned();
+        let (mut wname, mut last, mut mode) = (folder.clone(), json!(0), Value::Null);
+        match std::fs::read(e.path().join("level.dat")).map_err(anyhow::Error::from).and_then(|bb| crate::nbt::parse(&bb)) {
+            Ok((v, _, _)) => { let d = crate::nbt::simplify(&v)["Data"].clone(); if let Some(n) = d["LevelName"].as_str() { wname = n.into(); } last = d["LastPlayed"].clone(); mode = d["GameType"].clone(); }
+            Err(_) => { last = json!(e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)); }
+        }
+        let ic = e.path().join("icon.png");
+        json!({ "folder": folder, "name": wname, "last": last, "mode": mode, "icon": if ic.exists() { json!(crate::paths::file_url(&ic)) } else { Value::Null } })
+    }).collect();
+    worlds.sort_by(|a, b| b["last"].as_i64().cmp(&a["last"].as_i64()));
+    worlds.truncate(3);
+    let mtime = |e: &std::fs::DirEntry| e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0);
+    let shot = ls("screenshots").into_iter().filter(|e| { let n = name(e); n.ends_with(".png") || n.ends_with(".jpg") || n.ends_with(".jpeg") }).max_by_key(|e| mtime(e))
+        .map(|e| json!({ "url": crate::paths::file_url(&e.path()), "at": mtime(&e) }));
+    let play = crate::runs::playtime(p, Some(&profiles::id_of(x)));
+    json!({ "success": true, "content": content, "size": size, "sizePartial": partial, "parts": parts, "worlds": worlds, "latestShot": shot,
+        "play": { "total": play["total"], "sessions": play["sessions"], "last": if play["last"].is_null() { x["lastUsed"].clone() } else { play["last"].clone() } },
+        "setup": { "loader": x["loader"].as_str().unwrap_or("vanilla"), "loaderVersion": x["loaderVersion"].as_str().filter(|v| !v.is_empty()), "version": x["version"],
+            "ramMin": x["ramMin"], "ramMax": x["ramMax"], "launchArgs": x["launchArgs"].as_str().unwrap_or(""), "javaPath": x["javaPath"],
+            "modpack": if x["modpackName"].is_null() { x["project"]["name"].clone() } else { x["modpackName"].clone() },
+            "keepUpdated": !x["packProject"].is_null() || x["keepProjectUpdated"].as_bool().unwrap_or(false),
+            "agents": x["agents"].as_array().map(|a| a.len()).unwrap_or(0), "unsup": x["unsup"].as_bool().unwrap_or(false), "copiedFrom": x["copiedFrom"] } })
+}
+
+/// A version change: saved (with the rename rule), then the mods moved, in
+/// the background when asked, as the pill and the page watch.
+pub async fn change_version(b: &Arc<Backend>, id: &str, version: &str, background: bool) -> Value {
+    let p = &b.paths;
+    if version.is_empty() { return json!({ "success": false, "error": "No version given" }); }
+    let mut list = profiles::load(p);
+    let Some(x) = list.iter_mut().find(|x| profiles::id_of(x) == id) else { return json!({ "success": false, "error": "Instance not found" }) };
+    if x["version"] == version { return json!({ "success": true, "report": null, "unchanged": true }); }
+    let mut stopped = false;
+    if x["autoUpdateVersion"].as_bool().or(x["alwaysUpdate"].as_bool()).unwrap_or(false) {
+        let m = crate::versions::manifest().await.ok();
+        let cur_type = m.as_ref().and_then(|m| m["versions"].as_array().and_then(|a| a.iter().find(|v| v["id"] == x["version"])).map(|v| v["type"].clone()));
+        let tracked = m.as_ref().map(|m| if cur_type.as_ref().map(|t| t == "release").unwrap_or(false) { m["latest"]["release"].clone() } else { m["latest"]["snapshot"].clone() });
+        if tracked.as_ref().and_then(|t| t.as_str()) != Some(version) {
+            x["autoUpdateVersion"] = json!(false);
+            if x.get("alwaysUpdate").is_some() { x["alwaysUpdate"] = json!(false); }
+            stopped = true;
+        }
+    }
+    let before = x.clone();
+    x["version"] = json!(version);
+    x["name"] = json!(crate::migrate::renamed_for_change(&before, x));
+    let (loader, root) = (x["loader"].as_str().unwrap_or("vanilla").to_string(), profiles::root_of(p, x));
+    if let Err(e) = profiles::save(p, &list) { return json!({ "success": false, "error": e.to_string() }); }
+    b.profiles_updated();
+    let job = migrate_job(b.clone(), id.to_string(), version.to_string(), loader, root);
+    if background { tokio::spawn(job); return json!({ "success": true, "migrating": true, "stoppedTracking": stopped }); }
+    let report = job.await;
+    b.profiles_updated();
+    json!({ "success": true, "report": report, "stoppedTracking": stopped })
+}
+
+fn migrate_job(b: Arc<Backend>, id: String, version: String, loader: String, root: std::path::PathBuf) -> impl std::future::Future<Output = Value> + Send {
+    async move {
+        let tell = |m: Value| {
+            let mut x = json!({ "profileId": id, "version": version });
+            for (k, v) in m.as_object().into_iter().flatten() { x[k] = v.clone(); }
+            b.emit.emit("instance-migrate", x.clone());
+            b.activities.note_migrate(&x, &b.emit);
+        };
+        tell(json!({ "start": true }));
+        let report = crate::migrate::migrate(&root, &version, &loader, &tell).await;
+        tell(json!({ "done": true, "report": report }));
+        b.emit.emit("mods-changed", json!({ "type": "instance", "id": id }));
+        report
+    }
+}
+
+/// A new instance filled from another: its files (less the content left
+/// out on the copy page), its settings, and its mods moved if the version
+/// or loader differs.
+fn copy_from(b: &Arc<Backend>, from_id: &str, to_id: &str, keep: &Value) -> Value {
+    let p = &b.paths;
+    let (Some(src), Some(dst)) = (profiles::get(p, from_id), profiles::get(p, to_id)) else { return json!({ "success": false, "error": "No such instance" }) };
+    let (from, to) = (profiles::root_of(p, &src), profiles::root_of(p, &dst));
+    if !from.exists() { return json!({ "success": false, "error": "The original instance's folder is gone" }); }
+    let kept: std::collections::HashSet<String> = keep.as_array().into_iter().flatten().filter_map(|k| k.as_str().map(|s| s.replace('\\', "/"))).collect();
+    const LISTED: [&str; 3] = ["mods", "resourcepacks", "shaderpacks"];
+    const SKIP: [&str; 8] = ["logs", "crash-reports", "versions", "libraries", "natives", ".fabric", "webcache", "webcache2"];
+    fn copy_dir(a: &std::path::Path, b: &std::path::Path, rel: &str, kept: &std::collections::HashSet<String>) {
+        let _ = std::fs::create_dir_all(b);
+        for e in std::fs::read_dir(a).into_iter().flatten().flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            let r = if rel.is_empty() { n.clone() } else { format!("{rel}/{n}") };
+            let top = r.split('/').next().unwrap_or("").to_lowercase();
+            if rel.is_empty() && SKIP.contains(&top.as_str()) { continue; }
+            let (sa, sb) = (e.path(), b.join(&n));
+            if sa.is_dir() { copy_dir(&sa, &sb, &r, kept); }
+            else if sa.is_file() {
+                if LISTED.contains(&top.as_str()) && r.split('/').count() == 2 && !kept.contains(&r) { continue; }
+                let _ = std::fs::copy(&sa, &sb);
+            }
+        }
+    }
+    copy_dir(&from, &to, "", &kept);
+    let mut list = profiles::load(p);
+    if let Some(d) = list.iter_mut().find(|x| profiles::id_of(x) == to_id) {
+        for k in ["ramMin", "ramMax", "launchArgs", "agents", "unsup", "modpackIcon", "modpackName"] { if !src[k].is_null() && d[k].is_null() { d[k] = src[k].clone(); } }
+        if src["loader"] == d["loader"] && src["version"] == d["version"] && src["loaderVersion"].as_str().map(|v| !v.is_empty()).unwrap_or(false) && d["loaderVersion"].as_str().map(|v| v.is_empty()).unwrap_or(true) {
+            d["loaderVersion"] = src["loaderVersion"].clone();
+        }
+        d["copiedFrom"] = src["id"].clone();
+    }
+    let _ = profiles::save(p, &list);
+    b.profiles_updated();
+    let moved = src["version"] != dst["version"] || src["loader"].as_str().unwrap_or("vanilla") != dst["loader"].as_str().unwrap_or("vanilla");
+    if moved {
+        tokio::spawn(migrate_job(b.clone(), to_id.into(), dst["version"].as_str().unwrap_or("").into(), dst["loader"].as_str().unwrap_or("vanilla").into(), to));
+    } else { b.emit.emit("mods-changed", json!({ "type": "instance", "id": to_id })); }
+    json!({ "success": true, "migrating": moved })
 }

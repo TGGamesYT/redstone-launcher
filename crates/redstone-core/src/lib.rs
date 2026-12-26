@@ -26,6 +26,10 @@ pub mod content;
 pub mod ui;
 pub mod servers_dat;
 pub mod runs;
+pub mod export;
+pub mod curseforge;
+pub mod migrate;
+pub mod activity;
 pub mod ipc;
 
 pub use events::{Emitter, NullEmitter};

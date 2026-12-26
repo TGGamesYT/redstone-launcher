@@ -105,9 +105,12 @@ pub fn edit(paths: &Paths, updated: &Value) -> Result<Value> {
     let id = id_of(updated);
     let mut list = load(paths);
     let Some(p) = list.iter_mut().find(|p| id_of(p) == id) else { bail!("No instance {id}") };
+    let before = p.clone();
     if let (Some(dst), Some(src)) = (p.as_object_mut(), updated.as_object()) {
         for (k, v) in src { if k != "id" { dst.insert(k.clone(), v.clone()); } }
     }
+    // A name left as it was follows a version or loader change.
+    if p["name"] == before["name"] { p["name"] = json!(crate::migrate::renamed_for_change(&before, p)); }
     let out = p.clone();
     save(paths, &list)?;
     Ok(out)
@@ -131,6 +134,13 @@ pub fn delete(paths: &Paths, arg: &Value) -> Result<()> {
     let Some(i) = list.iter().position(|p| id_of(p) == id) else { bail!("Profile with id {id} not found") };
     let p = list.remove(i);
     save(paths, &list)?;
+    // What the launcher kept about it: its content indexes and dev mods.
+    let _ = std::fs::remove_dir_all(paths.data.join("meta").join("client").join(&id));
+    if let Ok(t) = std::fs::read_to_string(paths.data.join("devmods.json")) {
+        if let Ok(mut v) = serde_json::from_str::<Value>(&t) {
+            if let Some(o) = v.as_object_mut() { if o.remove(&format!("instance:{id}")).is_some() { let _ = std::fs::write(paths.data.join("devmods.json"), serde_json::to_string_pretty(&v).unwrap_or_default()); } }
+        }
+    }
     match p.pointer("/project/dir").and_then(|v| v.as_str()) {
         Some(dir) => { if remove == "run" { let _ = std::fs::remove_dir_all(dir); } }
         None => { let _ = std::fs::remove_dir_all(paths.clients().join(&id)); }
@@ -165,4 +175,72 @@ mod tests {
         delete(&paths, &json!("Old-1")).unwrap();
         assert!(get(&paths, "Old-1").is_none() && !paths.clients().join("Old-1").exists());
     }
+}
+
+// ── The order instances are listed in ──
+//
+// Kept where the Electron app kept it: electron-store's
+// `instance-sorting.json` ({ sortMode, customOrder }).
+
+fn sort_file(paths: &Paths) -> std::path::PathBuf { paths.data.join("instance-sorting.json") }
+
+pub fn sort_settings(paths: &Paths) -> (String, Vec<String>) {
+    let v: Value = std::fs::read_to_string(sort_file(paths)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
+    let mode = v["sortMode"].as_str().unwrap_or("created-desc").to_string();
+    let order = v["customOrder"].as_array().map(|a| a.iter().map(|x| match x { Value::String(s) => s.clone(), x => x.to_string() }).collect()).unwrap_or_default();
+    (mode, order)
+}
+
+pub fn set_sort(paths: &Paths, mode: &str, order: Option<&Value>) {
+    let mut v: Value = std::fs::read_to_string(sort_file(paths)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
+    v["sortMode"] = json!(mode);
+    if mode == "custom" { if let Some(o) = order.filter(|o| o.is_array()) { v["customOrder"] = o.clone(); } }
+    let _ = std::fs::write(sort_file(paths), serde_json::to_string_pretty(&v).unwrap_or_default());
+}
+
+static VERSION_ORDER: once_cell::sync::OnceCell<Vec<String>> = once_cell::sync::OnceCell::new();
+
+/// Mojang's version list, newest first, for sorting by version.
+async fn version_order() -> Vec<String> {
+    if let Some(v) = VERSION_ORDER.get() { return v.clone(); }
+    match crate::versions::manifest().await {
+        Ok(m) => {
+            let ids: Vec<String> = m["versions"].as_array().into_iter().flatten().filter_map(|v| v["id"].as_str().map(String::from)).collect();
+            let _ = VERSION_ORDER.set(ids.clone());
+            ids
+        }
+        Err(_) => vec![],
+    }
+}
+
+fn lc(v: &Value) -> String { v.as_str().unwrap_or("").to_lowercase() }
+
+/// The instances in the chosen order, as `get-profiles` gives them.
+pub async fn sorted(paths: &Paths) -> Vec<Value> {
+    let (mode, order) = sort_settings(paths);
+    sort_by(load(paths), &mode, &order).await
+}
+
+pub async fn sort_by(mut list: Vec<Value>, mode: &str, order: &[String]) -> Vec<Value> {
+    let num = |v: &Value| v.as_f64().unwrap_or(0.0);
+    match mode {
+        "name-asc" => list.sort_by(|a, b| lc(&a["name"]).cmp(&lc(&b["name"]))),
+        "name-desc" => list.sort_by(|a, b| lc(&b["name"]).cmp(&lc(&a["name"]))),
+        "created-asc" => list.sort_by(|a, b| num(&a["created"]).total_cmp(&num(&b["created"]))),
+        "created-desc" => list.sort_by(|a, b| num(&b["created"]).total_cmp(&num(&a["created"]))),
+        "lastused-asc" => list.sort_by(|a, b| num(&a["lastUsed"]).total_cmp(&num(&b["lastUsed"]))),
+        "lastused-desc" => list.sort_by(|a, b| num(&b["lastUsed"]).total_cmp(&num(&a["lastUsed"]))),
+        "loader-asc" => list.sort_by(|a, b| lc(&a["loader"]).cmp(&lc(&b["loader"]))),
+        "loader-desc" => list.sort_by(|a, b| lc(&b["loader"]).cmp(&lc(&a["loader"]))),
+        "version-asc" | "version-desc" => {
+            let ids = version_order().await;
+            let idx = |v: &Value| ids.iter().position(|x| Some(x.as_str()) == v.as_str());
+            // The manifest is newest first: "asc" is its order, unknown last.
+            if mode == "version-asc" { list.sort_by_key(|p| idx(&p["version"]).unwrap_or(usize::MAX)); }
+            else { list.sort_by_key(|p| std::cmp::Reverse(idx(&p["version"]).map(|i| i as i64).unwrap_or(-1))); }
+        }
+        "custom" if !order.is_empty() => list.sort_by_key(|p| order.iter().position(|o| *o == id_of(p)).unwrap_or(usize::MAX)),
+        _ => {}
+    }
+    list
 }

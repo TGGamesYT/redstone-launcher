@@ -395,3 +395,98 @@ mod tests {
         assert!(std::fs::read_to_string(d.path().join("options.txt")).unwrap().starts_with("fov:0.5\n"));
     }
 }
+
+/// Another jar with the same mod id as `keep` (the same mod from the other
+/// site, or an older build) is removed: two of one mod is a crash at start.
+/// A dev mod's swapped-in jar (`-dev.jar`) is left alone.
+pub fn replace_same_mod_id(dir: &Path, keep: &str) -> Vec<String> {
+    let Some(mine) = jar_meta(&dir.join(keep))["id"].as_str().map(String::from) else { return vec![] };
+    let re = regex::Regex::new(r"(?i)\.jar(\.disabled)?$").unwrap();
+    let dev = regex::Regex::new(r"(?i)-dev\.jar(\.disabled)?$").unwrap();
+    let mut out = vec![];
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n == keep || !re.is_match(&n) || dev.is_match(&n) { continue; }
+        if jar_meta(&e.path())["id"].as_str() == Some(mine.as_str()) && std::fs::remove_file(e.path()).is_ok() { out.push(n); }
+    }
+    out
+}
+
+// ── The mods that make Shaders and Schematics work ──
+
+const SHADER_MODS: [(&str, &str, &str); 3] = [("iris", "Iris", r"(?i)^iris[-_ +]"), ("oculus", "Oculus", r"(?i)^oculus[-_ +]"), ("optifine", "OptiFine", r"(?i)^(preview_)?optifine[-_ +]")];
+const SCHEMATIC_MODS: [(&str, &str, &str); 3] = [("litematica", "Litematica", r"(?i)^litematica[-_ +]"), ("forgematica", "Forgematica", r"(?i)^forgematica[-_ +]"), ("schematica", "Schematica", r"(?i)^schematica[-_ +]")];
+
+fn installed_from(mods: &Path, list: &[(&str, &str, &str)]) -> Value {
+    let Ok(rd) = std::fs::read_dir(mods) else { return Value::Null };
+    for e in rd.flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if !n.to_lowercase().ends_with(".jar") { continue; }
+        if let Some((id, name, _)) = list.iter().find(|(_, _, re)| regex::Regex::new(re).unwrap().is_match(&n)) { return json!({ "id": id, "name": name, "file": n }); }
+    }
+    Value::Null
+}
+
+pub fn features(root: &Path) -> Value {
+    json!({ "shaderMod": installed_from(&root.join("mods"), &SHADER_MODS), "schematicMod": installed_from(&root.join("mods"), &SCHEMATIC_MODS),
+        "shaderpacks": root.join("shaderpacks").is_dir(), "schematics": root.join("schematics").is_dir() })
+}
+
+pub fn helper_candidates(kind: &str, loader: &str) -> Vec<&'static str> {
+    match (kind, loader.to_lowercase().as_str()) {
+        ("shader", "fabric" | "quilt") => vec!["iris"],
+        ("shader", "neoforge") => vec!["iris", "oculus"],
+        ("shader", "forge") => vec!["oculus"],
+        ("schematic", "fabric" | "quilt") => vec!["litematica"],
+        ("schematic", "neoforge") => vec!["forgematica"],
+        ("schematic", "forge") => vec!["litematica", "forgematica", "schematica"],
+        _ => vec![],
+    }
+}
+
+pub fn loaders_for(loader: &str) -> Vec<String> {
+    let l = loader.to_lowercase();
+    if l == "quilt" { vec!["quilt".into(), "fabric".into()] } else { vec![l] }
+}
+
+/// The helper mod for shaders or schematics that fits, and what it needs.
+pub async fn install_helper(root: &Path, kind: &str, loader: &str, game: &str) -> Value {
+    let loaders = loaders_for(loader);
+    let find = |project: String| { let loaders = loaders.clone(); let game = game.to_string(); async move {
+        let url = url::Url::parse_with_params(&format!("https://api.modrinth.com/v2/project/{project}/version"),
+            &[("game_versions", serde_json::to_string(&[game]).unwrap()), ("loaders", serde_json::to_string(&loaders).unwrap())]).ok()?;
+        crate::http::get_json::<Vec<Value>>(url.as_str()).await.ok()?.into_iter().next()
+    } };
+    let mut chosen = None;
+    for c in helper_candidates(kind, loader) { if let Some(b) = find(c.to_string()).await { chosen = Some((c, b)); break; } }
+    let Some((name, build)) = chosen else { return json!({ "success": false, "none": true, "loader": loader, "version": game }) };
+    let dir = root.join("mods");
+    let _ = std::fs::create_dir_all(&dir);
+    let mut installed: Vec<String> = vec![];
+    let mut seen = std::collections::HashSet::new();
+    let mut queue = vec![(Some(build), Some(name.to_string()))];
+    while let Some((v, title)) = queue.pop() {
+        let Some(v) = v else { continue };
+        let pid = v["project_id"].as_str().unwrap_or("").to_string();
+        if !seen.insert(pid) { continue; }
+        let files = v["files"].as_array().cloned().unwrap_or_default();
+        let Some(f) = files.iter().find(|f| f["primary"] == true).or(files.first()) else { continue };
+        let fname = f["filename"].as_str().map(String::from).unwrap_or_else(|| f["url"].as_str().unwrap_or("").rsplit('/').next().unwrap_or("mod.jar").to_string());
+        if let Err(e) = crate::http::download(&crate::http::Fetch { url: f["url"].as_str().unwrap_or("").into(), dest: dir.join(&fname), sha1: f["hashes"]["sha1"].as_str().map(String::from), size: None }).await {
+            return json!({ "success": false, "error": e.to_string() });
+        }
+        replace_same_mod_id(&dir, &fname);
+        installed.push(title.unwrap_or(fname));
+        for d in v["dependencies"].as_array().into_iter().flatten() {
+            if d["dependency_type"] != "required" { continue; }
+            let Some(dp) = d["project_id"].as_str() else { continue };
+            if seen.contains(dp) { continue; }
+            let next = match d["version_id"].as_str() {
+                Some(vid) => crate::http::get_json::<Value>(&format!("https://api.modrinth.com/v2/version/{vid}")).await.ok(),
+                None => find(dp.to_string()).await,
+            };
+            queue.push((next, None));
+        }
+    }
+    json!({ "success": true, "project": name, "installed": installed })
+}
