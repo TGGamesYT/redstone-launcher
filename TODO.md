@@ -9,6 +9,24 @@ started.
 
 ---
 
+## 0. Round 135 (tauri branch)
+
+- [x] **Nothing works: the instance lists, opening an instance, the skins page stuck loading, `[TAURI] Couldn't find
+  callback id` spam.** WebView2 (Windows) runs Tauri's scripts in every frame, so each page in the shell's frame had
+  its own copy of Tauri's bridge, while Tauri delivers events to the top window only: the top window did not know the
+  frame's listener (the warning), and the frame never heard an event, so every page waiting for one waited for ever.
+  Linux's webview keeps those scripts out of frames, which is why it worked there. A frame now always uses the top
+  window's bridge, and drops its listener when it goes. Reproduced and checked in Chromium with Tauri's frame
+  behaviour copied from WebView2: home, instances, an instance's tabs, skins, settings, mod browser, servers.
+- [x] **Settings asks "wants to use the fonts on your computer".** The page called `queryLocalFonts()`, which Electron
+  answered silently. The backend now reads the installed font families from the font files.
+- [x] **A game started from the Electron launcher is not seen by the Tauri one.** The Rust launcher did not keep the
+  running games at all. It now keeps them under the same name the Electron one did, picks up the ones still running
+  when it starts (from either launcher), follows them until they end and counts their play time. Games are also
+  started in a process group of their own, so closing the launcher leaves them running.
+- [x] **Switching branches needs a forced checkout.** main's `package-lock.json` still said version 1.18.0, so every
+  `npm install` rewrote it. Brought in line with package.json (on main).
+
 ## 0. Round 134 (tauri branch)
 
 - [x] **Port the Electron app to Rust and Tauri, on a new `tauri` branch, version 2.0.0.**

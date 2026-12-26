@@ -449,6 +449,7 @@ pub fn startup(b: Arc<Backend>) {
     remod::startup(&b);
     cloud::startup(&b);
     tokio::spawn(app::stage_update(b.clone()));
+    if !b.mobile { tokio::spawn(follow_running(b.clone())); }
     let h = b.heads.clone();
     tokio::spawn(async move { if let Err(e) = h.build_defaults().await { eprintln!("default skins: {e:#}"); } });
     // The gender-mod easter egg looks at what is running every few seconds.
@@ -459,6 +460,42 @@ pub fn startup(b: Arc<Backend>) {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
         }
     });
+}
+
+/// The running games are written down (as the Electron launcher did, under
+/// the same name), so a launcher opened while a game is still running --
+/// this one restarted, or after the Electron one -- shows it as running and
+/// counts its play time. Ones started elsewhere are watched until they end.
+async fn follow_running(b: Arc<Backend>) {
+    const KEY: &str = "runningInstances";
+    let mut adopted: Vec<u32> = vec![];
+    for e in b.store.get(KEY).and_then(|v| v.as_array().cloned()).unwrap_or_default() {
+        let (Some(id), Some(pid)) = (e["id"].as_str().map(String::from).or_else(|| e["id"].as_i64().map(|n| n.to_string())), e["pid"].as_u64().map(|p| p as u32)) else { continue };
+        if pid == 0 || !crate::servers::alive(pid) || b.running.list.lock().iter().any(|(_, p)| *p == pid) { continue; }
+        if let Some(t) = e["startTime"].as_i64() { b.running.started.lock().insert(pid, t); }
+        b.running.list.lock().push((id, pid));
+        adopted.push(pid);
+    }
+    if !adopted.is_empty() { b.emit.emit("running-instances-changed", b.running.snapshot()); b.game_presence(); }
+    let mut written = Value::Null;
+    loop {
+        let mut changed = false;
+        for pid in adopted.clone() {
+            if crate::servers::alive(pid) { continue; }
+            adopted.retain(|p| *p != pid);
+            let gone = { let mut l = b.running.list.lock(); let i = l.iter().position(|(_, p)| *p == pid); i.map(|i| l.remove(i)) };
+            let since = b.running.started.lock().remove(&pid);
+            if let (Some((id, _)), Some(t)) = (&gone, since) { crate::runs::add_playtime(&b.paths, id, profiles::now_ms() - t); }
+            changed = true;
+        }
+        if changed { b.emit.emit("running-instances-changed", b.running.snapshot()); b.game_presence(); }
+        let now = b.running.snapshot();
+        if now != written {
+            let _ = b.store.set(KEY, now.clone());
+            written = now;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    }
 }
 
 /// A launch's messages: its log lines go into its run as they are sent.

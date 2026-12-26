@@ -6,11 +6,16 @@
 (function () {
   if (window.__redstoneShim) return;
   window.__redstoneShim = true;
-  // The pages run inside the shell's frame; Tauri's bridge is on the top
-  // window, which is the same origin, so a frame borrows it.
+  // The pages run inside the shell's frame, and Tauri's bridge must be the
+  // top window's. WebView2 (Windows) runs Tauri's scripts in every frame, so
+  // a frame has a bridge of its own too -- but Tauri delivers events to the
+  // top window only, where a frame's listener id is unknown: the frame never
+  // heard an event ("Couldn't find callback id" on the console instead), and
+  // everything that waits for one (the instance lists, the skins page) waited
+  // for ever. So a frame always uses the top window's bridge.
   const T = () => {
-    if (window.__TAURI_INTERNALS__) return window.__TAURI_INTERNALS__;
-    try { return window.top.__TAURI_INTERNALS__ || window.parent.__TAURI_INTERNALS__; } catch { return undefined; }
+    try { if (window.top !== window && window.top.__TAURI_INTERNALS__) return window.top.__TAURI_INTERNALS__; } catch { }
+    return window.__TAURI_INTERNALS__;
   };
   const ready = async () => { while (!T() || !T().invoke) await new Promise(r => setTimeout(r, 5)); return T(); };
   const call = async (cmd, args) => (await ready()).invoke(cmd, args);
@@ -34,7 +39,13 @@
           try { l.fn({ sender: ipcRenderer }, payload); } catch (e) { console.error(e); }
         }
       });
-      await call("plugin:event|listen", { event: "ipc", target: { kind: "Any" }, handler });
+      const eventId = await call("plugin:event|listen", { event: "ipc", target: { kind: "Any" }, handler });
+      // A frame's page goes when the shell shows another one; its listener
+      // goes with it, or the top window keeps calling into a page that is gone.
+      window.addEventListener("pagehide", () => {
+        try { T().unregisterCallback(handler); } catch { }
+        call("plugin:event|unlisten", { event: "ipc", eventId }).catch(() => { });
+      });
     })();
     return listening;
   };
@@ -110,6 +121,14 @@
   };
   window.process = window.process || { platform: navigator.userAgent.includes("Windows") ? "win32" : navigator.userAgent.includes("Mac") ? "darwin" : "linux", env: {}, versions: {} };
   listen();
+
+  // The settings page lists the computer's fonts with queryLocalFonts(),
+  // which Electron answered silently and a webview asks permission for. The
+  // backend reads them instead.
+  window.queryLocalFonts = async () => {
+    const r = await ipcRenderer.invoke("font:systemFamilies");
+    return (Array.isArray(r) ? r : []).map(family => ({ family, fullName: family, postscriptName: family, style: "Regular" }));
+  };
 
   // A few pages make file:// URLs for pictures on disk (custom backgrounds,
   // icons). The webview cannot load those; Tauri's asset protocol serves the

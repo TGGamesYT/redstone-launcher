@@ -145,6 +145,8 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             themes::save(data, &list);
             json!({ "success": true, "themes": list, "theme": entry, "author": entry["author"], "verified": verified, "reason": reason })
         }
+        // The families installed on the computer (queryLocalFonts in Electron).
+        "font:systemFamilies" => json!(tokio::task::spawn_blocking(|| crate::system_fonts::families().to_vec()).await.unwrap_or_default()),
         "font:pick" => {
             let Some(from) = b.ui.pick("A font for the launcher", &crate::ui::filters(&[("Fonts", &["ttf", "otf", "woff", "woff2"])]), false, false).into_iter().next() else { return Ok(Some(json!({ "success": false, "canceled": true }))) };
             let r: Result<Value> = (|| {

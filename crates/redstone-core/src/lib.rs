@@ -35,6 +35,7 @@ pub mod imports;
 pub mod credits;
 pub mod themes;
 pub mod game_font;
+pub mod system_fonts;
 pub mod rcon;
 pub mod servers;
 pub mod relay;

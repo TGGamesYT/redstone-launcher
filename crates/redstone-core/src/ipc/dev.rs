@@ -362,6 +362,7 @@ fn start_gradle(b: Arc<Backend>, id: String, run: String, root: PathBuf, home: P
         Err(e) => { log(format!("[ERROR] {e}")); b.emit.emit("launch-progress", json!({ "profileId": id, "done": true, "error": e.to_string() })); return; }
     };
     let pid = child.id();
+    b.running.started.lock().insert(pid, profiles::now_ms());
     b.running.list.lock().push((id.clone(), pid));
     b.runs.started(&id, &run, pid);
     b.emit.emit("running-instances-changed", b.running.snapshot());
@@ -394,6 +395,7 @@ fn start_gradle(b: Arc<Backend>, id: String, run: String, root: PathBuf, home: P
         pump(&mut rest, &mut said);
         if !rest.is_empty() { log(rest.clone()); }
         b.running.list.lock().retain(|(_, p)| *p != pid);
+        b.running.started.lock().remove(&pid);
         b.emit.emit("running-instances-changed", b.running.snapshot());
         if with_args.is_some() && code != 0 && said.contains("Unknown command-line option '--args'") {
             log("[INFO] This project's run task will not take arguments, so it is started again without the account.".into());

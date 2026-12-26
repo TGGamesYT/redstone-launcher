@@ -213,11 +213,14 @@ pub async fn prepare(paths: &Paths, profile: &Value, auth: &GameAuth, o: &Option
 #[derive(Default)]
 pub struct Running {
     pub list: Mutex<Vec<(String, u32)>>,
+    /// When each one started (by process id), for the play time and the pages.
+    pub started: Mutex<std::collections::HashMap<u32, i64>>,
 }
 
 impl Running {
     pub fn snapshot(&self) -> Value {
-        Value::Array(self.list.lock().iter().map(|(id, pid)| json!({ "id": id, "pid": pid })).collect())
+        let started = self.started.lock();
+        Value::Array(self.list.lock().iter().map(|(id, pid)| json!({ "id": id, "pid": pid, "startTime": started.get(pid) })).collect())
     }
 }
 
@@ -229,10 +232,15 @@ pub async fn spawn(prepared: Prepared, profile_id: String, running: Arc<Running>
     let mut cmd = tokio::process::Command::new(&java);
     cmd.args(&prepared.args).current_dir(&prepared.game_dir)
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).stdin(std::process::Stdio::null());
+    // No console window, and a process group of its own: closing the
+    // launcher (or stopping it from a terminal) leaves the game running.
     #[cfg(windows)]
-    { cmd.creation_flags(0x08000000); }  // no console window
+    { cmd.creation_flags(0x08000000 | 0x00000200); }
+    #[cfg(unix)]
+    { cmd.process_group(0); }
     let mut child = cmd.spawn().with_context(|| format!("starting {}", java.display()))?;
     let pid = child.id().unwrap_or(0);
+    running.started.lock().insert(pid, crate::profiles::now_ms());
     running.list.lock().push((profile_id.clone(), pid));
     emit.emit("launch-progress", json!({ "profileId": profile_id, "done": true }));
     emit.emit("running-instances-changed", running.snapshot());
@@ -253,6 +261,7 @@ pub async fn spawn(prepared: Prepared, profile_id: String, running: Arc<Running>
     tokio::spawn(async move {
         let status = child.wait().await;
         running.list.lock().retain(|(_, p)| *p != pid);
+        running.started.lock().remove(&pid);
         let code = status.ok().and_then(|s| s.code());
         emit.emit("launcher-log", json!({ "profileId": profile_id, "run": Value::Null, "msg": format!("[Redstone] The game exited (code {})", code.map(|c| c.to_string()).unwrap_or("?".into())) }));
         emit.emit("running-instances-changed", running.snapshot());
