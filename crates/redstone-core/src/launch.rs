@@ -223,7 +223,8 @@ impl Running {
 
 /// Starts a prepared game and follows it: its output to the page, and the
 /// running list told when it starts and when it ends.
-pub async fn spawn(prepared: Prepared, profile_id: String, running: Arc<Running>, emit: SharedEmitter) -> Result<u32> {
+pub async fn spawn(prepared: Prepared, profile_id: String, running: Arc<Running>, emit: SharedEmitter,
+    on_exit: Box<dyn FnOnce(u32, Option<i32>, i64) + Send>) -> Result<u32> {
     let java = prepared.java.clone().ok_or_else(|| anyhow!("no Java to run it with"))?;
     let mut cmd = tokio::process::Command::new(&java);
     cmd.args(&prepared.args).current_dir(&prepared.game_dir)
@@ -248,12 +249,14 @@ pub async fn spawn(prepared: Prepared, profile_id: String, running: Arc<Running>
     };
     if let Some(o) = child.stdout.take() { pipe(Box::new(o), emit.clone(), profile_id.clone()); }
     if let Some(e) = child.stderr.take() { pipe(Box::new(e), emit.clone(), profile_id.clone()); }
+    let started = crate::profiles::now_ms();
     tokio::spawn(async move {
         let status = child.wait().await;
         running.list.lock().retain(|(_, p)| *p != pid);
         let code = status.ok().and_then(|s| s.code());
         emit.emit("launcher-log", json!({ "profileId": profile_id, "run": Value::Null, "msg": format!("[Redstone] The game exited (code {})", code.map(|c| c.to_string()).unwrap_or("?".into())) }));
         emit.emit("running-instances-changed", running.snapshot());
+        on_exit(pid, code, crate::profiles::now_ms() - started);
     });
     Ok(pid)
 }

@@ -67,6 +67,22 @@ pub fn safe_folder_name(name: &str) -> String {
     if s.is_empty() { "Instance".into() } else { s }
 }
 
+static FILE_URL_BASE: once_cell::sync::OnceCell<String> = once_cell::sync::OnceCell::new();
+
+/// How the app's webview loads a file on disk. Electron took file:// URLs;
+/// Tauri serves them through its asset protocol, whose address it sets here
+/// at start ("asset://localhost/" or "http://asset.localhost/").
+pub fn set_file_url_base(base: &str) { let _ = FILE_URL_BASE.set(base.to_string()); }
+
+/// A URL for a file on disk that the pages can show.
+pub fn file_url(p: &Path) -> String {
+    let s = p.to_string_lossy().replace('\\', "/");
+    match FILE_URL_BASE.get() {
+        Some(base) => format!("{base}{}", url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>().replace('+', "%20")),
+        None => url::Url::from_file_path(p).map(|u| u.to_string()).unwrap_or_else(|_| format!("file://{s}")),
+    }
+}
+
 /// `rel` under `root`, refusing anything that would land outside it.
 pub fn inside(root: &Path, rel: &str) -> Option<PathBuf> {
     let rel = rel.replace('\\', "/");

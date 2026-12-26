@@ -21,6 +21,11 @@ pub mod java;
 pub mod loaders;
 pub mod launch;
 pub mod modrinth;
+pub mod nbt;
+pub mod content;
+pub mod ui;
+pub mod servers_dat;
+pub mod runs;
 pub mod ipc;
 
 pub use events::{Emitter, NullEmitter};

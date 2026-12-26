@@ -23,6 +23,38 @@ impl Emitter for ToPages {
 
 struct State(Arc<Backend>);
 
+/// File dialogs and opening things, for the backend (redstone_core::ui).
+struct TauriUi(AppHandle);
+impl redstone_core::ui::Ui for TauriUi {
+    fn pick(&self, title: &str, filters: &[redstone_core::ui::Filter], multiple: bool, folders: bool) -> Vec<std::path::PathBuf> {
+        use tauri_plugin_dialog::DialogExt;
+        let mut d = self.0.dialog().file().set_title(title);
+        for f in filters { let ext: Vec<&str> = f.extensions.iter().map(|s| s.as_str()).collect(); d = d.add_filter(&f.name, &ext); }
+        let out: Vec<tauri_plugin_dialog::FilePath> = match (folders, multiple) {
+            (true, true) => d.blocking_pick_folders().unwrap_or_default(),
+            (true, false) => d.blocking_pick_folder().into_iter().collect(),
+            (false, true) => d.blocking_pick_files().unwrap_or_default(),
+            (false, false) => d.blocking_pick_file().into_iter().collect(),
+        };
+        out.into_iter().filter_map(|p| p.into_path().ok()).collect()
+    }
+    fn save_as(&self, title: &str, default_name: &str, filters: &[redstone_core::ui::Filter]) -> Option<std::path::PathBuf> {
+        use tauri_plugin_dialog::DialogExt;
+        let mut d = self.0.dialog().file().set_title(title).set_file_name(default_name);
+        for f in filters { let ext: Vec<&str> = f.extensions.iter().map(|s| s.as_str()).collect(); d = d.add_filter(&f.name, &ext); }
+        d.blocking_save_file().and_then(|p| p.into_path().ok())
+    }
+    fn open_path(&self, path: &std::path::Path) -> bool {
+        use tauri_plugin_opener::OpenerExt;
+        self.0.opener().open_path(path.to_string_lossy(), None::<&str>).is_ok()
+    }
+    fn open_url(&self, url: &str) -> bool {
+        use tauri_plugin_opener::OpenerExt;
+        self.0.opener().open_url(url, None::<&str>).is_ok()
+    }
+    fn relaunch(&self) { self.0.restart(); }
+}
+
 #[derive(serde::Serialize)]
 struct Answer { ported: bool, value: Value }
 
@@ -66,12 +98,16 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_dialog::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(android::init());
     builder
         .setup(|app| {
             let handle = app.handle().clone();
+            // Files on disk (icons, screenshots) reach the pages through
+            // Tauri's asset protocol, which has a different address on
+            // Windows and Android.
+            redstone_core::paths::set_file_url_base(if cfg!(any(windows, target_os = "android")) { "http://asset.localhost/" } else { "asset://localhost/" });
             let mobile = cfg!(mobile);
             let paths = if mobile {
                 Paths::at(app.path().app_data_dir()?)
@@ -82,7 +118,7 @@ pub fn run() {
             let handoff: Option<Arc<dyn redstone_core::ipc::GameHandoff>> = Some(Arc::new(android::Amethyst::register(app, paths.data.clone())?));
             #[cfg(not(target_os = "android"))]
             let handoff: Option<Arc<dyn redstone_core::ipc::GameHandoff>> = None;
-            let backend = Backend::new(paths, Arc::new(ToPages(handle)), handoff, mobile);
+            let backend = Backend::with_ui(paths, Arc::new(ToPages(handle.clone())), handoff, Arc::new(TauriUi(handle)), mobile);
             // Where it opens: the phone's own pages; on the desktop the
             // welcome pages until they have been gone through, as before.
             // REDSTONE_MOBILE_UI=1 shows the phone's pages in a phone-sized

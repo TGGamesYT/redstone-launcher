@@ -102,6 +102,35 @@
   window.process = window.process || { platform: navigator.userAgent.includes("Windows") ? "win32" : navigator.userAgent.includes("Mac") ? "darwin" : "linux", env: {}, versions: {} };
   listen();
 
+  // A few pages make file:// URLs for pictures on disk (custom backgrounds,
+  // icons). The webview cannot load those; Tauri's asset protocol serves the
+  // same files, so they are rewritten as they are set.
+  const assetBase = /Windows|Android/.test(navigator.userAgent) ? "http://asset.localhost/" : "asset://localhost/";
+  const fixUrl = (u) => {
+    if (typeof u !== "string" || !/^file:/i.test(u)) return u;
+    let p = decodeURIComponent(u.replace(/^file:\/\//i, ""));
+    if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1);
+    return assetBase + encodeURIComponent(p);
+  };
+  const fixCss = (v) => typeof v === "string" ? v.replace(/url\((['"]?)(file:[^'")]+)\1\)/gi, (m, q, u) => `url(${q}${fixUrl(u)}${q})`) : v;
+  window.__redstoneFileUrl = fixUrl;
+  for (const [proto, prop] of [[HTMLImageElement.prototype, "src"], [HTMLSourceElement.prototype, "src"], [HTMLVideoElement.prototype, "src"], [HTMLLinkElement.prototype, "href"]]) {
+    const d = Object.getOwnPropertyDescriptor(proto, prop);
+    if (d && d.set) Object.defineProperty(proto, prop, { ...d, set(v) { d.set.call(this, fixUrl(v)); } });
+  }
+  const setAttr = Element.prototype.setAttribute;
+  Element.prototype.setAttribute = function (n, v) {
+    if ((n === "src" || n === "href") && typeof v === "string") v = fixUrl(v);
+    else if (n === "style") v = fixCss(v);
+    return setAttr.call(this, n, v);
+  };
+  const setProp = CSSStyleDeclaration.prototype.setProperty;
+  CSSStyleDeclaration.prototype.setProperty = function (n, v, pr) { return setProp.call(this, n, fixCss(v), pr); };
+  for (const prop of ["background", "backgroundImage", "content", "listStyleImage", "borderImage", "maskImage"]) {
+    const d = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, prop);
+    if (d && d.set) Object.defineProperty(CSSStyleDeclaration.prototype, prop, { ...d, set(v) { d.set.call(this, fixCss(v)); } });
+  }
+
   // WebKit (Linux, macOS) draws a <select> as a native control and ignores
   // the page's colours on it -- the white dropdowns Electron's Chromium never
   // had. Without the native look it takes the theme, and gets its arrow back

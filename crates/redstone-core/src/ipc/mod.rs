@@ -20,6 +20,9 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+pub mod fsbrowse;
+pub mod instance;
+
 /// On a phone the game is not started here: the files are made ready, then
 /// this takes over (Amethyst, through the Android side of the app).
 pub trait GameHandoff: Send + Sync {
@@ -43,18 +46,26 @@ pub struct Backend {
     pub emit: SharedEmitter,
     pub running: Arc<Running>,
     pub handoff: Option<Arc<dyn GameHandoff>>,
+    pub ui: Arc<dyn crate::ui::Ui>,
     pub mobile: bool,
+    pub runs: crate::runs::Runs,
+    /// One servers.dat write at a time (a status ping can add an icon while the page edits the list).
+    pub servers_lock: tokio::sync::Mutex<()>,
     launching: Mutex<HashMap<String, Value>>,
     qr: Mutex<Option<Arc<AtomicBool>>>,
 }
 
-fn arg(a: &[Value], i: usize) -> Value { a.get(i).cloned().unwrap_or(Value::Null) }
-fn s(v: &Value) -> String { match v { Value::String(s) => s.clone(), Value::Null => String::new(), v => v.to_string() } }
+pub(crate) fn arg(a: &[Value], i: usize) -> Value { a.get(i).cloned().unwrap_or(Value::Null) }
+pub(crate) fn s(v: &Value) -> String { match v { Value::String(s) => s.clone(), Value::Null => String::new(), v => v.to_string() } }
 
 impl Backend {
     pub fn new(paths: Paths, emit: SharedEmitter, handoff: Option<Arc<dyn GameHandoff>>, mobile: bool) -> Arc<Self> {
+        Self::with_ui(paths, emit, handoff, Arc::new(crate::ui::NoUi), mobile)
+    }
+
+    pub fn with_ui(paths: Paths, emit: SharedEmitter, handoff: Option<Arc<dyn GameHandoff>>, ui: Arc<dyn crate::ui::Ui>, mobile: bool) -> Arc<Self> {
         let store = Store::new(paths.config());
-        Arc::new(Self { paths, store, emit, running: Arc::new(Running::default()), handoff, mobile,
+        Arc::new(Self { paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(),
             launching: Mutex::new(HashMap::new()), qr: Mutex::new(None) })
     }
 
@@ -64,12 +75,17 @@ impl Backend {
         Value::Object(m)
     }
 
+    pub fn server_root(&self, name: &str) -> std::path::PathBuf { self.paths.data.join("servers").join(name) }
+
     fn players_updated(&self) { self.emit.emit("players-updated", Value::Array(accounts::load(&self.paths))); }
     fn profiles_updated(&self) { self.emit.emit("profiles-updated", Value::Array(profiles::load(&self.paths))); }
     fn select_player(&self, id: Value) { let _ = self.store.set("selectedPlayerId", id.clone()); self.emit.emit("selected-player-changed", id); }
 
     /// `ipcRenderer.invoke`. `Ok(None)`: not a channel this backend has yet.
     pub async fn invoke(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> Result<Option<Value>> {
+        // Each area answers the channels it has, and None for the rest.
+        macro_rules! areas { ($($m:ident),*) => { $( if let Some(v) = $m::invoke(self, channel, &a).await? { return Ok(Some(v)); } )* } }
+        areas!(instance);
         let p = &self.paths;
         let v = match channel {
             "ipc:ported" => json!(PORTED),
@@ -140,6 +156,15 @@ impl Backend {
                 }
             }
             "instance:launch" => { self.clone().launch(arg(&a, 0)).await; json!({ "success": true }) }
+            c if c.starts_with("client-fs:") || c.starts_with("server-fs:") => {
+                let o = arg(&a, 0);
+                let (kind, op) = c.split_once(':').unwrap();
+                let root = if kind == "client-fs" {
+                    let id = s(&o["id"]);
+                    profiles::get(p, &id).map(|x| profiles::root_of(p, &x)).unwrap_or_else(|| p.clients().join(&id))
+                } else { self.server_root(&s(&o["name"])) };
+                match fsbrowse::dispatch(&root, op, &o) { Some(v) => v, None => return Ok(None) }
+            }
             _ => return Ok(None),
         };
         Ok(Some(v))
@@ -211,8 +236,13 @@ impl Backend {
         }
     }
 
-    fn log(&self, id: &str, msg: impl Into<String>) {
-        self.emit.emit("launcher-log", json!({ "profileId": id, "run": Value::Null, "msg": msg.into() }));
+    fn log(&self, id: &str, msg: impl Into<String>) { self.log_run(id, None, &msg.into()); }
+
+    /// A line of an instance's log: kept (with its run), and sent to the page.
+    pub fn log_run(&self, id: &str, run: Option<&str>, msg: &str) {
+        let msg = launch::censor(msg);
+        for l in msg.lines() { self.runs.line(id, run, l); }
+        self.emit.emit("launcher-log", json!({ "profileId": id, "run": run, "msg": msg }));
     }
 
     /// `launch-profile`: `{ profileId, playerId?, quickPlay?, quickplaybool?, quickplayip? }`.
@@ -258,16 +288,33 @@ impl Backend {
             extra_jvm: profile["launchArgs"].as_str().unwrap_or("").split_whitespace().map(String::from).collect(),
             files_only: self.handoff.is_some(),
         };
-        let prepared = launch::prepare(p, &profile, &auth, &opts, &self.emit).await?;
+        let run = self.runs.begin(id);
+        let to_run: crate::events::SharedEmitter = Arc::new(RunEmitter { b: self.clone(), id: id.to_string(), run: run.clone() });
+        let prepared = launch::prepare(p, &profile, &auth, &opts, &to_run).await?;
         if !self.launching.lock().contains_key(id) { self.log(id, "[Redstone] Cancelled"); return Ok(()); }
         self.launching.lock().remove(id);
         profiles::touch(p, id);
         self.log(id, format!("[Redstone] Starting {} as {}", prepared.version_id, auth.name));
         match &self.handoff {
             Some(h) => { h.launch(&profile, &prepared, &auth)?; self.emit.emit("launch-progress", json!({ "profileId": id, "done": true })); }
-            None => { launch::spawn(prepared, id.to_string(), self.running.clone(), self.emit.clone()).await?; }
+            None => {
+                let (me, pid_s, run2) = (self.clone(), id.to_string(), run.clone());
+                let pid = launch::spawn(prepared, id.to_string(), self.running.clone(), to_run, Box::new(move |_pid, _code, ms| {
+                    me.runs.ended(&pid_s, &run2);
+                    crate::runs::add_playtime(&me.paths, &pid_s, ms);
+                })).await?;
+                self.runs.started(id, &run, pid);
+            }
         }
         Ok(())
+    }
+}
+
+/// A launch's messages: its log lines go into its run as they are sent.
+struct RunEmitter { b: Arc<Backend>, id: String, run: String }
+impl crate::events::Emitter for RunEmitter {
+    fn emit(&self, c: &str, p: Value) {
+        if c == "launcher-log" { self.b.log_run(&self.id, Some(&self.run), p["msg"].as_str().unwrap_or("")); } else { self.b.emit.emit(c, p); }
     }
 }
 
