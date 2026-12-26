@@ -33,6 +33,7 @@ pub mod extras;
 pub mod themes;
 pub mod servers;
 pub mod relay;
+pub mod server_more;
 
 /// On a phone the game is not started here: the files are made ready, then
 /// this takes over (Amethyst, through the Android side of the app).
@@ -139,7 +140,7 @@ impl Backend {
         // computers a few seconds later (the relay's skin sync).
         let skin_change = matches!(channel, "skins:add" | "skins:remove" | "skins:reorder" | "skins:rename" | "skins:setVariant" | "skins:update" | "skins:reconcileMojang" | "skins:setMojangUrl");
         macro_rules! areas { ($($m:ident),*) => { $( if let Some(v) = $m::invoke(self, channel, &a).await? { if skin_change { relay::schedule_skin_sync(self); } return Ok(Some(v)); } )* } }
-        areas!(instance, local_files, shell, home, app, skins, modpacks, imports, extras, themes, servers, relay);
+        areas!(instance, local_files, shell, home, app, skins, modpacks, imports, extras, themes, servers, relay, server_more);
         let p = &self.paths;
         let v = match channel {
             "app:info" => json!({ "version": crate::VERSION, "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "mobile": self.mobile }),

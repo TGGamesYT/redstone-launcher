@@ -107,7 +107,12 @@ Ported so far, by area:
   importing checked against its pinned key, the font from the game jar).
 - Servers: making them (vanilla, Paper, Purpur, Fabric, Quilt, Forge,
   NeoForge, a custom jar), running them attached or detached and adopting
-  them after a restart, the console, RCON, EULA, players and setup.
+  them after a restart, the console, RCON, EULA, players and setup; the
+  summary (players, inventories, world), the Join tab (which instances can
+  get in and building one that can, with the same verdicts as
+  backend/server-join.js), mods' names and updates, copying a server or
+  making one from an instance, exporting, and an instance for a server
+  listed on Modrinth.
 - The relay: sharing a server or a LAN world (with a UPnP direct route when
   the router allows it), the account's admin status and domains, the admin
   panel (its own window), suggestions, `friends:seen`, and the skin
@@ -121,8 +126,7 @@ Ported so far, by area:
 
 Not yet, by area, roughly in the order they are being done:
 
-1. Servers: event servers, server mods and joining, making a server from an
-   instance or a modpack, e4mc.
+1. Servers: event servers, installing a modpack as a server, e4mc.
 2. Desktop shortcuts, the launcher's icon editor.
 3. Cloud sync (Google Drive), Git and GitHub.
 4. Mod development (dev mods, Gradle builds, remod, deobfuscation), icon and
