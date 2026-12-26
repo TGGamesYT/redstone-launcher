@@ -15,3 +15,7 @@ relay-server/relay-suggestions.json
 relay-server/relay-seen.json
 relay-server/relay-state.json
 relay-server/sync/
+
+# Each machine's own npm install writes it; tracked, it left the tree changed
+# and blocked switching branches.
+package-lock.json
