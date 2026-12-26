@@ -91,6 +91,7 @@ pub fn send(b: &Arc<Backend>, ch: &str, a: &[Value]) -> bool {
         "welcome:done" => { let _ = b.store.set("welcomeDone", json!(true)); b.ui.navigate("shell.html"); }
         "save-settings" => {
             if let Some(m) = o.as_object() { for (k, v) in m { let _ = b.store.set(k, v.clone()); } }
+            if o.get("discordPresence").is_some() { b.presence.set_enabled(b.settings()["discordPresence"].as_bool().unwrap_or(true)); }
             b.emit.emit("settings-updated", b.settings());
         }
         "dismiss-notification" => {

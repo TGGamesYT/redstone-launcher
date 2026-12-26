@@ -4,8 +4,8 @@
 //! those calls here by the same names, so the pages work unchanged.
 //!
 //! What is not ported yet answers `None` for invoke (the shim gives the page
-//! `null` and says so once in the console) and is ignored for send. `PORTED`
-//! lists what is.
+//! `null` and says so once in the console) and is ignored for send.
+//! `node scripts/unported.mjs --list` measures what is left.
 
 use crate::accounts::{self, GameAuth};
 use crate::events::SharedEmitter;
@@ -25,23 +25,13 @@ pub mod local_files;
 pub mod shell;
 pub mod home;
 pub mod instance;
+pub mod app;
 
 /// On a phone the game is not started here: the files are made ready, then
 /// this takes over (Amethyst, through the Android side of the app).
 pub trait GameHandoff: Send + Sync {
     fn launch(&self, profile: &Value, prepared: &Prepared, auth: &GameAuth) -> Result<()>;
 }
-
-pub const PORTED: &[&str] = &[
-    // invoke
-    "get-settings", "get-setting", "set-setting", "get-profile-by-id", "get-profiles-list", "get-running-instances",
-    "get-launching-instances", "stop-instance-by-pid", "cancel-launch", "get-selected-player", "list-players", "get-players",
-    "mod-download", "activity:list", "app:info", "versions:list", "loaders:versions", "modrinth:search", "modrinth:install",
-    "instance:content", "instance:launch", "players:reorder", "ipc:ported",
-    // send
-    "get-profiles", "get-profiles-latest", "create-profile", "edit-profile", "delete-profile", "set-selected-player",
-    "delete-player", "remove-player", "create-cracked-player", "login-microsoft-qr", "login-microsoft", "cancel-qr-login", "launch-profile",
-];
 
 pub struct Backend {
     pub paths: Paths,
@@ -61,6 +51,10 @@ pub struct Backend {
     /// A page the shell should open next (shell:pending).
     pub pending_nav: parking_lot::Mutex<Option<String>>,
     pub allow_cracked: AtomicBool,
+    pub presence: crate::discord::Presence,
+    /// What the pages last asked Discord to show; a running game comes first.
+    pub ui_activity: Mutex<(String, String)>,
+    pub plugins: crate::plugins::Plugins,
     launching: Mutex<HashMap<String, Value>>,
     qr: Mutex<Option<Arc<AtomicBool>>>,
 }
@@ -75,7 +69,11 @@ impl Backend {
 
     pub fn with_ui(paths: Paths, emit: SharedEmitter, handoff: Option<Arc<dyn GameHandoff>>, ui: Arc<dyn crate::ui::Ui>, mobile: bool) -> Arc<Self> {
         let store = Store::new(paths.config());
-        Arc::new(Self { paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(), pending_nav: Default::default(), allow_cracked: AtomicBool::new(false),
+        let presence = crate::discord::Presence::start(|m| eprintln!("{m}"));
+        presence.set_enabled(store.get("discordPresence").and_then(|v| v.as_bool()).unwrap_or(true));
+        let plugins = crate::plugins::Plugins::new(paths.data.join("plugins"));
+        plugins.load(&store.get("pluginsDisabled").and_then(|v| serde_json::from_value::<Vec<String>>(v).ok()).unwrap_or_default());
+        Arc::new(Self { presence, plugins, ui_activity: Mutex::new(("In launcher".into(), "Idle".into())), paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(), pending_nav: Default::default(), allow_cracked: AtomicBool::new(false),
             launching: Mutex::new(HashMap::new()), qr: Mutex::new(None) })
     }
 
@@ -93,6 +91,21 @@ impl Backend {
         Value::Object(m)
     }
 
+    /// Discord shows the newest running game, or what the pages asked for.
+    pub fn game_presence(&self) {
+        let list = self.running.list.lock().clone();
+        let Some((id, _)) = list.last() else {
+            let (d, s) = self.ui_activity.lock().clone();
+            return self.presence.set_activity(&d, &s);
+        };
+        let p = profiles::get(&self.paths, id).unwrap_or(Value::Null);
+        let details = if list.len() > 1 { format!("Playing Minecraft · {} instances", list.len()) } else { "Playing Minecraft".into() };
+        let (name, version) = (p["name"].as_str().unwrap_or(""), p["version"].as_str().unwrap_or(""));
+        let state = if !version.is_empty() { format!("Version {version}{}", if name.is_empty() { String::new() } else { format!(" — {name}") }) }
+            else if !name.is_empty() { name.to_string() } else { "In game".into() };
+        self.presence.set_activity(&details, &state);
+    }
+
     pub fn server_root(&self, name: &str) -> std::path::PathBuf { self.paths.data.join("servers").join(name) }
 
     fn players_updated(&self) { self.emit.emit("players-updated", Value::Array(accounts::load(&self.paths))); }
@@ -106,10 +119,9 @@ impl Backend {
     pub async fn invoke(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> Result<Option<Value>> {
         // Each area answers the channels it has, and None for the rest.
         macro_rules! areas { ($($m:ident),*) => { $( if let Some(v) = $m::invoke(self, channel, &a).await? { return Ok(Some(v)); } )* } }
-        areas!(instance, local_files, shell, home);
+        areas!(instance, local_files, shell, home, app);
         let p = &self.paths;
         let v = match channel {
-            "ipc:ported" => json!(PORTED),
             "app:info" => json!({ "version": crate::VERSION, "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "mobile": self.mobile }),
             "get-settings" => self.settings(),
             "get-setting" => { let k = s(&arg(&a, 0)); self.settings().get(&k).cloned().unwrap_or(Value::Null) }
@@ -117,6 +129,7 @@ impl Backend {
                 let k = s(&arg(&a, 0));
                 match a.get(1) { None | Some(Value::Null) => self.store.delete(&k)?, Some(v) => self.store.set(&k, v.clone())? }
                 self.emit.emit("settings-updated", self.settings());
+                if k == "discordPresence" { self.presence.set_enabled(self.settings()["discordPresence"].as_bool().unwrap_or(true)); }
                 self.store.get(&k).unwrap_or(Value::Null)
             }
             "get-profile-by-id" => profiles::get(p, &s(&arg(&a, 0))).unwrap_or(Value::Null),
@@ -198,7 +211,7 @@ impl Backend {
     /// `ipcRenderer.send`: fire and forget; answers come back as events.
     /// Returns whether the channel is one this backend has.
     pub fn send(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> bool {
-        if instance::send(self, channel, &a) || shell::send(self, channel, &a) { return true; }
+        if instance::send(self, channel, &a) || shell::send(self, channel, &a) || app::send(self, channel, &a) { return true; }
         let me = self.clone();
         let latest = channel == "get-profiles-latest";
         let p = &self.paths;
@@ -333,9 +346,11 @@ impl Backend {
                 let (me, pid_s, run2) = (self.clone(), id.to_string(), run.clone());
                 let pid = launch::spawn(prepared, id.to_string(), self.running.clone(), to_run, Box::new(move |_pid, _code, ms| {
                     me.runs.ended(&pid_s, &run2);
+                    me.game_presence();
                     crate::runs::add_playtime(&me.paths, &pid_s, ms);
                 })).await?;
                 self.runs.started(id, &run, pid);
+                self.game_presence();
             }
         }
         Ok(())

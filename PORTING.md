@@ -67,32 +67,38 @@ CI: `.github/workflows/tauri-build.yml` builds all of it on every push to
 
 ## What is ported
 
-| Done in Rust | Channels |
-| --- | --- |
-| Settings | `get-settings`, `get-setting`, `set-setting` |
-| Instances | `get-profiles`, `get-profiles-latest`, `get-profile-by-id`, `get-profiles-list`, `create-profile`, `edit-profile`, `delete-profile` |
-| Accounts | `get-players`, `list-players`, `get-selected-player`, `set-selected-player`, `create-cracked-player`, `delete-player`, `players:reorder`, `login-microsoft-qr` / `login-microsoft` (device code), `cancel-qr-login` |
-| Playing | `launch-profile`, `get-running-instances`, `get-launching-instances`, `stop-instance-by-pid`, `cancel-launch`; events `launch-progress`, `launcher-log`, `running-instances-changed` |
-| Content | `mod-download`, `modrinth:search`, `modrinth:install`, `instance:content` |
-| Game files | Mojang's version files with inheritance, libraries and natives (both styles), assets (including legacy and resources), Java (Mojang's runtimes, Temurin, the system's), Fabric, Quilt, Forge and NeoForge |
+`node scripts/unported.mjs` counts the Electron backend's channels that the
+Rust backend answers, and `--list` names the rest, by file. A channel that is
+not ported answers `null`, and the app prints `[not ported yet] <channel>`
+once per channel.
 
-Checked by starting vanilla 1.21.4, Fabric 1.21.4 and NeoForge 1.21.1 to their
-title screens, the latter two from the app's Play button.
+Ported so far, by area:
 
-## Not ported yet
+- Settings, accounts (Microsoft device-code login, offline accounts) and
+  instances: creating, editing, deleting, sorting, groups, drafts.
+- Playing: game files (Mojang's versions with inheritance, libraries,
+  natives, assets, Java runtimes), Fabric, Quilt, Forge and NeoForge,
+  launching, logs, runs and playtime. Checked by starting vanilla 1.21.4,
+  Fabric 1.21.4 and NeoForge 1.21.1 to their title screens.
+- The instance pages: content (mods, packs, shaders, worlds) with toggling
+  and updates, servers.dat with status pings, screenshots, logs, the file
+  browser, exports (.mrpack and CurseForge zip), version-change migration.
+- Modrinth search and installs; adding local files.
+- The shell and home page: first-run pages, the EULA, notifications, the
+  home layout and its tiles, news.
+- Updates (check, download, staged install), launcher plugins' style sheets
+  and their management, Discord presence.
 
-Everything else the Electron backend did. Pages that use it get `null`, and
-the app prints `[not ported yet] <channel>` once per channel, which is the
-running list of what to port next. By area, roughly in order:
+Not yet, by area, roughly in the order they are being done:
 
-1. The rest of the instance pages: content listing and toggling, worlds,
-   servers list, screenshots, logs on disk, groups, sorting, icons, drafts,
-   instance settings, copying, exporting.
-2. Modpacks: `.mrpack` and CurseForge packs, install and update; CurseForge
-   browsing and downloads.
-3. Servers: making, running, consoles, the relay and sharing, plugins.
-4. Skins and capes, the skin editor, friends.
-5. Cloud sync, Git, launcher plugins, themes and fonts, Discord presence,
-   desktop shortcuts, updates and notifications.
-6. Mod development (dev instances and Gradle), resource-pack tools, icon and
-   model rendering.
+1. Skins, capes, heads, friends and the Mojang profile calls.
+2. Modpacks: `.mrpack` and CurseForge packs, install and update, the
+   CurseForge files that must be downloaded by hand, imports from other
+   launchers.
+3. Servers: making, running, consoles, resource packs, the relay, UPnP,
+   event servers.
+4. Themes, fonts, desktop shortcuts, the launcher's icon editor.
+5. Cloud sync, Git and GitHub, admin, suggestions.
+6. Mod development (dev mods, Gradle builds, remod, deobfuscation), icon and
+   model rendering, the resource-pack tools.
+7. Plugin scripts (updaters), which need a sandboxed hidden webview.

@@ -53,6 +53,7 @@ impl redstone_core::ui::Ui for TauriUi {
         self.0.opener().open_url(url, None::<&str>).is_ok()
     }
     fn relaunch(&self) { self.0.restart(); }
+    fn quit(&self) { self.0.exit(0); }
     fn navigate(&self, page: &str) {
         if let Some(w) = self.0.get_webview_window("main") {
             if let Ok(u) = w.url().and_then(|u| u.join(page).map_err(|e| tauri::Error::Anyhow(e.into()))) { let _ = w.navigate(u); }
@@ -124,6 +125,13 @@ pub fn run() {
             #[cfg(not(target_os = "android"))]
             let handoff: Option<Arc<dyn redstone_core::ipc::GameHandoff>> = None;
             let backend = Backend::with_ui(paths, Arc::new(ToPages(handle.clone())), handoff, Arc::new(TauriUi(handle)), mobile);
+            // An update downloaded on an earlier run is installed before the
+            // window opens, and the newest one is downloaded for next time.
+            if !mobile && redstone_core::ipc::app::apply_staged_update(&backend) {
+                app.handle().exit(0);
+                return Ok(());
+            }
+            if !mobile { tauri::async_runtime::spawn(redstone_core::ipc::app::stage_update(backend.clone())); }
             // Where it opens: the phone's own pages; on the desktop the
             // welcome pages until they have been gone through, as before.
             // REDSTONE_MOBILE_UI=1 shows the phone's pages in a phone-sized
