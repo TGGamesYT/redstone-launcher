@@ -30,7 +30,7 @@ started.
   phone yet.
 - [x] **A build workflow that does not make a release.** `.github/workflows/tauri-build.yml`: desktop for three
   systems and the Android APK, uploaded as artifacts, on every push to `tauri`.
-- [ ] **Port everything.** In progress: `node scripts/unported.mjs` measures it (377 of 413 channels the pages call,
+- [ ] **Port everything.** In progress: `node scripts/unported.mjs` measures it (383 of 413 channels the pages call,
   16 more that no page calls are skipped). Done since phase 1: the instance pages, the shell and home page, updates,
   plugin styles, Discord presence, heads/skins/capes/friends, modpacks and CurseForge hand downloads, imports from
   other launchers, credits, loader builds, themes and fonts, the server manager (attached and detached, RCON), and the
