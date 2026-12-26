@@ -25,7 +25,7 @@ pub async fn java_for(b: &Backend, version: &str) -> PathBuf {
 
 fn remember_running(b: &Backend) { let _ = b.store.set("runningServers", b.servers.running_state()); }
 
-fn ram(b: &Backend) -> (u64, u64) {
+pub fn ram(b: &Backend) -> (u64, u64) {
     let st = b.settings();
     let n = |k: &str, d: u64| st[k].as_u64().or_else(|| st[k].as_str().and_then(|x| x.chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse().ok())).filter(|x| *x > 0).unwrap_or(d);
     (n("ramServersMin", 1024), n("ramServersMax", 4096))
@@ -161,6 +161,9 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
         "start-server" => {
             let version = b.servers.info(&id).and_then(|i| i["version"].as_str().map(String::from)).unwrap_or_default();
             let java = java_for(b, &version).await;
+            // The server's resource packs merged and hosted first, so
+            // server.properties names the current list.
+            if let Err(e) = super::relay::ensure_server_pack(b, &id, None).await { eprintln!("[Server] pack setup failed: {e}"); }
             let detach = b.settings()["serversOutliveLauncher"] == true;
             b.servers.start(&id, &java, ram(b), detach)?;
             remember_running(b);

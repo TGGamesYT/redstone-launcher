@@ -41,6 +41,7 @@ pub mod relay;
 pub mod upnp;
 pub mod serverpack;
 pub mod server_join;
+pub mod event_server;
 pub mod skin_pixels;
 pub mod skinlib;
 pub mod plugins;

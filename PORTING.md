@@ -111,8 +111,9 @@ Ported so far, by area:
   summary (players, inventories, world), the Join tab (which instances can
   get in and building one that can, with the same verdicts as
   backend/server-join.js), mods' names and updates, copying a server or
-  making one from an instance, exporting, and an instance for a server
-  listed on Modrinth.
+  making one from an instance, exporting, an instance for a server listed
+  on Modrinth, and event servers (a server described in a file: its
+  questions, the server and content it makes, commands at each stage).
 - The relay: sharing a server or a LAN world (with a UPnP direct route when
   the router allows it), the account's admin status and domains, the admin
   panel (its own window), suggestions, `friends:seen`, and the skin
@@ -126,7 +127,7 @@ Ported so far, by area:
 
 Not yet, by area, roughly in the order they are being done:
 
-1. Servers: event servers, installing a modpack as a server, e4mc.
+1. Servers: installing a modpack as a server, e4mc.
 2. Desktop shortcuts, the launcher's icon editor.
 3. Cloud sync (Google Drive), Git and GitHub.
 4. Mod development (dev mods, Gradle builds, remod, deobfuscation), icon and
