@@ -33,6 +33,8 @@ pub mod modpacks;
 pub mod remote_zip;
 pub mod imports;
 pub mod credits;
+pub mod themes;
+pub mod game_font;
 pub mod skin_pixels;
 pub mod skinlib;
 pub mod plugins;

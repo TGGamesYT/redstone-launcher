@@ -21,7 +21,7 @@ const H_DEFAULT: i64 = 14;
 const Y_MAX: i64 = 400;
 
 fn types() -> Vec<Value> { serde_json::from_str(include_str!("../home-types.json")).unwrap_or_default() }
-fn default_layout() -> Vec<Value> { serde_json::from_str(include_str!("../home-default.json")).unwrap_or_default() }
+pub fn default_layout() -> Vec<Value> { serde_json::from_str(include_str!("../home-default.json")).unwrap_or_default() }
 
 fn rows_for(t: &str) -> i64 {
     match t { "greeting" => 3, "clock" | "countdown" | "playtime" => 5, "friends" => 10, "news" | "mcnews" | "snapshots" | "media" => 12, "recent" | "player" => 15, "projects" => 14, _ => H_DEFAULT }
