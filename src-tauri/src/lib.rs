@@ -53,6 +53,11 @@ impl redstone_core::ui::Ui for TauriUi {
         self.0.opener().open_url(url, None::<&str>).is_ok()
     }
     fn relaunch(&self) { self.0.restart(); }
+    fn navigate(&self, page: &str) {
+        if let Some(w) = self.0.get_webview_window("main") {
+            if let Ok(u) = w.url().and_then(|u| u.join(page).map_err(|e| tauri::Error::Anyhow(e.into()))) { let _ = w.navigate(u); }
+        }
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -128,6 +133,11 @@ pub fn run() {
                 let done = backend.store.get("welcomeDone").and_then(|v| v.as_bool()).unwrap_or(false);
                 if done { "shell.html".into() } else { "welcome.html".into() }
             };
+            // Restarted from a page that asked to come back to it (app:relaunch).
+            if let Some(back) = backend.store.get("reopenPage").and_then(|v| v.as_str().map(String::from)) {
+                let _ = backend.store.delete("reopenPage");
+                *backend.pending_nav.lock() = Some(back);
+            }
             app.manage(State(backend));
             let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(first.into()))
                 .initialization_script_for_all_frames(SHIM);

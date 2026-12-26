@@ -22,6 +22,8 @@ use std::sync::Arc;
 
 pub mod fsbrowse;
 pub mod local_files;
+pub mod shell;
+pub mod home;
 pub mod instance;
 
 /// On a phone the game is not started here: the files are made ready, then
@@ -56,6 +58,9 @@ pub struct Backend {
     /// Files picked in this session's dialogs: the only ones the pages may
     /// then ask to have read or copied.
     pub picked: parking_lot::Mutex<std::collections::HashSet<std::path::PathBuf>>,
+    /// A page the shell should open next (shell:pending).
+    pub pending_nav: parking_lot::Mutex<Option<String>>,
+    pub allow_cracked: AtomicBool,
     launching: Mutex<HashMap<String, Value>>,
     qr: Mutex<Option<Arc<AtomicBool>>>,
 }
@@ -70,11 +75,19 @@ impl Backend {
 
     pub fn with_ui(paths: Paths, emit: SharedEmitter, handoff: Option<Arc<dyn GameHandoff>>, ui: Arc<dyn crate::ui::Ui>, mobile: bool) -> Arc<Self> {
         let store = Store::new(paths.config());
-        Arc::new(Self { paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(),
+        Arc::new(Self { paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(), pending_nav: Default::default(), allow_cracked: AtomicBool::new(false),
             launching: Mutex::new(HashMap::new()), qr: Mutex::new(None) })
     }
 
-    fn settings(&self) -> Value {
+    pub fn launching_empty(&self) -> bool { self.launching.lock().is_empty() }
+
+    /// Asks the shell to show a page now, or when it next asks.
+    pub fn show_in_shell(&self, page: &str) {
+        *self.pending_nav.lock() = Some(page.to_string());
+        self.emit.emit("shell-navigate", json!(page));
+    }
+
+    pub fn settings(&self) -> Value {
         let mut m = default_settings();
         for (k, v) in self.store.all() { m.insert(k, v); }
         Value::Object(m)
@@ -93,7 +106,7 @@ impl Backend {
     pub async fn invoke(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> Result<Option<Value>> {
         // Each area answers the channels it has, and None for the rest.
         macro_rules! areas { ($($m:ident),*) => { $( if let Some(v) = $m::invoke(self, channel, &a).await? { return Ok(Some(v)); } )* } }
-        areas!(instance, local_files);
+        areas!(instance, local_files, shell, home);
         let p = &self.paths;
         let v = match channel {
             "ipc:ported" => json!(PORTED),
@@ -185,7 +198,7 @@ impl Backend {
     /// `ipcRenderer.send`: fire and forget; answers come back as events.
     /// Returns whether the channel is one this backend has.
     pub fn send(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> bool {
-        if instance::send(self, channel, &a) { return true; }
+        if instance::send(self, channel, &a) || shell::send(self, channel, &a) { return true; }
         let me = self.clone();
         let latest = channel == "get-profiles-latest";
         let p = &self.paths;
@@ -216,6 +229,9 @@ impl Backend {
                     if let Some(first) = rest.first() { self.select_player(first["id"].clone()); }
                     self.players_updated();
                 }
+            }
+            "create-cracked-player" if !(accounts::load(p).iter().any(|x| x["type"] == "microsoft") || self.allow_cracked.load(Ordering::SeqCst)) => {
+                self.emit.emit("login-error", json!("Sign in with a Microsoft account before adding an offline one."));
             }
             "create-cracked-player" => match accounts::add_offline(p, &s(&arg(&a, 0))) {
                 Ok(np) => { self.select_player(np["id"].clone()); self.players_updated(); }
@@ -361,6 +377,10 @@ mod tests {
         b.invoke("set-setting", vec![json!("baseColor"), json!("#123456")]).await.unwrap();
         assert_eq!(b.invoke("get-settings", vec![]).await.unwrap().unwrap()["baseColor"], "#123456");
         assert!(b.invoke("some:channel-never-ported", vec![]).await.unwrap().is_none());
+        // Refused without a Microsoft account (as before), allowed with the test switch.
+        b.send("create-cracked-player", vec![json!("Alex")]);
+        assert_eq!(b.invoke("list-players", vec![]).await.unwrap().unwrap(), json!([]));
+        b.allow_cracked.store(true, Ordering::SeqCst);
         b.send("create-cracked-player", vec![json!("Alex")]);
         assert_eq!(b.invoke("list-players", vec![]).await.unwrap().unwrap()[0]["name"], "Alex");
         assert!(qr_data_url("https://example.com").starts_with("data:image/svg+xml;base64,"));

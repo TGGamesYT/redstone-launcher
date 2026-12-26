@@ -1,0 +1,707 @@
+[
+ {
+  "type": "greeting",
+  "name": "Greeting",
+  "icon": "waving_hand",
+  "about": "The line at the top of the page.",
+  "options": [
+   {
+    "id": "text",
+    "label": "What it says (blank for a different one each time)",
+    "kind": "text",
+    "default": ""
+   },
+   {
+    "id": "align",
+    "label": "Where",
+    "kind": "choice",
+    "default": "left",
+    "choices": [
+     {
+      "value": "left",
+      "label": "Left"
+     },
+     {
+      "value": "center",
+      "label": "Middle"
+     },
+     {
+      "value": "right",
+      "label": "Right"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "type": "recent",
+  "name": "Recent instances",
+  "icon": "schedule",
+  "about": "The instances you played last, newest first.",
+  "options": [
+   {
+    "id": "title",
+    "label": "Heading",
+    "kind": "text",
+    "default": "Continue playing"
+   },
+   {
+    "id": "count",
+    "label": "How many",
+    "kind": "number",
+    "default": 6,
+    "min": 1,
+    "max": 24
+   },
+   {
+    "id": "view",
+    "label": "Shown as",
+    "kind": "choice",
+    "default": "list",
+    "choices": [
+     {
+      "value": "list",
+      "label": "A list"
+     },
+     {
+      "value": "grid",
+      "label": "Tiles"
+     }
+    ]
+   },
+   {
+    "id": "action",
+    "label": "Each one has",
+    "kind": "choice",
+    "default": "both",
+    "choices": [
+     {
+      "value": "play",
+      "label": "A play button"
+     },
+     {
+      "value": "info",
+      "label": "Its details"
+     },
+     {
+      "value": "both",
+      "label": "Both"
+     },
+     {
+      "value": "none",
+      "label": "Neither"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "type": "player",
+  "name": "Your player",
+  "icon": "person",
+  "about": "The signed-in account, as a render you can turn.",
+  "options": [
+   {
+    "id": "title",
+    "label": "Heading",
+    "kind": "text",
+    "default": ""
+   },
+   {
+    "id": "animation",
+    "label": "Doing",
+    "kind": "choice",
+    "default": "clips",
+    "choices": [
+     {
+      "value": "none",
+      "label": "Standing still"
+     },
+     {
+      "value": "clips",
+      "label": "The skins page's own"
+     },
+     {
+      "value": "idle",
+      "label": "Idling"
+     },
+     {
+      "value": "walk",
+      "label": "Walking"
+     },
+     {
+      "value": "run",
+      "label": "Running"
+     },
+     {
+      "value": "fly",
+      "label": "Flying"
+     }
+    ]
+   },
+   {
+    "id": "movable",
+    "label": "Let it be turned by dragging",
+    "kind": "toggle",
+    "default": true
+   },
+   {
+    "id": "physics",
+    "label": "Keep spinning when let go, and swing with it",
+    "kind": "toggle",
+    "default": true
+   },
+   {
+    "id": "settle",
+    "label": "Settle back to facing forward when left alone",
+    "kind": "toggle",
+    "default": true
+   },
+   {
+    "id": "settleAfter",
+    "label": "After",
+    "unit": "seconds",
+    "factor": 1000,
+    "step": 0.5,
+    "kind": "number",
+    "default": 3500,
+    "min": 500,
+    "max": 60000
+   },
+   {
+    "id": "spin",
+    "label": "Turn slowly on its own",
+    "kind": "toggle",
+    "default": false
+   },
+   {
+    "id": "align",
+    "label": "Where in its space",
+    "kind": "choice",
+    "default": "center",
+    "choices": [
+     {
+      "value": "left",
+      "label": "Left"
+     },
+     {
+      "value": "center",
+      "label": "Middle"
+     },
+     {
+      "value": "right",
+      "label": "Right"
+     }
+    ]
+   },
+   {
+    "id": "shadow",
+    "label": "Shadow under it",
+    "kind": "toggle",
+    "default": true
+   },
+   {
+    "id": "nameTag",
+    "label": "Name tag over it",
+    "kind": "toggle",
+    "default": true
+   }
+  ]
+ },
+ {
+  "type": "friends",
+  "name": "Friends",
+  "icon": "group",
+  "about": "Your Java friends list, with who is online.",
+  "options": [
+   {
+    "id": "title",
+    "label": "Heading",
+    "kind": "text",
+    "default": "Friends"
+   },
+   {
+    "id": "count",
+    "label": "How many",
+    "kind": "number",
+    "default": 8,
+    "min": 1,
+    "max": 40
+   },
+   {
+    "id": "view",
+    "label": "Shown as",
+    "kind": "choice",
+    "default": "list",
+    "choices": [
+     {
+      "value": "list",
+      "label": "A list"
+     },
+     {
+      "value": "grid",
+      "label": "Tiles"
+     }
+    ]
+   },
+   {
+    "id": "onlineOnly",
+    "label": "Only the ones online",
+    "kind": "toggle",
+    "default": false
+   }
+  ]
+ },
+ {
+  "type": "projects",
+  "name": "Mods & modpacks",
+  "icon": "extension",
+  "about": "A row of projects from Modrinth or CurseForge — any type, with your own filters and order.",
+  "options": [
+   {
+    "id": "title",
+    "label": "Heading",
+    "kind": "text",
+    "default": "Have a look at"
+   },
+   {
+    "id": "provider",
+    "label": "From",
+    "kind": "choice",
+    "default": "modrinth",
+    "choices": [
+     {
+      "value": "modrinth",
+      "label": "Modrinth"
+     },
+     {
+      "value": "curseforge",
+      "label": "CurseForge"
+     }
+    ]
+   },
+   {
+    "id": "kind",
+    "label": "Type",
+    "kind": "choice",
+    "default": "modpack",
+    "choices": [
+     {
+      "value": "modpack",
+      "label": "Modpacks"
+     },
+     {
+      "value": "mod",
+      "label": "Mods"
+     },
+     {
+      "value": "resourcepack",
+      "label": "Resource packs"
+     },
+     {
+      "value": "shader",
+      "label": "Shaders"
+     },
+     {
+      "value": "datapack",
+      "label": "Data packs"
+     },
+     {
+      "value": "plugin",
+      "label": "Plugins"
+     }
+    ]
+   },
+   {
+    "id": "sort",
+    "label": "Order",
+    "kind": "choice",
+    "default": "featured",
+    "choices": [
+     {
+      "value": "featured",
+      "label": "Featured — popular, a different few each day"
+     },
+     {
+      "value": "follows",
+      "label": "Most followed"
+     },
+     {
+      "value": "downloads",
+      "label": "Most downloaded"
+     },
+     {
+      "value": "newest",
+      "label": "Newest"
+     },
+     {
+      "value": "updated",
+      "label": "Recently updated"
+     },
+     {
+      "value": "relevance",
+      "label": "Whatever it finds"
+     },
+     {
+      "value": "random",
+      "label": "At random"
+     }
+    ]
+   },
+   {
+    "id": "count",
+    "label": "How many",
+    "kind": "number",
+    "default": 6,
+    "min": 1,
+    "max": 24
+   },
+   {
+    "id": "view",
+    "label": "Shown as",
+    "kind": "choice",
+    "default": "row",
+    "choices": [
+     {
+      "value": "row",
+      "label": "A row that scrolls sideways"
+     },
+     {
+      "value": "grid",
+      "label": "Tiles that wrap"
+     },
+     {
+      "value": "list",
+      "label": "A list"
+     }
+    ]
+   },
+   {
+    "id": "action",
+    "label": "Each one has",
+    "kind": "choice",
+    "default": "both",
+    "choices": [
+     {
+      "value": "play",
+      "label": "A button to install it"
+     },
+     {
+      "value": "info",
+      "label": "Its downloads and author"
+     },
+     {
+      "value": "both",
+      "label": "Both"
+     },
+     {
+      "value": "none",
+      "label": "Neither"
+     }
+    ]
+   },
+   {
+    "id": "query",
+    "label": "Search for",
+    "kind": "text",
+    "default": ""
+   },
+   {
+    "id": "gameVersion",
+    "label": "For version",
+    "kind": "text",
+    "default": ""
+   },
+   {
+    "id": "loader",
+    "label": "For loader",
+    "kind": "text",
+    "default": ""
+   },
+   {
+    "id": "categories",
+    "label": "Categories, comma separated",
+    "kind": "text",
+    "default": ""
+   }
+  ]
+ },
+ {
+  "type": "news",
+  "name": "Launcher news",
+  "icon": "campaign",
+  "about": "What has changed in the launcher.",
+  "options": [
+   {
+    "id": "title",
+    "label": "Heading",
+    "kind": "text",
+    "default": "What's new"
+   },
+   {
+    "id": "count",
+    "label": "How many",
+    "kind": "number",
+    "default": 3,
+    "min": 1,
+    "max": 20
+   }
+  ]
+ },
+ {
+  "type": "snapshots",
+  "name": "Minecraft changelogs",
+  "icon": "new_releases",
+  "about": "Mojang's own patch notes: what changed in each snapshot and release.",
+  "options": [
+   {
+    "id": "title",
+    "label": "Heading",
+    "kind": "text",
+    "default": "Latest from Mojang"
+   },
+   {
+    "id": "count",
+    "label": "How many",
+    "kind": "number",
+    "default": 4,
+    "min": 1,
+    "max": 20
+   },
+   {
+    "id": "releasesToo",
+    "label": "Full releases as well",
+    "kind": "toggle",
+    "default": true
+   },
+   {
+    "id": "images",
+    "label": "Show their pictures",
+    "kind": "toggle",
+    "default": true
+   },
+   {
+    "id": "view",
+    "label": "Shown as",
+    "kind": "choice",
+    "default": "list",
+    "choices": [
+     {
+      "value": "list",
+      "label": "A list"
+     },
+     {
+      "value": "grid",
+      "label": "Tiles"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "type": "mcnews",
+  "name": "Minecraft news",
+  "icon": "feed",
+  "about": "What Mojang is announcing, as the official launcher shows it.",
+  "options": [
+   {
+    "id": "title",
+    "label": "Heading",
+    "kind": "text",
+    "default": "Minecraft news"
+   },
+   {
+    "id": "count",
+    "label": "How many",
+    "kind": "number",
+    "default": 4,
+    "min": 1,
+    "max": 20
+   },
+   {
+    "id": "category",
+    "label": "Only this category (blank for all)",
+    "kind": "text",
+    "default": ""
+   },
+   {
+    "id": "images",
+    "label": "Show their pictures",
+    "kind": "toggle",
+    "default": true
+   },
+   {
+    "id": "view",
+    "label": "Shown as",
+    "kind": "choice",
+    "default": "list",
+    "choices": [
+     {
+      "value": "list",
+      "label": "A list"
+     },
+     {
+      "value": "grid",
+      "label": "Tiles"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "type": "clock",
+  "name": "Time",
+  "icon": "schedule",
+  "about": "The time, wherever you like, however you like it written.",
+  "options": [
+   {
+    "id": "title",
+    "label": "Heading",
+    "kind": "text",
+    "default": ""
+   },
+   {
+    "id": "zone",
+    "label": "Time zone (blank for yours)",
+    "kind": "text",
+    "default": ""
+   },
+   {
+    "id": "seconds",
+    "label": "Show seconds",
+    "kind": "toggle",
+    "default": false
+   },
+   {
+    "id": "hour12",
+    "label": "12-hour clock",
+    "kind": "toggle",
+    "default": false
+   },
+   {
+    "id": "showDate",
+    "label": "Show the date",
+    "kind": "toggle",
+    "default": true
+   }
+  ]
+ },
+ {
+  "type": "countdown",
+  "name": "Countdown",
+  "icon": "hourglass_bottom",
+  "about": "How long until something.",
+  "options": [
+   {
+    "id": "title",
+    "label": "What it counts to",
+    "kind": "text",
+    "default": "Something"
+   },
+   {
+    "id": "target",
+    "label": "When (YYYY-MM-DD HH:MM)",
+    "kind": "text",
+    "default": ""
+   },
+   {
+    "id": "afterText",
+    "label": "What to say once it has passed",
+    "kind": "text",
+    "default": "It's here"
+   }
+  ]
+ },
+ {
+  "type": "playtime",
+  "name": "Playtime",
+  "icon": "timer",
+  "about": "How long you have played — everything, or one instance.",
+  "options": [
+   {
+    "id": "title",
+    "label": "Heading",
+    "kind": "text",
+    "default": "Time played"
+   },
+   {
+    "id": "profileId",
+    "label": "One instance only (blank for all)",
+    "kind": "text",
+    "default": ""
+   },
+   {
+    "id": "breakdown",
+    "label": "List the instances",
+    "kind": "toggle",
+    "default": true
+   },
+   {
+    "id": "count",
+    "label": "How many to list",
+    "kind": "number",
+    "default": 5,
+    "min": 1,
+    "max": 30
+   }
+  ]
+ },
+ {
+  "type": "media",
+  "name": "A picture or video",
+  "icon": "image",
+  "about": "An image, a gif or a video of your own.",
+  "options": [
+   {
+    "id": "title",
+    "label": "Heading",
+    "kind": "text",
+    "default": ""
+   },
+   {
+    "id": "src",
+    "label": "Address or file",
+    "kind": "media",
+    "default": ""
+   },
+   {
+    "id": "caption",
+    "label": "Caption",
+    "kind": "text",
+    "default": ""
+   },
+   {
+    "id": "fit",
+    "label": "How it fills its space",
+    "kind": "choice",
+    "default": "cover",
+    "choices": [
+     {
+      "value": "cover",
+      "label": "Covered"
+     },
+     {
+      "value": "contain",
+      "label": "Fitted"
+     },
+     {
+      "value": "fill",
+      "label": "Stretched"
+     }
+    ]
+   },
+   {
+    "id": "loop",
+    "label": "Loop a video",
+    "kind": "toggle",
+    "default": true
+   },
+   {
+    "id": "muted",
+    "label": "Silent",
+    "kind": "toggle",
+    "default": true
+   }
+  ]
+ }
+]

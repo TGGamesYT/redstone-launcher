@@ -46,6 +46,10 @@
       return r ? r.value : null;
     },
     send(channel, ...args) {
+      if (channel === "go-back" || channel === "go-forward") {
+        try { window.top.history[channel === "go-back" ? "back" : "forward"](); } catch { }
+        return;
+      }
       const win = { "min-app": "minimize", "max-app": "maximize", "close-app": "close" }[channel];
       if (win) { call("window_control", { action: win }).catch(() => { }); return; }
       call("ipc_send", { channel, args: args.map(a => a === undefined ? null : a) })

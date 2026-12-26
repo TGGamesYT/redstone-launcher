@@ -17,6 +17,8 @@ pub trait Ui: Send + Sync {
     fn open_url(&self, url: &str) -> bool;
     /// Restart the whole app.
     fn relaunch(&self) {}
+    /// Load another page in the main window (the welcome pages hand over to the shell).
+    fn navigate(&self, _page: &str) {}
 }
 
 pub struct NoUi;
