@@ -25,3 +25,7 @@ relay-server/sync/
 /src-tauri/gen/android/amethyst/
 /src-tauri/gen/android/androidnsbypass/
 /src-tauri/gen/android/amethyst.properties
+
+# Each machine's own npm install writes it; tracked, it left the tree changed
+# and blocked switching branches.
+package-lock.json
