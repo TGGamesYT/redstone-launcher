@@ -96,6 +96,14 @@ fn device(b: &Backend) -> (String, String) {
     (id, name)
 }
 
+/// A synced world being played is claimed while the game runs, so another
+/// computer is warned (renewed every two minutes), and given back after.
+pub(crate) async fn world_claim(b: &Arc<Backend>, instance: &str, world: &str, give: bool) {
+    if setting(b, "cloudGoogle").is_null() { return; }
+    let key = format!("{instance}:{world}");
+    let _ = if give { syncer(b).lock_give(&key).await } else { syncer(b).lock_take(&key, world).await };
+}
+
 fn syncer(b: &Arc<Backend>) -> Arc<Syncer> {
     b.cloud.syncer.get_or_init(|| {
         let w: Weak<Backend> = Arc::downgrade(b);

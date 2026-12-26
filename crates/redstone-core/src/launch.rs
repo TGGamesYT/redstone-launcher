@@ -141,17 +141,24 @@ pub fn build_args(v: &Value, version_id: &str, cp: &[PathBuf], game_dir: &Path, 
         args.push(classpath);
     }
     args.push(v["mainClass"].as_str().unwrap_or("net.minecraft.client.main.Main").to_string());
-    if v.pointer("/arguments/game").is_some() {
+    let modern = v.pointer("/arguments/game").is_some();
+    if modern {
         args.extend(args_of(v.pointer("/arguments/game"), &vars, &features));
     } else if let Some(s) = v["minecraftArguments"].as_str() {
         args.extend(s.split_whitespace().map(|a| subst(a, &vars)));
-        // Old versions join a server with --server/--port rather than Quick Play.
-        if let Some(q) = &o.quick_play {
-            if q["type"] == "multiplayer" {
-                let id = q["identifier"].as_str().unwrap_or("");
-                let (host, port) = id.rsplit_once(':').filter(|(_, p)| p.parse::<u16>().is_ok()).unwrap_or((id, "25565"));
-                args.extend(["--server".into(), host.into(), "--port".into(), port.into()]);
-            }
+    }
+    // Joining a server the classic way (--server/--port), as before 1.20:
+    // asked for as "legacy", or a multiplayer join on a version too old to
+    // have Quick Play.
+    if let Some(q) = &o.quick_play {
+        if q["type"] == "legacy" || (q["type"] == "multiplayer" && !modern) {
+            let id = q["identifier"].as_str().unwrap_or("").trim();
+            let (host, port) = if let Some(rest) = id.strip_prefix('[') {
+                match rest.split_once(']') { Some((h, p)) => (format!("[{h}]"), p.strip_prefix(':').filter(|p| p.parse::<u16>().is_ok()).unwrap_or("25565").to_string()), None => (id.to_string(), "25565".into()) }
+            } else {
+                id.rsplit_once(':').filter(|(_, p)| p.parse::<u16>().is_ok()).map(|(h, p)| (h.to_string(), p.to_string())).unwrap_or((id.to_string(), "25565".into()))
+            };
+            args.extend(["--server".into(), host, "--port".into(), port]);
         }
     }
     args
@@ -341,6 +348,11 @@ mod tests {
         let b = build_args(&legacy, "1.5.2", &[], Path::new("/g"), Path::new("/as"), "pre-1.6", Path::new("/n"), Path::new("/l"), &auth, &o);
         let tail: Vec<&str> = b.iter().skip_while(|x| *x != "net.minecraft.client.Minecraft").map(|s| s.as_str()).collect();
         assert_eq!(tail, vec!["net.minecraft.client.Minecraft", "Steve", "token:tok:u", "--assetsDir", "/as/virtual/pre-1.6", "--server", "play.example.net", "--port", "25570"]);
+        // A "legacy" join on a 1.13-1.19 version, which has no Quick Play.
+        let o2 = Options { quick_play: Some(json!({ "type": "legacy", "identifier": "[::1]:25599" })), ..Default::default() };
+        let c = build_args(&modern, "1.16.5", &[], Path::new("/g"), Path::new("/as"), "1", Path::new("/n"), Path::new("/l"), &auth, &o2);
+        assert_eq!(&c[c.len() - 4..], &["--server", "[::1]", "--port", "25599"]);
+        assert!(!c.iter().any(|x| x == "--quickPlayMultiplayer"));
     }
     #[test]
     fn xml_log_lines_read_as_text() {

@@ -8,6 +8,22 @@ use crate::{content, curseforge, profiles, Paths};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
+/// Whether a Minecraft version is at least another ("1.20.1" >= "1.20"),
+/// read as numbers from its leading digits.
+pub fn version_at_least(version: &str, target: &str) -> bool {
+    let parse = |v: &str| -> Vec<u64> {
+        let lead: String = v.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+        lead.split('.').filter(|s| !s.is_empty()).filter_map(|s| s.parse().ok()).collect()
+    };
+    let (a, b) = (parse(version), parse(target));
+    if a.is_empty() { return false; }
+    for i in 0..a.len().max(b.len()) {
+        let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
+        if x != y { return x > y; }
+    }
+    true
+}
+
 pub const TOUPDATE: &str = ".toupdate";
 const VERSIONED_TABS: [&str; 2] = ["mods", "plugins"];
 

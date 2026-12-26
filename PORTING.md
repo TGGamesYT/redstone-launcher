@@ -206,4 +206,9 @@ Ported so far, by area:
   the app's window does not load other sites, and `skin:add` hashes the file itself
   (the JavaScript fetched the path as a URL, which always failed and stored null).
 
-All 429 channels are ported.
+All 429 channels are ported. A channel count does not cover what the Electron
+launcher did without being asked -- around a game and on its own timers -- so
+those were gone through separately (crates/redstone-core/src/ipc/gamelife.rs,
+`startup` and `before_exit` in ipc/mod.rs, and the app's run loop in
+src-tauri/src/lib.rs). The one thing not ported is the window-edge accent
+colour on Windows.

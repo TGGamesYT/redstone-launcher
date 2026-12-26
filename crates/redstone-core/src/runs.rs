@@ -52,6 +52,12 @@ impl Runs {
         drop(live);
         if let Some(run) = run { if let Some(mut r) = self.find(id, run) { r.lines.push(text.to_string()); } }
     }
+    /// A launch starts the instance's own log afresh (each run keeps its own).
+    pub fn clear_live(&self, id: &str) { self.live.lock().remove(id); }
+    /// The last `n` lines the instance has said since its newest launch.
+    pub fn live_tail(&self, id: &str, n: usize) -> Vec<String> {
+        self.live.lock().get(id).map(|l| l[l.len().saturating_sub(n)..].to_vec()).unwrap_or_default()
+    }
     pub fn list(&self, id: &str, running: &[u32]) -> Value {
         let all = self.runs.lock();
         Value::Array(all.get(id).into_iter().flatten().map(|r| json!({ "run": r.run, "pid": r.pid, "startedAt": r.started_at, "endedAt": r.ended_at,

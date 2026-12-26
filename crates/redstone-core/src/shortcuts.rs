@@ -128,7 +128,9 @@ fn sweep_old_icons(dir: &Path, ext: &str, keep: &Path, still_used: &std::collect
 /// desktop's, the Start menu's and the pinned ones on Windows (through one
 /// PowerShell, then the shell told), the .desktop entries on Linux. What
 /// was changed and what was left, as backend/shortcuts.js reports it.
-pub async fn set_app_shortcut_icon(dir: &Path, png: &[u8], app_name: &str, exec: &Path, desktop_only: bool) -> Value {
+/// `only_broken`: only shortcuts whose icon is one of ours that is gone (the
+/// blank page on the taskbar), as checked at start.
+pub async fn set_app_shortcut_icon(dir: &Path, png: &[u8], app_name: &str, exec: &Path, desktop_only: bool, only_broken: bool) -> Value {
     let _ = std::fs::create_dir_all(dir);
     let (mut updated, mut skipped): (Vec<String>, Vec<String>) = (vec![], vec![]);
     let want = app_name.to_lowercase().split(' ').next().unwrap_or("").to_string();
@@ -159,16 +161,17 @@ pub async fn set_app_shortcut_icon(dir: &Path, png: &[u8], app_name: &str, exec:
             }
         }
         let mut refs = std::collections::HashSet::new();
-        if links.is_empty() { skipped.push("no shortcut found to change".into()); }
+        if links.is_empty() && !only_broken { skipped.push("no shortcut found to change".into()); }
         else {
             let q = |v: &Path| v.to_string_lossy().replace('\'', "''");
             let (target, mine, icop) = (q(exec), q(dir), q(&ico));
+            let decide = if only_broken { "$do=$gone;" } else { "$do=($ours -or $gone);" };
             let mut ps = String::from("$sh=New-Object -ComObject WScript.Shell;$u=@();");
             for lnk in &links {
                 let l = q(lnk);
                 ps += &format!("try{{$s=$sh.CreateShortcut('{l}');$i=($s.IconLocation -split ',')[0];\
                     $gone=($i -and $i.ToLower().StartsWith('{mine}'.ToLower()) -and -not (Test-Path -LiteralPath $i));\
-                    $ours=([IO.Path]::GetFullPath($s.TargetPath) -ieq [IO.Path]::GetFullPath('{target}'));$do=($ours -or $gone);\
+                    $ours=([IO.Path]::GetFullPath($s.TargetPath) -ieq [IO.Path]::GetFullPath('{target}'));{decide}\
                     if($do){{$s.IconLocation='{icop},0';$s.Save();$u+='{l}';$i='{icop}';Write-Output ('OK ' + '{l}')}}else{{Write-Output ('SKIP ' + '{l}')}}\
                     if($i){{Write-Output ('REF ' + $i)}}}}catch{{Write-Output ('FAIL ' + '{l}' + ': ' + $_.Exception.Message)}};");
             }
@@ -184,7 +187,7 @@ pub async fn set_app_shortcut_icon(dir: &Path, png: &[u8], app_name: &str, exec:
                     if let Some(f) = t.strip_prefix("FAIL ") { skipped.push(f.to_string()); }
                     else if let Some(r) = t.strip_prefix("REF ") { refs.insert(r.to_lowercase()); }
                     else if let Some(u) = t.strip_prefix("OK ") { updated.push(u.to_string()); }
-                    else if let Some(sk) = t.strip_prefix("SKIP ") { skipped.push(format!("{}: starts another copy of the launcher", Path::new(sk).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default())); }
+                    else if let Some(sk) = t.strip_prefix("SKIP ").filter(|_| !only_broken) { skipped.push(format!("{}: starts another copy of the launcher", Path::new(sk).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default())); }
                 },
                 Ok(Err(e)) => skipped.push(e.to_string()),
                 Err(_) => skipped.push("PowerShell took too long".into()),

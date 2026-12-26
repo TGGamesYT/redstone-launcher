@@ -158,15 +158,20 @@ impl Heads {
     fn cooling(&self, k: &str) -> bool { now() < self.fail.lock().get(k).copied().unwrap_or(0) }
     fn cool(&self, k: &str, ms: i64) { self.fail.lock().insert(k.to_string(), now() + ms); }
 
+    /// Written now if a save is waiting (the launcher is closing).
+    pub fn save_now(&self) {
+        if !self.save_soon.swap(false, Ordering::SeqCst) { return; }
+        let m = self.profiles.lock().clone();
+        let _ = std::fs::create_dir_all(self.textures());
+        let _ = std::fs::write(self.textures().join("profilecache.json"), serde_json::to_string_pretty(&m).unwrap_or_default());
+    }
+
     fn profiles_changed(self: &Arc<Self>) {
         if self.save_soon.swap(true, Ordering::SeqCst) { return; }
         let me = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-            me.save_soon.store(false, Ordering::SeqCst);
-            let m = me.profiles.lock().clone();
-            let _ = std::fs::create_dir_all(me.textures());
-            let _ = std::fs::write(me.textures().join("profilecache.json"), serde_json::to_string_pretty(&m).unwrap_or_default());
+            me.save_now();
         });
     }
 

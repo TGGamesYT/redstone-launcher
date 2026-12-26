@@ -21,6 +21,10 @@ pub struct State {
     /// Bumped on every change; a desktop rewrite only goes ahead for the newest.
     generation: Mutex<u64>,
     busy: tokio::sync::Mutex<()>,
+    /// The icon a shortcut rewrite is still owed for (waiting out the settle).
+    owed: Mutex<Option<Vec<u8>>>,
+    /// Bumped by each settings change that re-tints the icon; only the last draws.
+    retint: Mutex<u64>,
 }
 
 fn icon_out(b: &Backend) -> PathBuf { b.paths.data.join("app-icon.png") }
@@ -139,15 +143,61 @@ async fn render(b: &Backend, icon: Value, o: Opts) -> Vec<u8> {
 
 fn desktop_soon(b: &Arc<Backend>, png: Vec<u8>) {
     let gen = { let mut g = b.appicon.generation.lock(); *g += 1; *g };
+    *b.appicon.owed.lock() = Some(png.clone());
     let b = b.clone();
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(DESKTOP_SETTLE_MS)).await;
         if *b.appicon.generation.lock() != gen { return; }
         let _one = b.appicon.busy.lock().await;
         if *b.appicon.generation.lock() != gen { return; }
-        let exe = std::env::current_exe().unwrap_or_default();
-        let r = crate::shortcuts::set_app_shortcut_icon(&b.paths.data.join("shortcut-icons"), &png, "Redstone Launcher", &exe, false).await;
-        eprintln!("[icon] shortcuts (this program is {}): {r}", exe.display());
+        if b.appicon.owed.lock().take().is_none() { return; }
+        rewrite_shortcuts(&b, &png, false).await;
+    });
+}
+
+async fn rewrite_shortcuts(b: &Backend, png: &[u8], only_broken: bool) {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let r = crate::shortcuts::set_app_shortcut_icon(&b.paths.data.join("shortcut-icons"), png, "Redstone Launcher", &exe, false, only_broken).await;
+    eprintln!("[icon] shortcuts{} (this program is {}): {r}", if only_broken { " at start" } else { "" }, exe.display());
+}
+
+/// Quitting within the settle after an icon change would drop that change:
+/// it is finished first, for at most twenty seconds.
+pub async fn finish_owed(b: &Backend) {
+    let _one = b.appicon.busy.lock().await;
+    let Some(png) = b.appicon.owed.lock().take() else { return };
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(20), rewrite_shortcuts(b, &png, false)).await;
+}
+
+/// At start (Windows): a shortcut of ours whose icon file is gone -- the
+/// blank page on the taskbar -- pointed at the current icon again. Only
+/// broken ones are touched.
+pub async fn repair_broken_shortcuts(b: &Backend) {
+    if !cfg!(windows) { return; }
+    let Ok(png) = std::fs::read(icon_out(b)) else { return };
+    let _one = b.appicon.busy.lock().await;
+    rewrite_shortcuts(b, &png, true).await;
+}
+
+/// Settings were saved: an icon that follows the theme follows it, as the
+/// colours (base, second), the background it borrows from, or the corners
+/// change -- once the changes settle (a colour picker saves at every step).
+pub fn settings_changed(b: &Arc<Backend>, before: &Value, after: &Value) {
+    let icon = if after["appIcon"].is_object() { after["appIcon"].clone() } else { json!({ "kind": "theme" }) };
+    let kind = s(&icon["kind"]);
+    let differs = |k: &str| before[k] != after[k];
+    let bg = |v: &Value| v["background"].to_string();
+    let bg_changed = differs("background") && (truthy(&icon["mergeBlock"]) || (bg(before) + &bg(after)).contains("\"mode\":\"gradient\""));
+    let colours = (differs("baseColor") || differs("secondaryColor") || bg_changed) && kind != "image";
+    let corners = differs("borderRadius") && kind != "plain";
+    if !colours && !corners { return; }
+    let gen = { let mut g = b.appicon.retint.lock(); *g += 1; *g };
+    let b = b.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        if *b.appicon.retint.lock() != gen { return; }
+        let now = b.settings()["appIcon"].clone();
+        apply(&b, if now.is_object() { now } else { json!({ "kind": "theme" }) }, true).await;
     });
 }
 

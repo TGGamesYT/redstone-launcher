@@ -252,13 +252,19 @@ pub async fn refresh(paths: &Paths, id: &Value, force: bool) -> Result<Value> {
         Err(e) => {
             if e.to_string().contains("invalid_grant") {
                 let mut list = load(paths);
-                if let Some(x) = list.iter_mut().find(|x| same_id(&x["id"], id)) { x["needsReauth"] = json!(true); }
+                let mut told = None;
+                if let Some(x) = list.iter_mut().find(|x| same_id(&x["id"], id)) { x["needsReauth"] = json!(true); told = Some(x.clone()); }
                 let _ = save(paths, &list);
+                if let (Some(x), Some(f)) = (told, ON_REAUTH.get()) { f(&x); }
             }
             Err(e)
         }
     }
 }
+
+/// Told when an account's sign-in is found to be gone for good, so the user
+/// is told once rather than everything quietly failing (set by the backend).
+pub static ON_REAUTH: std::sync::OnceLock<Box<dyn Fn(&Value) + Send + Sync>> = std::sync::OnceLock::new();
 
 /// What the game is started as: name, uuid, token, and the user type.
 #[derive(Debug, Clone)]

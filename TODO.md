@@ -24,8 +24,35 @@ started.
   running games at all. It now keeps them under the same name the Electron one did, picks up the ones still running
   when it starts (from either launcher), follows them until they end and counts their play time. Games are also
   started in a process group of their own, so closing the launcher leaves them running.
+- [x] **"Didn't you say it's all ported?" Everything the launcher did by itself, not only what the pages ask for.**
+  The count of ported channels only measured what a page can ask the backend; what the Electron launcher did on
+  its own, around a game and on timers, was not counted and much of it was missing. Gone through every startup step,
+  timer and quit hook in `backend/main.js`, and the launch and exit paths, and ported what was not there:
+  - Before a game starts: the mod or pack an instance was made from brought to its newest build ("keep updated"), a
+    project instance's changed branch read again with its mods moved first, the instance's data packs copied into
+    its worlds, the shared options and server list synced, `allowed_symlinks.txt` written for its links, a
+    shortcut's extra arguments, and joining a server the classic way (`--server`) on versions without Quick Play.
+    "Already running" and "start another copy" are told apart again, and the last-played order updates at once.
+  - While and after: the loader refusing its mods offers the fixes window again (`instance-mod-issues`), a crash
+    opens the crash window again (`instance-crashed`, with the crash report, the JVM's own report or the end of the
+    log), a world opened from the cloud is claimed while played and given back, the instance's shared relay tunnel
+    closes, and the shared options and servers are synced again.
+  - By itself: instances set to follow the newest release or snapshot are moved onto it (8 s in, then every 15
+    minutes, never under a running game, only forward, and only once the mod or pack it came from has a build);
+    the launcher's own Java is moved onto the newest build of each (a minute in, then daily); a Windows shortcut
+    whose icon file is gone is pointed at the icon again; an old head cache is cleared; an account whose sign-in
+    is gone for good is said once (`account-needs-signin`).
+  - The app: closing the window while a game runs keeps the launcher, unseen, until the game ends (it quit, which
+    also cut the game's output off), and starting it again brings the window back; an instance's desktop shortcut
+    starts the game with only the small "Starting Minecraft" card, as before; the title bar's maximise button
+    follows the window; `admin <password>` opens the admin window; on quit the head cache and an icon change still
+    settling are written first.
+  - Changing the theme colours or the corners re-tints the launcher's icon again, and applying a saved theme draws
+    its icon (window and shortcuts), which it only recorded before.
+  Not ported: the window-edge accent colour on Windows (Tauri has nothing for it).
 - [x] **Switching branches needs a forced checkout.** main's `package-lock.json` still said version 1.18.0, so every
-  `npm install` rewrote it. Brought in line with package.json (on main).
+  `npm install` rewrote it. Brought in line with package.json, and then, as asked, no longer tracked on either
+  branch (the workflows use `npm install` instead of `npm ci`).
 
 ## 0. Round 134 (tauri branch)
 

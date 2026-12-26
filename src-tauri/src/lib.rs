@@ -12,6 +12,10 @@ mod android;
 
 const SHIM: &str = include_str!("electron-shim.js");
 
+/// The Electron launcher's `admin <password>` start, kept as it was.
+#[cfg(desktop)]
+const ADMIN_PASSWORD: &str = "redstone2026@admin";
+
 /// The backend's messages to the pages, as one Tauri event that the shim
 /// hands to the page's ipcRenderer.on listeners by channel.
 struct ToPages(AppHandle);
@@ -199,6 +203,93 @@ impl redstone_core::ui::Ui for TauriUi {
     }
 }
 
+/// The launcher's window, showing `page` (also made again when the launcher
+/// is started while it runs with its window closed and a game still going).
+fn main_window(app: &AppHandle, page: &str, phone_ui: bool) -> tauri::Result<tauri::WebviewWindow> {
+    #[allow(unused_mut)]
+    let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(page.into()))
+        .initialization_script_for_all_frames(SHIM);
+    #[cfg(desktop)]
+    {
+        // The pages draw their own title bar, as they did in Electron.
+        w = if phone_ui {
+            w.title("Redstone Launcher (phone)").inner_size(412.0, 860.0)
+        } else {
+            w.title("Redstone Launcher").inner_size(1280.0, 800.0).min_inner_size(900.0, 600.0).decorations(false)
+        };
+    }
+    #[cfg(not(desktop))]
+    let _ = phone_ui;
+    let w = w.build()?;
+    // The title bar's maximise button shows which way it goes.
+    #[cfg(desktop)]
+    {
+        let (me, was) = (w.clone(), std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        let app = app.clone();
+        w.on_window_event(move |e| {
+            if let tauri::WindowEvent::Resized(_) = e {
+                let now = me.is_maximized().unwrap_or(false);
+                if was.swap(now, std::sync::atomic::Ordering::SeqCst) != now {
+                    let _ = app.emit("ipc", json!({ "channel": if now { "window-maximized" } else { "window-unmaximized" }, "payload": null }));
+                }
+            }
+        });
+    }
+    Ok(w)
+}
+
+/// A shortcut's instance link started with no launcher running: the game is
+/// started without the launcher's window, with a small card on screen while
+/// it gets ready (as the Electron launcher did). The launcher then stays out
+/// of sight until the game ends.
+#[cfg(desktop)]
+fn headless_launch(app: &AppHandle, b: Arc<Backend>, link: &str) {
+    let (info, args) = match b.instance_link(link) {
+        Ok(x) => x,
+        Err(e) => { eprintln!("[shortcut] {e}"); (json!({ "name": "Minecraft" }), Value::Null) }
+    };
+    let error = if args.is_null() { Some("This shortcut's instance or account is gone.".to_string()) } else { None };
+    let mut sticky = json!({ "splash-init": info });
+    // Known before the card is up: handed over with it, or it would be said
+    // before the card is listening.
+    if let Some(e) = &error { sticky["splash-error"] = json!(e); }
+    let splash = WebviewWindowBuilder::new(app, "splash", WebviewUrl::App("launch-splash.html".into()))
+        .title("Starting Minecraft").inner_size(400.0, 150.0).resizable(false).decorations(false).transparent(true)
+        .always_on_top(true).center()
+        .initialization_script_for_all_frames(&format!("window.__ipcSticky = {sticky};"))
+        .initialization_script_for_all_frames(SHIM)
+        .build();
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let r = match &error { Some(e) => Err(e.clone()), None => b.clone().launch_now(args).await };
+        let wait = match &r {
+            Err(e) => { if error.is_none() { let _ = app.emit("ipc", json!({ "channel": "splash-error", "payload": e })); } 6000 }
+            Ok(()) => 3500,
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+        if let Ok(w) = &splash { let _ = w.close(); }
+        if r.is_err() { app.exit(0); }
+    });
+}
+
+/// With no window of the launcher's left: quit once no game is running.
+/// (Closing the window while a game runs keeps the launcher, unseen, for
+/// the game's log, Discord and play time, as the Electron launcher did.)
+fn quit_when_idle(app: &AppHandle) {
+    static WATCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if WATCHING.swap(true, std::sync::atomic::Ordering::SeqCst) { return; }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            let windows = app.webview_windows().keys().any(|l| !l.starts_with(PLUGIN_PREFIX));
+            let games = app.try_state::<State>().map(|s| !s.0.running.list.lock().is_empty()).unwrap_or(false);
+            if windows { WATCHING.store(false, std::sync::atomic::Ordering::SeqCst); return; }
+            if !games { app.exit(0); return; }
+        }
+    });
+}
+
 #[derive(serde::Serialize)]
 struct Answer { ported: bool, value: Value }
 
@@ -253,7 +344,11 @@ pub fn run() {
         if let Some(link) = argv.iter().find(|a| a.starts_with("redstonelauncher://")) {
             if let Some(st) = app.try_state::<State>() { st.0.deep_link(link); }
         }
-        if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.show(); let _ = w.set_focus(); }
+        match app.get_webview_window("main") {
+            Some(w) => { let _ = w.unminimize(); let _ = w.show(); let _ = w.set_focus(); }
+            // Its window was closed while a game ran: opened again.
+            None => { let _ = main_window(app, "shell.html", false); }
+        }
     })).plugin(tauri_plugin_deep_link::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(android::init());
@@ -317,25 +412,46 @@ pub fn run() {
                 let b = backend.clone();
                 app.deep_link().on_open_url(move |ev| { for u in ev.urls() { b.deep_link(u.as_str()); } });
             }
-            app.manage(State(backend));
-            #[allow(unused_mut)]
-            let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(first.into()))
-                .initialization_script_for_all_frames(SHIM);
+            app.manage(State(backend.clone()));
             #[cfg(desktop)]
             {
-                // The pages draw their own title bar, as they did in Electron.
-                w = if phone_ui {
-                    w.title("Redstone Launcher (phone)").inner_size(412.0, 860.0)
-                } else {
-                    w.title("Redstone Launcher").inner_size(1280.0, 800.0).min_inner_size(900.0, 600.0).decorations(false)
-                };
+                // `admin <password>`: only the admin window, as before.
+                let args: Vec<String> = std::env::args().collect();
+                if let Some(i) = args.iter().position(|a| a == "admin") {
+                    if args.get(i + 1).map(String::as_str) != Some(ADMIN_PASSWORD) { eprintln!("Invalid admin password"); std::process::exit(1); }
+                    WebviewWindowBuilder::new(app, "admin", WebviewUrl::App("admin.html".into()))
+                        .title("Redstone admin").inner_size(1100.0, 760.0).decorations(false)
+                        .initialization_script_for_all_frames(SHIM).build()?;
+                    return Ok(());
+                }
+                // Started from an instance's desktop shortcut: the game, no window.
+                if let Some(link) = args.iter().find(|a| a.starts_with("redstonelauncher://instance")) {
+                    *backend.pending_nav.lock() = None;
+                    headless_launch(app.handle(), backend, link);
+                    return Ok(());
+                }
             }
-            w.build()?;
+            main_window(app.handle(), &first, phone_ui)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![ipc_invoke, ipc_send, open_external, window_control])
-        .run(tauri::generate_context!())
-        .expect("error while running Redstone Launcher");
+        .build(tauri::generate_context!())
+        .expect("error while running Redstone Launcher")
+        .run(|app, ev| match ev {
+            // The last window closed (not a quit asked for): kept while a game runs.
+            tauri::RunEvent::ExitRequested { code: None, api, .. } => {
+                let games = app.try_state::<State>().map(|s| !s.0.running.list.lock().is_empty()).unwrap_or(false);
+                if games { api.prevent_exit(); quit_when_idle(app); }
+            }
+            // Going: what was waiting to be written, written.
+            tauri::RunEvent::Exit => {
+                if let Some(st) = app.try_state::<State>() {
+                    let b = st.0.clone();
+                    tauri::async_runtime::block_on(async move { redstone_core::ipc::before_exit(&b).await });
+                }
+            }
+            _ => {}
+        });
 }
 
 /// The title bar's buttons (min-app, max-app, close-app in the Electron app).

@@ -81,7 +81,8 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
                 let key = background_stack_key(&b.store.get("background").unwrap_or(json!({})));
                 want["backCropOf"] = if key.is_empty() { Value::Null } else { json!(key) };
             }
-            set_app_icon(b, &want);
+            // Drawn now, from the whole new theme (window and shortcuts too).
+            super::appicon::apply(b, want, true).await;
             b.emit.emit("settings-updated", b.settings());
             if let Some(l) = applied.get("homeLayout") {
                 b.emit.emit("home-layout-changed", if l.is_null() { json!(super::home::default_layout()) } else { l.clone() });

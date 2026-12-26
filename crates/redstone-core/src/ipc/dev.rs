@@ -173,13 +173,15 @@ async fn watch_projects(b: &Arc<Backend>) {
         let files: Vec<PathBuf> = [head_file_of(&root), Some(root.join("gradle.properties"))].into_iter().flatten().collect();
         let now: Vec<(PathBuf, Option<std::time::SystemTime>)> = files.iter().map(|f| (f.clone(), mtime(f))).collect();
         let changed = { let mut g = b.dev.projects.lock(); let was = g.insert(id.clone(), now.clone()); was.map(|w| w != now).unwrap_or(false) };
-        if changed { let _ = after_project_changed(b, &id).await; }
+        if changed { let _ = after_project_changed(b, &id, false).await; }
     }
 }
 
 /// Reads the project again and writes down what changed (version, loader,
 /// run folder, mod id); a version or loader change moves the mods.
-async fn after_project_changed(b: &Arc<Backend>, id: &str) -> Value {
+/// `wait`: the mods moved before it answers (a launch waits for them), with
+/// the report under "report"; otherwise they move in the background.
+pub(crate) async fn after_project_changed(b: &Arc<Backend>, id: &str, wait: bool) -> Value {
     let Some(p) = profiles::get(&b.paths, id) else { return Value::Null };
     let Some(root) = p.pointer("/project/root").and_then(|v| v.as_str()).map(PathBuf::from) else { return Value::Null };
     let info = dp::info(&root, &dists(b));
@@ -199,13 +201,16 @@ async fn after_project_changed(b: &Arc<Backend>, id: &str) -> Value {
     b.profiles_updated();
     if changed.iter().any(|c| c["what"] == "Minecraft version" || c["what"] == "loader") {
         let (me, id2) = (b.clone(), id.to_string());
-        tokio::spawn(async move {
+        let job = async move {
             let tell = |m: Value| { let mut v = json!({ "profileId": id2, "version": version }); for (k, x) in m.as_object().into_iter().flatten() { v[k] = x.clone(); } me.emit.emit("instance-migrate", v); };
             tell(json!({ "start": true }));
             let report = crate::migrate::migrate(&game_root, &version, &loader, &tell).await;
             tell(json!({ "done": true, "report": report }));
             me.emit.emit("mods-changed", json!({ "type": "instance", "id": id2 }));
-        });
+            report
+        };
+        if wait { let report = job.await; return json!({ "changed": changed, "info": info, "report": report }); }
+        tokio::spawn(job);
     }
     json!({ "changed": changed, "info": info })
 }
@@ -423,7 +428,7 @@ where F: FnOnce(Option<PathBuf>, PathBuf, git::Opts) -> Fut, Fut: std::future::F
     let origin = git::run(bin.as_deref(), &["remote", "get-url", "origin"], &git::Opts { cwd: Some(top.clone()), ..Default::default() }, None).await;
     let opts = git::Opts { token: token(b), url: origin.ok.then(|| origin.out.trim().to_string()), ..Default::default() };
     let r = work(bin, top, opts).await;
-    let after = if r.ok && !pid.is_empty() { after_project_changed(b, &pid).await } else { Value::Null };
+    let after = if r.ok && !pid.is_empty() { after_project_changed(b, &pid, false).await } else { Value::Null };
     json!({ "success": r.ok, "error": if r.ok { Value::Null } else { json!(if r.err.trim().is_empty() { "Git could not do that".to_string() } else { r.err.trim().to_string() }) },
         "output": format!("{}{}", r.out, r.err), "changed": if after["changed"].is_array() { after["changed"].clone() } else { json!([]) }, "project": after["info"] })
 }

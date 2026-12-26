@@ -267,6 +267,33 @@ fn progress_to(b: &Arc<Backend>, key: &'static str) -> Arc<dyn Fn(usize, usize, 
     })
 }
 
+/// An instance moved onto a newer .mrpack of its pack, file by file: the
+/// conflicting paths in `overwrite` and `delete` are the ones agreed to, and
+/// everything else you changed yourself stays.
+pub(crate) async fn update_pack_from(b: &Arc<Backend>, id: &str, file: &std::path::Path, overwrite: &[String], delete: &[String]) -> Result<()> {
+    let root = profiles::get(&b.paths, id).map(|p| profiles::root_of(&b.paths, &p)).unwrap_or_else(|| b.paths.instance_root(id, None));
+    let (plan, _name, deps, files, _) = modpacks::plan_update(&root, file)?;
+    apply_pack_update(b, id, &root, file, &plan, &files, &deps, overwrite, delete).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn apply_pack_update(b: &Arc<Backend>, id: &str, root: &std::path::Path, file: &std::path::Path, plan: &Value, files: &serde_json::Map<String, Value>, deps: &Value, overwrite: &[String], delete: &[String]) -> Result<()> {
+    let meta = modpacks::apply_update(root, file, plan, files, overwrite, delete, |_, _, _| {}).await?;
+    let name = profiles::get(&b.paths, id).and_then(|p| p["name"].as_str().map(String::from)).unwrap_or_default();
+    modpacks::write_meta(root, &crate::modpacks::read_plan(file).map(|x| x.0).unwrap_or(name), &meta);
+    let (loader, lv) = modpacks::loader_from_mrpack_deps(deps);
+    let mut list = profiles::load(&b.paths);
+    if let Some(p) = list.iter_mut().find(|p| profiles::id_of(p) == id) {
+        if let Some(v) = deps["minecraft"].as_str() { p["version"] = json!(v); }
+        p["loader"] = json!(loader);
+        if !lv.is_empty() { p["loaderVersion"] = json!(lv); }
+        p["modpack"] = json!(true);
+    }
+    profiles::save(&b.paths, &list)?;
+    b.profiles_updated();
+    Ok(())
+}
+
 pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Value>> {
     let o = arg(a, 0);
     Ok(Some(match ch {
@@ -356,24 +383,9 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             let d = &o["decisions"];
             let chosen = |k: &str, want: &str| d[k].as_object().map(|m| m.iter().filter(|(_, v)| *v == want).map(|(k, _)| k.clone()).collect::<Vec<_>>()).unwrap_or_default();
             let root = profiles::get(&b.paths, &id).map(|p| profiles::root_of(&b.paths, &p)).unwrap_or_else(|| b.paths.instance_root(&id, None));
-            match modpacks::apply_update(&root, &file, &plan, &files, &chosen("conflicts", "update"), &chosen("deletes", "delete"), |_, _, _| {}).await {
+            match apply_pack_update(b, &id, &root, &file, &plan, &files, &deps, &chosen("conflicts", "update"), &chosen("deletes", "delete")).await {
                 Err(e) => json!({ "success": false, "error": e.to_string() }),
-                Ok(meta) => {
-                    let name = profiles::get(&b.paths, &id).and_then(|p| p["name"].as_str().map(String::from)).unwrap_or_default();
-                    modpacks::write_meta(&root, &crate::modpacks::read_plan(&file).map(|x| x.0).unwrap_or(name), &meta);
-                    b.modpacks.updates.lock().remove(&id);
-                    let (loader, lv) = modpacks::loader_from_mrpack_deps(&deps);
-                    let mut list = profiles::load(&b.paths);
-                    if let Some(p) = list.iter_mut().find(|p| profiles::id_of(p) == id) {
-                        if let Some(v) = deps["minecraft"].as_str() { p["version"] = json!(v); }
-                        p["loader"] = json!(loader);
-                        if !lv.is_empty() { p["loaderVersion"] = json!(lv); }
-                        p["modpack"] = json!(true);
-                    }
-                    profiles::save(&b.paths, &list)?;
-                    b.profiles_updated();
-                    json!({ "success": true })
-                }
+                Ok(()) => { b.modpacks.updates.lock().remove(&id); json!({ "success": true }) }
             }
         }
 

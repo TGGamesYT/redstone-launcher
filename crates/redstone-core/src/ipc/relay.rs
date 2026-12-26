@@ -382,7 +382,7 @@ pub fn adopt_e4mc_shares(b: &Arc<Backend>) {
     if !kept.is_empty() { eprintln!("[e4mc] Picked up still-shared: {}", kept.join(", ")); }
 }
 
-async fn close_share(b: &Arc<Backend>, key: &str, name: &str) {
+pub(crate) async fn close_share(b: &Arc<Backend>, key: &str, name: &str) {
     let sh = b.relay.shares.lock().remove(key);
     if let Some(sh) = sh {
         if let Some(t) = &sh.tunnel { t.close(); }
