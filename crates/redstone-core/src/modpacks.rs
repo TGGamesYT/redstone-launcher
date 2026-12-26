@@ -53,7 +53,7 @@ pub fn write_meta(root: &Path, name: &str, files: &Map<String, Value>) {
     let _ = std::fs::write(root.join(META), json!({ "name": name, "files": files, "updatedAt": profiles::now_ms() }).to_string());
 }
 
-fn zip_entry(z: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Option<Vec<u8>> {
+pub fn zip_entry(z: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Option<Vec<u8>> {
     let mut e = z.by_name(name).ok()?;
     let mut b = vec![];
     e.read_to_end(&mut b).ok()?;
@@ -93,7 +93,7 @@ pub async fn inline_icon(url: &str) -> String {
 }
 
 /// The pack's icon: in the archive, else the project's, else looked up by name.
-async fn pack_icon(zip: &Path, icon_url: Option<&str>, name: &str) -> Option<String> {
+pub async fn pack_icon(zip: &Path, icon_url: Option<&str>, name: &str) -> Option<String> {
     if let Ok(f) = std::fs::File::open(zip) {
         if let Ok(mut z) = zip::ZipArchive::new(f) {
             for n in ["icon.png", "overrides/icon.png", "overrides/pack.png", "pack.png", "client-overrides/icon.png"] {
@@ -101,7 +101,8 @@ async fn pack_icon(zip: &Path, icon_url: Option<&str>, name: &str) -> Option<Str
             }
         }
     }
-    let url = match icon_url { Some(u) if !u.is_empty() => u.to_string(), _ => icon_by_name(name).await? };
+    // Looked up by name only when a name is given (a server install gives none).
+    let url = match icon_url { Some(u) if !u.is_empty() => u.to_string(), _ if !name.is_empty() => icon_by_name(name).await?, _ => return None };
     Some(inline_icon(&url).await)
 }
 

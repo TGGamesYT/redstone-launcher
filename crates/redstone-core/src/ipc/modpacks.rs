@@ -53,6 +53,85 @@ fn patch(st: &Arc<Mutex<Value>>, b: &Backend, p: Value) {
     tell(b, &v);
 }
 
+/// A name for a server that no other server has.
+fn unique_server_name(b: &Backend, base: &str) -> String {
+    let clean = regex::Regex::new(r#"[\\/:*?"<>|]"#).unwrap().replace_all(base, "_").trim().to_string();
+    let clean = if clean.is_empty() { "Modpack".to_string() } else { clean };
+    let taken = |n: &str| b.servers.root(n).exists();
+    if !taken(&clean) { return clean; }
+    (2..).map(|i| format!("{clean} ({i})")).find(|n| !taken(n)).unwrap()
+}
+
+/// `modpack:install` as a server: a .mrpack's loader and version made into a
+/// server, its overrides (server-overrides over overrides, never
+/// client-overrides), and only the files it marks as wanted on a server.
+async fn run_server_install(b: Arc<Backend>, o: Value) {
+    let ticket = s(&o["ticket"]);
+    let st = Arc::new(Mutex::new(json!({ "ticket": ticket, "name": o["name"].as_str().unwrap_or("Modpack"), "phase": "download", "kind": "server",
+        "done": 0, "total": 0, "detail": "", "serverName": null, "profileId": null, "error": null, "finished": false })));
+    patch(&st, &b, json!({}));
+    let r: Result<String> = async {
+        let (b2, st2) = (b.clone(), st.clone());
+        let tmp = modpacks::download_to_temp(&s(&o["url"]), "mrpack", move |got, total| patch(&st2, &b2, json!({ "phase": "download", "done": got, "total": total, "bytes": true }))).await?;
+        patch(&st, &b, json!({ "phase": "extract", "bytes": false }));
+        let index: Value = {
+            let mut z = zip::ZipArchive::new(std::fs::File::open(&tmp)?)?;
+            serde_json::from_slice(&modpacks::zip_entry(&mut z, "modrinth.index.json").ok_or_else(|| anyhow::anyhow!("modrinth.index.json not found in .mrpack"))?)?
+        };
+        let (loader, loader_version) = modpacks::loader_from_mrpack_deps(&index["dependencies"]);
+        let mc = index["dependencies"]["minecraft"].as_str().unwrap_or("1.20.1").to_string();
+        let kind = if ["forge", "neoforge", "fabric", "quilt"].contains(&loader.as_str()) { loader.clone() } else { "vanilla".into() };
+        let pack_name = index["name"].as_str().map(String::from).or(o["name"].as_str().map(String::from)).unwrap_or("Modpack".into());
+        let name = unique_server_name(&b, &pack_name);
+        let java = super::servers::java_for(&b, &mc).await;
+        let icon = modpacks::pack_icon(&tmp, o["iconUrl"].as_str(), "").await;
+        let (b6, st6) = (b.clone(), st.clone());
+        b.servers.make(&json!({ "name": name, "version": mc, "type": kind, "loaderVersion": loader_version, "icon": icon.unwrap_or_default() }), &java,
+            &move |label| patch(&st6, &b6, json!({ "phase": "extract", "detail": label }))).await?;
+        b.emit.emit("servers-changed", Value::Null);
+        patch(&st, &b, json!({ "serverName": name, "name": pack_name }));
+        let dir = b.servers.root(&name);
+        let (tmp2, dir2, b7, st7) = (tmp.clone(), dir.clone(), b.clone(), st.clone());
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            let mut z = zip::ZipArchive::new(std::fs::File::open(&tmp2)?)?;
+            let n = z.len();
+            for i in 0..n {
+                let mut e = z.by_index(i)?;
+                if e.is_dir() { continue; }
+                let en = e.name().to_string();
+                let rel = if en == "modrinth.index.json" || en == "icon.png" || en.starts_with("client-overrides/") { None }
+                    else if let Some(r) = en.strip_prefix("server-overrides/") { Some(r.to_string()) }
+                    else if let Some(r) = en.strip_prefix("overrides/") { Some(r.to_string()) }
+                    else { Some(en.clone()) };
+                if let Some(out) = rel.filter(|r| !r.is_empty()).and_then(|r| super::fsbrowse::safe_path(&dir2, &r)) {
+                    if let Some(p) = out.parent() { std::fs::create_dir_all(p)?; }
+                    let mut buf = vec![];
+                    std::io::Read::read_to_end(&mut e, &mut buf)?;
+                    std::fs::write(out, buf)?;
+                }
+                patch(&st7, &b7, json!({ "phase": "extract", "done": i + 1, "total": n }));
+            }
+            Ok(())
+        }).await??;
+        let files: Vec<Value> = index["files"].as_array().cloned().unwrap_or_default().into_iter().filter(|f| f["env"]["server"] != "unsupported").collect();
+        patch(&st, &b, json!({ "phase": "mods", "done": 0, "total": files.len(), "detail": "" }));
+        for (i, f) in files.iter().enumerate() {
+            let rel = s(&f["path"]).replace('\\', "/");
+            if let (Some(out), Some(url)) = (super::fsbrowse::safe_path(&dir, &rel), f["downloads"][0].as_str()) {
+                let _ = crate::http::download(&crate::http::Fetch { url: url.into(), dest: out, sha1: f["hashes"]["sha1"].as_str().map(String::from), size: f["fileSize"].as_u64() }).await;
+            }
+            patch(&st, &b, json!({ "phase": "mods", "done": i + 1, "total": files.len(), "detail": rel }));
+        }
+        let _ = std::fs::remove_file(&tmp);
+        Ok(name)
+    }.await;
+    match r {
+        Ok(name) => patch(&st, &b, json!({ "phase": "done", "finished": true, "detail": "", "serverName": name })),
+        Err(e) => patch(&st, &b, json!({ "phase": "error", "finished": true, "error": e.to_string() })),
+    }
+    b.emit.emit("servers-changed", Value::Null);
+}
+
 /// `modpack:install` as an instance: download, install, then what was added
 /// on the last page; the page follows the ticket.
 async fn run_install(b: Arc<Backend>, o: Value) {
@@ -194,7 +273,7 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
         "modpack:install" => {
             if o["url"].is_null() || o["ticket"].is_null() { return Ok(Some(json!({ "success": false, "error": "missing url or ticket" }))); }
             if b.modpacks.installs.lock().contains_key(&s(&o["ticket"])) { return Ok(Some(json!({ "success": true, "already": true }))); }
-            if o["as"] == "server" { return Ok(Some(json!({ "success": false, "error": "Installing a pack as a server is not in this version yet." }))); }
+            if o["as"] == "server" { tokio::spawn(run_server_install(b.clone(), o)); return Ok(Some(json!({ "success": true, "as": "server" }))); }
             tokio::spawn(run_install(b.clone(), o));
             json!({ "success": true, "as": "instance" })
         }
