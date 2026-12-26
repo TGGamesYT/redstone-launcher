@@ -122,6 +122,8 @@ impl redstone_core::ui::Ui for TauriUi {
         Ok(())
     }
     fn open_path(&self, path: &std::path::Path) -> bool {
+        #[cfg(target_os = "android")]
+        if let Some(h) = self.0.try_state::<android::Handle>() { return h.open_path(path); }
         use tauri_plugin_opener::OpenerExt;
         self.0.opener().open_path(path.to_string_lossy(), None::<&str>).is_ok()
     }

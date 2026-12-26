@@ -60,6 +60,10 @@ impl Files {
 }
 
 impl Handle {
+    /// A folder (or file) opened in the phone's Files app, through Amethyst's document provider.
+    pub fn open_path(&self, path: &std::path::Path) -> bool {
+        self.0.run_mobile_plugin::<Value>("openPath", json!({ "path": path })).map_err(|e| eprintln!("[open] {e}")).is_ok()
+    }
     /// `java <args>` in `dir`, run by Amethyst's Java in a process of its own
     /// (JavaRun.kt): a server, or a Forge/NeoForge installer. Its process id.
     pub fn run_java(&self, dir: &std::path::Path, args: &[String], major: u32, ram_mb: u64) -> Result<u32, String> {

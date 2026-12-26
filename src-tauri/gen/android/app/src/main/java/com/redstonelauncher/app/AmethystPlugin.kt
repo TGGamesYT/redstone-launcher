@@ -48,6 +48,11 @@ class LaunchArgs {
 }
 
 @InvokeArg
+class OpenPathArgs {
+    var path: String = ""
+}
+
+@InvokeArg
 class RunJavaArgs {
     var dir: String = ""
     var args: Array<String> = arrayOf()
@@ -75,6 +80,22 @@ class AmethystPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject(e.message ?: e.toString())
             }
         }.start()
+    }
+
+    /**
+     * A folder or file shown in the phone's Files app (or whatever opens it),
+     * through Amethyst's document provider, which is part of this app: the
+     * same way Amethyst opens its own folders.
+     */
+    @Command
+    fun openPath(invoke: Invoke) {
+        val a = invoke.parseArgs(OpenPathArgs::class.java)
+        try {
+            Tools.openPath(activity, File(a.path), false)
+            invoke.resolve()
+        } catch (e: Throwable) {
+            invoke.reject(e.message ?: e.toString())
+        }
     }
 
     /** `java <args>` in a folder, in a process of its own (JavaRun.kt): its process id. */

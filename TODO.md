@@ -33,11 +33,16 @@ folder picker, and every other feature, in a phone layout that keeps the desktop
   gives every frame the app's commands.)
 - [x] **shulkr and the admin panel.** shulkr opens in a window of its own inside the app, and what it downloads goes
   to the schematics as on the desktop; the admin panel opens as a page.
-- [x] **Servers.** A phone cannot start Java as a program, so a server (and a Forge or NeoForge installer) runs on
-  Amethyst's Java in a process of the app's own, kept running by a notification with a Stop button. The backend
+- [x] **Servers.** An app built for current Android (this one targets the newest) may not run a program file it has
+  downloaded: Android 10 and later refuse it. (Termux can, because it is built for Android 9 on purpose, which
+  Google Play no longer accepts.) Amethyst does not run `java` as a program either: it loads Java into a process of
+  its own. Servers do the same: a server (and a Forge or NeoForge installer) runs on Amethyst's Java in a process
+  of the app's own, kept running by a notification with a Stop button. The backend
   follows it the way it follows a server left running by the desktop launcher: its log as it is written, its
   commands over RCON. Up to three at a time.
-- [x] **"Open folder".** No other app can open the app's own folders on a phone, so it opens the page's Files tab.
+- [x] **"Open folder".** Opens the folder in the phone's Files app, through Amethyst's document provider (part of
+  the app), the way Amethyst opens its own folders; showing a file works the same way. (It first opened the page's
+  Files tab instead, on the wrong idea that other apps could not be shown the app's folders.)
 
 - [x] **The Android build failed (manifest merge).** The app asked for the storage permissions up to Android 12/10
   while Amethyst, built in, asks for them up to Android 9 only; the two disagreed. The app's limits now win.

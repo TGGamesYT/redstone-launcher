@@ -37,13 +37,15 @@ runs. It builds the release's source as a library module (`:amethyst`), and
 takes from the release's APK the parts Amethyst's own CI builds separately:
 its launcher natives and its bundled Java.
 
-What the desktop starts as a program, the phone runs inside the app. A
-server or a Forge/NeoForge installer runs on Amethyst's Java in a process of
-its own (`JavaRun.kt`, three slots, each kept alive by a notification); the
+An app targeting Android 10 or later cannot execute a program file from
+its own storage, so, as Amethyst does for the game, Java is loaded into a
+process instead of run as `java`. A server or a Forge/NeoForge installer
+runs on Amethyst's Java in a process of its own (`JavaRun.kt`, three slots, each kept alive by a notification); the
 backend gets its process id and follows it like a server left running by
 the desktop launcher (its log, RCON). Shortcuts, widgets, the pickers and
 shulkr's window are in `HomeScreenPlugin.kt`, `Widgets.kt`, `FilesPlugin.kt`
-and `SiteActivity.kt`. The phone has no developer tools and no self-update.
+and `SiteActivity.kt`; folders open in the phone's Files app through
+Amethyst's document provider (`openPath` in `AmethystPlugin.kt`). The phone has no developer tools and no self-update.
 
 ## Building
 
