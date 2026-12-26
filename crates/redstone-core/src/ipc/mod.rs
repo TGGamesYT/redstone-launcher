@@ -27,6 +27,7 @@ pub mod home;
 pub mod instance;
 pub mod app;
 pub mod skins;
+pub mod modpacks;
 
 /// On a phone the game is not started here: the files are made ready, then
 /// this takes over (Amethyst, through the Android side of the app).
@@ -59,6 +60,8 @@ pub struct Backend {
     pub heads: Arc<crate::heads::Heads>,
     pub skins: skins::State,
     pub gender: crate::gender::Gender,
+    pub modpacks: modpacks::State,
+    pub manual: Arc<crate::curse_manual::Manual>,
     launching: Mutex<HashMap<String, Value>>,
     qr: Mutex<Option<Arc<AtomicBool>>>,
 }
@@ -78,7 +81,7 @@ impl Backend {
         let plugins = crate::plugins::Plugins::new(paths.data.join("plugins"));
         plugins.load(&store.get("pluginsDisabled").and_then(|v| serde_json::from_value::<Vec<String>>(v).ok()).unwrap_or_default());
         let heads = crate::heads::Heads::new(&paths.data, emit.clone());
-        Arc::new(Self { presence, plugins, heads, skins: Default::default(), gender: crate::gender::Gender::new(&paths.data), ui_activity: Mutex::new(("In launcher".into(), "Idle".into())), paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(), pending_nav: Default::default(), allow_cracked: AtomicBool::new(false),
+        Arc::new(Self { presence, plugins, heads, skins: Default::default(), gender: crate::gender::Gender::new(&paths.data), modpacks: Default::default(), manual: crate::curse_manual::Manual::new(paths.clone(), emit.clone()), ui_activity: Mutex::new(("In launcher".into(), "Idle".into())), paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(), pending_nav: Default::default(), allow_cracked: AtomicBool::new(false),
             launching: Mutex::new(HashMap::new()), qr: Mutex::new(None) })
     }
 
@@ -124,7 +127,7 @@ impl Backend {
     pub async fn invoke(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> Result<Option<Value>> {
         // Each area answers the channels it has, and None for the rest.
         macro_rules! areas { ($($m:ident),*) => { $( if let Some(v) = $m::invoke(self, channel, &a).await? { return Ok(Some(v)); } )* } }
-        areas!(instance, local_files, shell, home, app, skins);
+        areas!(instance, local_files, shell, home, app, skins, modpacks);
         let p = &self.paths;
         let v = match channel {
             "app:info" => json!({ "version": crate::VERSION, "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "mobile": self.mobile }),
@@ -335,7 +338,13 @@ impl Backend {
             custom_java: settings["customJavaPath"].as_str().map(String::from),
             verify: settings["verifyGameFiles"].as_bool() != Some(false),
             quick_play: quick,
-            extra_jvm: profile["launchArgs"].as_str().unwrap_or("").split_whitespace().map(String::from).collect(),
+            extra_jvm: {
+                // Java agents an imported Prism instance brought with it come first.
+                let me = self.clone();
+                let mut v = crate::imports::java_agent_args(&p.data, &profile, move |l| me.log(id, l)).await;
+                v.extend(profile["launchArgs"].as_str().unwrap_or("").split_whitespace().map(String::from));
+                v
+            },
             files_only: self.handoff.is_some(),
         };
         let run = self.runs.begin(id);

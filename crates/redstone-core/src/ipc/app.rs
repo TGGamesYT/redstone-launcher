@@ -116,9 +116,6 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
         },
         "plugins:checkNow" => json!({ "success": false, "error": "This version of the launcher does not run plugin scripts yet." }),
 
-        // Files CurseForge does not let launchers download, waiting to be
-        // downloaded by hand. Nothing in this backend queues one yet.
-        "curse-manual:list" => json!([]),
         _ => return Ok(None),
     }))
 }
