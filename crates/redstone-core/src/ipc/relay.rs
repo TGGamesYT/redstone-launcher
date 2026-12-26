@@ -46,6 +46,9 @@ pub struct State {
     seen: Mutex<HashMap<String, (i64, Value)>>,
     sync_blocked_until: AtomicI64,
     sync_timer: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// The admin panel's session, for the phone, where the panel is a page
+    /// in the launcher's frame rather than a window it was handed to.
+    admin_session: Mutex<Option<Value>>,
 }
 
 fn now() -> i64 { crate::profiles::now_ms() }
@@ -795,6 +798,7 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             req["password"] = o["password"].clone();
             admin_call(b, req).await
         }
+        "admin:currentSession" => b.relay.admin_session.lock().clone().unwrap_or(Value::Null),
         "admin:open" => {
             let r = admin_call(b, json!({ "op": "panels", "password": o["password"] })).await;
             if r["ok"] != true {
@@ -806,6 +810,13 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             // Already open: it is handed the new session; otherwise it gets it
             // the moment it starts listening.
             b.emit.emit("admin:session", session.clone());
+            // A phone has one window: the panel is shown in the launcher's
+            // own frame, and asks for its session when it starts.
+            if b.mobile {
+                *b.relay.admin_session.lock() = Some(session);
+                b.show_in_shell("adminpanel.html");
+                return Ok(Some(json!({ "ok": true, "panels": panels.as_array().map(|a| a.len()).unwrap_or(0) })));
+            }
             b.ui.open_window(&crate::ui::Window {
                 label: "admin".into(), url: "adminpanel.html".into(), title: "Redstone admin".into(),
                 size: (1100.0, 760.0), min_size: (820.0, 520.0), ours: true, sticky: vec![("admin:session".into(), session)], hosts: vec![], downloads: None,
@@ -820,6 +831,7 @@ pub fn send(b: &Arc<Backend>, ch: &str, _a: &[Value]) -> bool {
     match ch {
         // The website's news admin: somebody else's page, in a window with
         // nothing of ours in it.
+        "admin:openApi" if b.mobile => { b.ui.open_url("https://rlscapi.muaves.com/admin"); true }
         "admin:openApi" => { b.ui.open_window(&crate::ui::Window {
             label: "news-admin".into(), url: "https://rlscapi.muaves.com/admin".into(), title: "Website News Admin".into(),
             size: (1100.0, 800.0), min_size: (700.0, 500.0), ours: false, sticky: vec![], hosts: vec![], downloads: None,

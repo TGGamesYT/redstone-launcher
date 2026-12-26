@@ -15,6 +15,10 @@ pub trait Ui: Send + Sync {
     /// The file `save_as` gave has been written. On a phone it was a file of
     /// the app's own, and this puts it where the person chose.
     fn finish_save(&self, _path: &std::path::Path) -> Result<(), String> { Ok(()) }
+    /// Somebody else's site where the desktop opens a window: on a phone, a
+    /// screen of its own, staying on `hosts`, its downloads whose names match
+    /// `keep` saved into `dir`. Blocks until it is closed: (saved, refused).
+    fn open_site(&self, _url: &str, _title: &str, _hosts: &[String], _dir: Option<&std::path::Path>, _keep: Option<&str>) -> Option<(Vec<PathBuf>, Vec<String>)> { None }
     /// The home-screen widgets' data was written again (a phone redraws them).
     fn widgets_changed(&self, _dir: &std::path::Path) {}
     /// A shortcut on the phone's home screen that opens `link`.

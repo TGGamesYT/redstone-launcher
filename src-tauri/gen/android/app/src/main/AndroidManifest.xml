@@ -38,6 +38,10 @@
             </intent-filter>
         </activity>
 
+        <!-- Somebody else's site where the desktop opens a window (shulkr). -->
+        <activity android:name=".SiteActivity" android:exported="false"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode" />
+
         <!-- The home-screen widgets: the home page's segments (Widgets.kt). -->
         <receiver android:name=".RecentWidget" android:label="@string/widget_recent_name" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

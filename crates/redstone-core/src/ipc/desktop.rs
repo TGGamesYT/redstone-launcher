@@ -136,6 +136,25 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
                 (None, true) => return Ok(Some(json!({ "success": false, "error": "Pick an instance to install into first" }))),
             };
             let staged = target.0 == "draft";
+            // A phone has one window: the site gets a screen of its own, and
+            // what it downloaded is said when it is closed.
+            if b.mobile {
+                let (me, tid, dir, m) = (b.clone(), target.0.clone(), target.1.clone(), target.2.clone());
+                tokio::task::spawn_blocking(move || {
+                    let hosts = vec!["shulkr.com".to_string(), "cloudflare.com".to_string()];
+                    let Some((saved, refused)) = me.ui.open_site(SHULKR_HOME, "Schematics from shulkr", &hosts, Some(&dir), Some(r"\.(litematic|schem|schematic|nbt)$")) else { return };
+                    for f in refused {
+                        me.emit.emit("schematics:downloaded", json!({ "profileId": tid, "ok": false, "error": format!("{f} is not a format Java Edition can load. Choose .litematic or .schem under \"Choose format\" on the Download button.") }));
+                    }
+                    for dest in saved {
+                        let format = dest.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+                        let reads = if m.is_null() { Value::Null } else { json!(if m["id"] == "schematica" { format == "schematic" } else { true }) };
+                        me.emit.emit("schematics:downloaded", json!({ "profileId": tid, "ok": true, "file": dest.file_name().map(|f| f.to_string_lossy().into_owned()), "format": format,
+                            "staged": if staged { json!(dest) } else { Value::Null }, "compatible": reads, "mod": m["name"], "error": Value::Null }));
+                    }
+                });
+                return Ok(Some(json!({ "success": true, "canGoBack": false, "window": true })));
+            }
             let (em, em2) = (b.emit.clone(), b.emit.clone());
             let (tid, tid2, dir, m2) = (target.0.clone(), target.0.clone(), target.1.clone(), target.2.clone());
             let downloads = crate::ui::Downloads {

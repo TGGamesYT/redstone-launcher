@@ -113,12 +113,33 @@ pub struct Plugins {
     pub scripts: std::sync::atomic::AtomicBool,
     pending: parking_lot::Mutex<std::collections::HashMap<u64, (String, Waiting)>>,
     seq: std::sync::atomic::AtomicU64,
+    /// On a phone a plugin's script runs in a sandboxed frame of the
+    /// launcher's page, not a webview of its own, so it is known by an
+    /// unguessable token in its address: token -> plugin id.
+    tokens: parking_lot::Mutex<std::collections::HashMap<String, String>>,
 }
 
 impl Plugins {
+    /// A fresh token for a plugin's frame (any older one for it is dropped).
+    pub fn new_token(&self, id: &str) -> String {
+        use rand::RngCore;
+        let mut b = [0u8; 24];
+        rand::thread_rng().fill_bytes(&mut b);
+        let tok = hex::encode(b);
+        let mut m = self.tokens.lock();
+        m.retain(|_, v| v != id);
+        m.insert(tok.clone(), id.to_string());
+        tok
+    }
+    pub fn token_owner(&self, token: &str) -> Option<String> { self.tokens.lock().get(token).cloned() }
+    pub fn token_of(&self, id: &str) -> Option<String> { self.tokens.lock().iter().find(|(_, v)| *v == id).map(|(k, _)| k.clone()) }
+    pub fn drop_tokens(&self) { self.tokens.lock().clear(); }
+    /// The running frames, for a page that starts after they were started.
+    pub fn hosts(&self) -> Vec<(String, String)> { self.tokens.lock().iter().map(|(k, v)| (v.clone(), k.clone())).collect() }
+
     pub fn new(dir: PathBuf) -> Self {
         let _ = std::fs::create_dir_all(&dir);
-        Plugins { dir, list: parking_lot::Mutex::new(vec![]), scripts: Default::default(), pending: Default::default(), seq: Default::default() }
+        Plugins { dir, list: parking_lot::Mutex::new(vec![]), scripts: Default::default(), pending: Default::default(), seq: Default::default(), tokens: Default::default() }
     }
 
     /// Reads every plugin folder again. `disabled` are the ids turned off.
@@ -251,6 +272,68 @@ pub const HOST_HTML: &str = "<!doctype html><html><head><meta charset=\"utf-8\">
 <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'self'\">\
 <title>plugin</title><script src=\"shim.js\"></script><script src=\"plugin.js\"></script></head><body></body></html>";
 pub const HOST_CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'self'";
+
+/// A plugin's script on a phone, where there is no webview of its own to run
+/// it in: a Web Worker the launcher's page starts (shell.js). A worker gets
+/// none of the app's injected scripts, and this takes its own ways out away
+/// before the script runs -- fetch, XMLHttpRequest, sockets, importScripts,
+/// further workers -- so its one way out is a message to the page, which
+/// hands it to the backend under this plugin's name (plugins:workerMessage),
+/// the same checks as the desktop's.
+pub const WORKER_SHIM_JS: &str = r#"(() => {
+  "use strict";
+  const send = self.postMessage.bind(self);
+  const pending = new Map();
+  let seq = 0;
+  const post = (what, body) => new Promise((resolve) => {
+    const id = ++seq;
+    pending.set(id, resolve);
+    send({ id, what, body: typeof body === "string" ? body : JSON.stringify(body) });
+  });
+  for (const k of ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "importScripts", "Worker", "SharedWorker",
+                   "WebTransport", "BroadcastChannel", "indexedDB", "caches", "Request", "navigator"]) {
+    try { delete self[k]; } catch (e) { }
+    try { Object.defineProperty(self, k, { value: undefined, writable: false, configurable: false }); } catch (e) { }
+  }
+  const checks = new Map();
+  async function fetchText(url) {
+    const r = await post("fetch", String(url));
+    if (!r || r.error) throw new Error((r && r.error) || "no answer");
+    if (!r.ok) throw new Error(`${url} answered ${r.status}`);
+    return r.text;
+  }
+  async function fetchJSON(url) { return JSON.parse(await fetchText(url)); }
+  const launcher = Object.freeze({
+    addUpdater(def) {
+      if (!def || typeof def.check !== "function") throw new Error("addUpdater needs a check() function");
+      checks.set(String(def.id), def.check);
+      const meta = {};
+      for (const k of ["id", "name", "description", "targets", "schedules", "defaultSchedule", "options"]) {
+        if (def[k] !== undefined) meta[k] = JSON.parse(JSON.stringify(def[k]));
+      }
+      post("register", meta);
+    },
+    fetchText, fetchJSON,
+    _failed(msg) { post("failed", String(msg)); },
+  });
+  Object.defineProperty(self, "launcher", { value: launcher, writable: false, configurable: false });
+  Object.defineProperty(self, "window", { value: self, writable: false, configurable: false });
+  self.onmessage = async (e) => {
+    const m = e.data || {};
+    if (m.reply) { const r = pending.get(m.reply); if (r) { pending.delete(m.reply); r(m.value); } return; }
+    if (!m.rlCheck) return;
+    const { id, updater, ctx } = m.rlCheck;
+    try {
+      const fn = checks.get(updater);
+      if (!fn) throw new Error(`no updater "${updater}"`);
+      const value = await fn({ ...ctx, fetchText, fetchJSON });
+      post("result", { id, ok: true, value: value == null ? null : JSON.parse(JSON.stringify(value)) });
+    } catch (err) {
+      post("result", { id, ok: false, error: String((err && err.message) || err) });
+    }
+  };
+})();
+"#;
 
 /// `launcher`, the one thing a plugin's script is given: addUpdater,
 /// fetchText and fetchJSON (through the launcher, to the plugin's own hosts),

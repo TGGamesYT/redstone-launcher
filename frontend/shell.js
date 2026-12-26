@@ -434,4 +434,40 @@
     ipcRenderer.on("shell-navigate", (_e, page) => { navigate(page); });
     ipcRenderer.invoke("shell:pending").then((page) => { if (page) navigate(page); }).catch(() => { });
   } catch { /* not in the app */ }
+
+  // ── Plugin scripts, on a phone ───────────────────────────────────────────
+  //
+  // A desktop runs each plugin's script in a hidden webview of its own; a
+  // phone has one webview, so they run here, in Web Workers (a worker gets
+  // none of the app's own scripts). The backend sends the code with its own
+  // ways out removed (WORKER_SHIM_JS); what a worker says is passed to the
+  // backend under the token it was started with, never anything it names
+  // itself, so it can only ever speak as its own plugin.
+  if (window.__redstonePhone) {
+    try {
+      const { ipcRenderer } = require("electron");
+      const workers = new Map();   // token -> Worker
+      const stop = (token) => { const w = workers.get(token); if (w) { try { w.terminate(); } catch { } workers.delete(token); } };
+      const start = async (token) => {
+        stop(token);
+        const src = await ipcRenderer.invoke("plugins:workerSource", { token }).catch(() => null);
+        if (!src || !src.code) return;
+        const url = URL.createObjectURL(new Blob([src.code], { type: "text/javascript" }));
+        const w = new Worker(url);
+        URL.revokeObjectURL(url);
+        w.onmessage = async (e) => {
+          const m = e.data || {};
+          if (typeof m.what !== "string") return;
+          const value = await ipcRenderer.invoke("plugins:workerMessage", { token, what: m.what, body: String(m.body ?? "") }).catch((err) => ({ error: String(err) }));
+          if (m.id && workers.get(token) === w) w.postMessage({ reply: m.id, value });
+        };
+        w.onerror = (e) => { ipcRenderer.invoke("plugins:workerMessage", { token, what: "failed", body: String(e.message || "the script stopped") }).catch(() => { }); };
+        workers.set(token, w);
+      };
+      ipcRenderer.on("plugin-host:start", (_e, m) => { if (m && m.token) start(m.token); });
+      ipcRenderer.on("plugin-host:stopAll", () => { for (const t of [...workers.keys()]) stop(t); });
+      ipcRenderer.on("plugin-host:check", (_e, m) => { const w = m && workers.get(m.token); if (w) w.postMessage({ rlCheck: m.check }); });
+      ipcRenderer.invoke("plugins:hosts").then((list) => { for (const t of list || []) if (!workers.has(t)) start(t); }).catch(() => { });
+    } catch { /* not in the app */ }
+  }
 })();

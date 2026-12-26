@@ -92,6 +92,12 @@ impl redstone_core::ui::Ui for TauriUi {
         for f in filters { let ext: Vec<&str> = f.extensions.iter().map(|s| s.as_str()).collect(); d = d.add_filter(&f.name, &ext); }
         d.blocking_save_file().and_then(|p| p.into_path().ok())
     }
+    fn open_site(&self, url: &str, title: &str, hosts: &[String], dir: Option<&std::path::Path>, keep: Option<&str>) -> Option<(Vec<std::path::PathBuf>, Vec<String>)> {
+        #[cfg(target_os = "android")]
+        if let Some(h) = self.0.try_state::<android::Home>() { return h.site(url, title, hosts, dir, keep); }
+        let _ = (url, title, hosts, dir, keep);
+        None
+    }
     fn widgets_changed(&self, dir: &std::path::Path) {
         #[cfg(target_os = "android")]
         if let Some(h) = self.0.try_state::<android::Home>() { h.widgets(dir); }

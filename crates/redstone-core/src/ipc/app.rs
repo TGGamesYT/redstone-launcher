@@ -15,9 +15,16 @@ fn disabled(b: &Backend) -> Vec<String> {
 /// register a moment after it starts, so the pages are told twice.
 pub fn reload_plugins(b: &Backend) -> Value {
     b.ui.plugin_stop_all();
-    b.plugins.scripts.store(b.ui.plugin_scripts(), std::sync::atomic::Ordering::SeqCst);
+    // A phone runs them in workers of the launcher's page (WORKER_SHIM_JS).
+    if b.mobile { b.plugins.drop_tokens(); b.emit.emit("plugin-host:stopAll", Value::Null); }
+    b.plugins.scripts.store(b.mobile || b.ui.plugin_scripts(), std::sync::atomic::Ordering::SeqCst);
     b.plugins.load(&disabled(b));
     for (id, _) in b.plugins.scripts_to_run() {
+        if b.mobile {
+            let token = b.plugins.new_token(&id);
+            b.emit.emit("plugin-host:start", json!({ "token": token }));
+            continue;
+        }
         if !b.ui.plugin_start(&id) { b.plugins.failed(&id, "the script could not be started"); }
     }
     b.emit.emit("plugins-changed", Value::Null);
@@ -131,7 +138,11 @@ async fn run_one(b: &Arc<Backend>, t: &Value, key: &str, cfg: &Value, why: &str)
         "minecraft": { "latest": m.latest, "versions": ids.iter().take(1500).collect::<Vec<_>>() },
     });
     let (n, rx) = b.plugins.expect(pid);
-    if !b.ui.plugin_eval(pid, &format!("window.__rlCheck({})", json!({ "id": n, "updater": uid, "ctx": ctx }))) { b.plugins.forget(n); anyhow::bail!("the plugin is not running"); }
+    let ask = json!({ "id": n, "updater": uid, "ctx": ctx });
+    let sent = if b.mobile {
+        match b.plugins.token_of(pid) { Some(token) => { b.emit.emit("plugin-host:check", json!({ "token": token, "check": ask })); true } None => false }
+    } else { b.ui.plugin_eval(pid, &format!("window.__rlCheck({ask})")) };
+    if !sent { b.plugins.forget(n); anyhow::bail!("the plugin is not running"); }
     let raw = match tokio::time::timeout(std::time::Duration::from_secs(30), rx).await {
         Ok(Ok(Ok(v))) => v,
         Ok(Ok(Err(e))) => anyhow::bail!(e),
@@ -274,6 +285,17 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
 
         // Launcher plugins.
         "plugins:list" => b.plugins.list(),
+        // A phone's plugin workers (shell.js): which are running, the code
+        // one runs, and what one says, under the plugin its token names.
+        "plugins:hosts" if b.mobile => json!(b.plugins.hosts().into_iter().map(|(_, t)| t).collect::<Vec<_>>()),
+        "plugins:workerSource" if b.mobile => match b.plugins.token_owner(&s(&o["token"])).and_then(|id| b.plugins.wrapped_script(&id)) {
+            Some(code) => json!({ "code": format!("{}\n{}", crate::plugins::WORKER_SHIM_JS, code) }),
+            None => Value::Null,
+        },
+        "plugins:workerMessage" if b.mobile => match b.plugins.token_owner(&s(&o["token"])) {
+            Some(id) => plugin_message(b, &id, &s(&o["what"]), s(&o["body"]).as_bytes()).await.1,
+            None => json!({ "error": "that plugin is not running" }),
+        },
         "plugins:styles" => json!(b.plugins.styles()),
         "plugins:dir" => json!(b.plugins.dir),
         "plugins:reload" => reload_plugins(b),

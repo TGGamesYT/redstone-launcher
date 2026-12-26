@@ -4,6 +4,10 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.activity.result.ActivityResult
+import app.tauri.annotation.ActivityCallback
+import app.tauri.plugin.JSArray
+import app.tauri.plugin.JSObject
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -20,6 +24,15 @@ class PinArgs {
     var label: String = ""
     var link: String = ""
     var icon: String? = null
+}
+
+@InvokeArg
+class SiteArgs {
+    var url: String = ""
+    var title: String = ""
+    var hosts: Array<String> = arrayOf()
+    var dir: String? = null
+    var keep: String? = null
 }
 
 @InvokeArg
@@ -58,6 +71,26 @@ class HomeScreenPlugin(private val activity: Activity) : Plugin(activity) {
             .build()
         if (ShortcutManagerCompat.requestPinShortcut(activity, info, null)) invoke.resolve()
         else invoke.reject("The home screen did not take the shortcut.")
+    }
+
+    /** Somebody else's site in the launcher (SiteActivity); resolves when it is closed. */
+    @Command
+    fun site(invoke: Invoke) {
+        val a = invoke.parseArgs(SiteArgs::class.java)
+        val i = Intent(activity, SiteActivity::class.java)
+            .putExtra("url", a.url).putExtra("title", a.title).putExtra("hosts", a.hosts)
+            .putExtra("dir", a.dir).putExtra("keep", a.keep)
+        startActivityForResult(invoke, i, "siteResult")
+    }
+
+    @ActivityCallback
+    fun siteResult(invoke: Invoke, result: ActivityResult) {
+        val ret = JSObject()
+        val saved = JSArray(); result.data?.getStringArrayListExtra("saved")?.forEach { saved.put(it) }
+        val failed = JSArray(); result.data?.getStringArrayListExtra("failed")?.forEach { failed.put(it) }
+        ret.put("saved", saved)
+        ret.put("failed", failed)
+        invoke.resolve(ret)
     }
 
     @Command

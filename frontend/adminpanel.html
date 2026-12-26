@@ -193,13 +193,19 @@
       });
     };
 
-    ipcRenderer.on('admin:session', (e, s) => {
+    // On a phone the panel is a page in the launcher's frame, not a window
+    // it was handed to: it asks for its session instead.
+    if (window.__redstonePhone) {
+      ipcRenderer.invoke('admin:currentSession').then((s) => { if (s && s.password && !PASSWORD) startSession(s); }).catch(() => { });
+    }
+    ipcRenderer.on('admin:session', (e, s) => startSession(s));
+    function startSession(s) {
       PASSWORD = s.password;
       PANELS = (s && s.panels) || [];
       paintPanels();
       const want = PANELS.find(p => p.id === (s && s.panel)) || PANELS[0] || null;
       if (want) open(want); else note(document.getElementById('apRows'), 'The relay has no panels.');
-    });
+    }
 
     function paintPanels() {
       const box = document.getElementById('apPanels');

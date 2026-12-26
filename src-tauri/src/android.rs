@@ -84,6 +84,11 @@ impl Home {
         self.0.run_mobile_plugin::<Value>("pin", json!({ "id": id, "label": label, "link": link, "icon": icon }))
             .map(|_| ()).map_err(|e| e.to_string())
     }
+    pub fn site(&self, url: &str, title: &str, hosts: &[String], dir: Option<&std::path::Path>, keep: Option<&str>) -> Option<(Vec<std::path::PathBuf>, Vec<String>)> {
+        let v = self.0.run_mobile_plugin::<Value>("site", json!({ "url": url, "title": title, "hosts": hosts, "dir": dir, "keep": keep })).ok()?;
+        let list = |k: &str| v[k].as_array().into_iter().flatten().filter_map(|x| x.as_str()).map(String::from).collect::<Vec<_>>();
+        Some((list("saved").into_iter().map(std::path::PathBuf::from).collect(), list("failed")))
+    }
     pub fn widgets(&self, dir: &std::path::Path) {
         if let Err(e) = self.0.run_mobile_plugin::<Value>("widgets", json!({ "dir": dir })) { eprintln!("[widgets] {e}"); }
     }
