@@ -97,17 +97,20 @@ Ported so far, by area:
   screens, offline accounts' skins (and their resource pack at launch), the
   gender-mod easter egg. The pixel code is checked against the JavaScript's
   output byte for byte.
+- Modpacks: .mrpack and CurseForge packs (install, preview by HTTP range
+  requests, presets, updating to another build), the CurseForge files that
+  must be downloaded by hand (the Downloads folder is watched), and imports
+  from other launchers: Prism, MultiMC, CurseForge, the Modrinth App (its
+  SQLite database), the vanilla launcher and Lunar Client, for instances,
+  accounts and skins; Prism instance zips and their Java agents.
 
 Not yet, by area, roughly in the order they are being done:
 
-1. Modpacks: `.mrpack` and CurseForge packs, install and update, the
-   CurseForge files that must be downloaded by hand, imports from other
-   launchers.
-2. Servers: making, running, consoles, resource packs, the relay, UPnP,
-   event servers.
-3. Themes, fonts, desktop shortcuts, the launcher's icon editor.
-4. Cloud sync (including the skin library's and `friends:seen`), Git and
+1. Servers: making, running, consoles, resource packs, the relay, UPnP,
+   event servers, and installing a modpack as a server.
+2. Themes, fonts, desktop shortcuts, the launcher's icon editor.
+3. Cloud sync (including the skin library's and `friends:seen`), Git and
    GitHub, admin, suggestions.
-5. Mod development (dev mods, Gradle builds, remod, deobfuscation), icon and
+4. Mod development (dev mods, Gradle builds, remod, deobfuscation), icon and
    model rendering, the resource-pack tools.
-6. Plugin scripts (updaters), which need a sandboxed hidden webview.
+5. Plugin scripts (updaters), which need a sandboxed hidden webview.

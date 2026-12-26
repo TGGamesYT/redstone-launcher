@@ -46,6 +46,15 @@ pub fn offline_uuid(name: &str) -> String {
     hex::encode(h)
 }
 
+/// When a JWT access token runs out (its `exp`), in ms.
+pub fn access_token_expiry(token: &str) -> Option<i64> {
+    use base64::Engine;
+    let part = token.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(part.trim_end_matches('=')).ok()?;
+    let j: Value = serde_json::from_slice(&bytes).ok()?;
+    j["exp"].as_f64().map(|e| (e * 1000.0) as i64)
+}
+
 /// `create-cracked-player`.
 pub fn add_offline(paths: &Paths, username: &str) -> Result<Value> {
     let name = username.trim();
@@ -223,7 +232,17 @@ pub async fn refresh(paths: &Paths, id: &Value, force: bool) -> Result<Value> {
     if p["type"] != "microsoft" { return Ok(p); }
     let last = p["lastRefresh"].as_i64().unwrap_or(0);
     if !force && now_ms() - last < 60 * 60 * 1000 && p.pointer("/auth/access_token").is_some() { return Ok(p); }
-    let Some(rt) = p["refresh"].as_str() else { bail!("This account has no refresh token: please sign in again") };
+    let Some(rt) = p["refresh"].as_str().filter(|r| !r.is_empty()) else {
+        // Imported with an access token and no refresh token (Lunar keeps only
+        // the access token): good until that token runs out.
+        let token = p.pointer("/auth/access_token").and_then(|v| v.as_str()).unwrap_or("");
+        let until = p["tokenExpiresAt"].as_i64().or_else(|| access_token_expiry(token));
+        if !token.is_empty() && token != "0" && until.map(|u| u > now_ms() + 60_000).unwrap_or(false) { return Ok(p); }
+        match p["importedFrom"].as_str() {
+            Some(from) => bail!("This account came from {} without a way to renew its sign-in, and the one it had has run out — please sign in again", if from == "lunar" { "Lunar Client" } else { "another launcher" }),
+            None => bail!("This account has no refresh token — please sign in again"),
+        }
+    };
     match refresh_live_token(rt).await {
         Ok((at, new_rt)) => {
             let auth = complete_live_login(&at, p.pointer("/auth/client_token").and_then(|v| v.as_str())).await?;
