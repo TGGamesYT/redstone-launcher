@@ -28,7 +28,9 @@ fn content_path(b: &Backend, kind: &str, id: &str, tab: &str, filename: &str) ->
 
 pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Value>> {
     let o = arg(a, 0);
-    if let Some(op) = ch.strip_prefix("remod-fs:") {
+    // The Files tab's channels, rooted at the workspace.
+    if matches!(ch, "remod-fs:list" | "remod-fs:read" | "remod-fs:write" | "remod-fs:delete" | "remod-fs:mkdir" | "remod-fs:newfile" | "remod-fs:copy" | "remod-fs:read-nbt" | "remod-fs:write-nbt") {
+        let op = &ch["remod-fs:".len()..];
         let root = b.remod.sessions.lock().get(&s(&o["id"])).map(|x| files(x)).unwrap_or_else(|| b.paths.data.join("remod/__none__"));
         return Ok(super::fsbrowse::dispatch(&root, op, &o));
     }
