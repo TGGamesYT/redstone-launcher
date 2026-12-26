@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 pub mod fsbrowse;
+pub mod local_files;
 pub mod instance;
 
 /// On a phone the game is not started here: the files are made ready, then
@@ -52,6 +53,9 @@ pub struct Backend {
     /// One servers.dat write at a time (a status ping can add an icon while the page edits the list).
     pub servers_lock: tokio::sync::Mutex<()>,
     pub activities: crate::activity::Activities,
+    /// Files picked in this session's dialogs: the only ones the pages may
+    /// then ask to have read or copied.
+    pub picked: parking_lot::Mutex<std::collections::HashSet<std::path::PathBuf>>,
     launching: Mutex<HashMap<String, Value>>,
     qr: Mutex<Option<Arc<AtomicBool>>>,
 }
@@ -66,7 +70,7 @@ impl Backend {
 
     pub fn with_ui(paths: Paths, emit: SharedEmitter, handoff: Option<Arc<dyn GameHandoff>>, ui: Arc<dyn crate::ui::Ui>, mobile: bool) -> Arc<Self> {
         let store = Store::new(paths.config());
-        Arc::new(Self { paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(),
+        Arc::new(Self { paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(),
             launching: Mutex::new(HashMap::new()), qr: Mutex::new(None) })
     }
 
@@ -89,7 +93,7 @@ impl Backend {
     pub async fn invoke(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> Result<Option<Value>> {
         // Each area answers the channels it has, and None for the rest.
         macro_rules! areas { ($($m:ident),*) => { $( if let Some(v) = $m::invoke(self, channel, &a).await? { return Ok(Some(v)); } )* } }
-        areas!(instance);
+        areas!(instance, local_files);
         let p = &self.paths;
         let v = match channel {
             "ipc:ported" => json!(PORTED),

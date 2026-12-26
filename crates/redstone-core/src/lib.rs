@@ -30,6 +30,8 @@ pub mod export;
 pub mod curseforge;
 pub mod migrate;
 pub mod activity;
+pub mod local;
+pub mod server_packs;
 pub mod ipc;
 
 pub use events::{Emitter, NullEmitter};

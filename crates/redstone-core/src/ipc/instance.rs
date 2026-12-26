@@ -488,7 +488,8 @@ fn summary(b: &Backend, x: &Value) -> Value {
     let (size, partial) = folder_bytes(&root, 200_000);
     let mut worlds: Vec<Value> = ls("saves").into_iter().filter(|e| isdir(e)).map(|e| {
         let folder = e.file_name().to_string_lossy().into_owned();
-        let (mut wname, mut last, mut mode) = (folder.clone(), json!(0), Value::Null);
+        let (mut wname, last, mut mode);
+        wname = folder.clone(); mode = Value::Null;
         match std::fs::read(e.path().join("level.dat")).map_err(anyhow::Error::from).and_then(|bb| crate::nbt::parse(&bb)) {
             Ok((v, _, _)) => { let d = crate::nbt::simplify(&v)["Data"].clone(); if let Some(n) = d["LevelName"].as_str() { wname = n.into(); } last = d["LastPlayed"].clone(); mode = d["GameType"].clone(); }
             Err(_) => { last = json!(e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)); }
