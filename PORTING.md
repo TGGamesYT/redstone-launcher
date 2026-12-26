@@ -88,17 +88,26 @@ Ported so far, by area:
   home layout and its tiles, news.
 - Updates (check, download, staged install), launcher plugins' style sheets
   and their management, Discord presence.
+- Heads, skins and capes: heads drawn from Mojang's textures (with the
+  profile cache, request pacing and retries of the Electron launcher), the
+  nine default skins from the latest client jar, the account's skins and
+  capes on Mojang (upload, reset, cape), the local skin library (shared
+  across accounts if set), wide/slim conversion, the friends list, the
+  Starlight skin creator, the MineSkin gallery with its name and pixel
+  screens, offline accounts' skins (and their resource pack at launch), the
+  gender-mod easter egg. The pixel code is checked against the JavaScript's
+  output byte for byte.
 
 Not yet, by area, roughly in the order they are being done:
 
-1. Skins, capes, heads, friends and the Mojang profile calls.
-2. Modpacks: `.mrpack` and CurseForge packs, install and update, the
+1. Modpacks: `.mrpack` and CurseForge packs, install and update, the
    CurseForge files that must be downloaded by hand, imports from other
    launchers.
-3. Servers: making, running, consoles, resource packs, the relay, UPnP,
+2. Servers: making, running, consoles, resource packs, the relay, UPnP,
    event servers.
-4. Themes, fonts, desktop shortcuts, the launcher's icon editor.
-5. Cloud sync, Git and GitHub, admin, suggestions.
-6. Mod development (dev mods, Gradle builds, remod, deobfuscation), icon and
+3. Themes, fonts, desktop shortcuts, the launcher's icon editor.
+4. Cloud sync (including the skin library's and `friends:seen`), Git and
+   GitHub, admin, suggestions.
+5. Mod development (dev mods, Gradle builds, remod, deobfuscation), icon and
    model rendering, the resource-pack tools.
-7. Plugin scripts (updaters), which need a sandboxed hidden webview.
+6. Plugin scripts (updaters), which need a sandboxed hidden webview.

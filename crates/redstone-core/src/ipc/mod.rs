@@ -26,6 +26,7 @@ pub mod shell;
 pub mod home;
 pub mod instance;
 pub mod app;
+pub mod skins;
 
 /// On a phone the game is not started here: the files are made ready, then
 /// this takes over (Amethyst, through the Android side of the app).
@@ -55,12 +56,15 @@ pub struct Backend {
     /// What the pages last asked Discord to show; a running game comes first.
     pub ui_activity: Mutex<(String, String)>,
     pub plugins: crate::plugins::Plugins,
+    pub heads: Arc<crate::heads::Heads>,
+    pub skins: skins::State,
+    pub gender: crate::gender::Gender,
     launching: Mutex<HashMap<String, Value>>,
     qr: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 pub(crate) fn arg(a: &[Value], i: usize) -> Value { a.get(i).cloned().unwrap_or(Value::Null) }
-pub(crate) fn s(v: &Value) -> String { match v { Value::String(s) => s.clone(), Value::Null => String::new(), v => v.to_string() } }
+pub fn s(v: &Value) -> String { match v { Value::String(s) => s.clone(), Value::Null => String::new(), v => v.to_string() } }
 
 impl Backend {
     pub fn new(paths: Paths, emit: SharedEmitter, handoff: Option<Arc<dyn GameHandoff>>, mobile: bool) -> Arc<Self> {
@@ -73,7 +77,8 @@ impl Backend {
         presence.set_enabled(store.get("discordPresence").and_then(|v| v.as_bool()).unwrap_or(true));
         let plugins = crate::plugins::Plugins::new(paths.data.join("plugins"));
         plugins.load(&store.get("pluginsDisabled").and_then(|v| serde_json::from_value::<Vec<String>>(v).ok()).unwrap_or_default());
-        Arc::new(Self { presence, plugins, ui_activity: Mutex::new(("In launcher".into(), "Idle".into())), paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(), pending_nav: Default::default(), allow_cracked: AtomicBool::new(false),
+        let heads = crate::heads::Heads::new(&paths.data, emit.clone());
+        Arc::new(Self { presence, plugins, heads, skins: Default::default(), gender: crate::gender::Gender::new(&paths.data), ui_activity: Mutex::new(("In launcher".into(), "Idle".into())), paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(), pending_nav: Default::default(), allow_cracked: AtomicBool::new(false),
             launching: Mutex::new(HashMap::new()), qr: Mutex::new(None) })
     }
 
@@ -119,7 +124,7 @@ impl Backend {
     pub async fn invoke(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> Result<Option<Value>> {
         // Each area answers the channels it has, and None for the rest.
         macro_rules! areas { ($($m:ident),*) => { $( if let Some(v) = $m::invoke(self, channel, &a).await? { return Ok(Some(v)); } )* } }
-        areas!(instance, local_files, shell, home, app);
+        areas!(instance, local_files, shell, home, app, skins);
         let p = &self.paths;
         let v = match channel {
             "app:info" => json!({ "version": crate::VERSION, "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "mobile": self.mobile }),
@@ -336,6 +341,19 @@ impl Backend {
         let run = self.runs.begin(id);
         let to_run: crate::events::SharedEmitter = Arc::new(RunEmitter { b: self.clone(), id: id.to_string(), run: run.clone() });
         let prepared = launch::prepare(p, &profile, &auth, &opts, &to_run).await?;
+        // An offline account's own skin goes in as a resource pack, written now
+        // that the client jar is here to say which format and layout it wants.
+        if player["type"] == "cracked" {
+            let root = profiles::root_of(p, &profile);
+            let version = profile["version"].as_str().unwrap_or("");
+            match self.heads.cracked()[s(&player["id"])]["base64"].as_str() {
+                Some(b64) => {
+                    self.log_run(id, Some(&run), "[skin] Applying the offline account skin...");
+                    if let Err(e) = crate::offline_skin::apply(&root, version, b64) { self.log_run(id, Some(&run), &format!("[WARN] Couldn't apply the offline skin: {e}")); }
+                }
+                None => crate::offline_skin::remove(&root),
+            }
+        }
         if !self.launching.lock().contains_key(id) { self.log(id, "[Redstone] Cancelled"); return Ok(()); }
         self.launching.lock().remove(id);
         profiles::touch(p, id);
@@ -355,6 +373,22 @@ impl Backend {
         }
         Ok(())
     }
+}
+
+/// Work started once the window is up: the update for next time, and the
+/// default skins (from the latest client jar) for heads.
+pub fn startup(b: Arc<Backend>) {
+    tokio::spawn(app::stage_update(b.clone()));
+    let h = b.heads.clone();
+    tokio::spawn(async move { if let Err(e) = h.build_defaults().await { eprintln!("default skins: {e:#}"); } });
+    // The gender-mod easter egg looks at what is running every few seconds.
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        loop {
+            skins::gender_tick(&b);
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        }
+    });
 }
 
 /// A launch's messages: its log lines go into its run as they are sent.
@@ -400,4 +434,13 @@ mod tests {
         assert_eq!(b.invoke("list-players", vec![]).await.unwrap().unwrap()[0]["name"], "Alex");
         assert!(qr_data_url("https://example.com").starts_with("data:image/svg+xml;base64,"));
     }
+}
+
+/// The app runs `invoke` on a multi-threaded runtime, so its future must be
+/// Send: a lock held across an await fails to compile here, in the core,
+/// rather than only in the app.
+#[allow(dead_code)]
+fn invoke_is_send(b: Arc<Backend>) {
+    fn send<T: Send>(_: T) {}
+    send(async move { b.invoke("", vec![]).await });
 }

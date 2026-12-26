@@ -131,7 +131,10 @@ pub fn run() {
                 app.handle().exit(0);
                 return Ok(());
             }
-            if !mobile { tauri::async_runtime::spawn(redstone_core::ipc::app::stage_update(backend.clone())); }
+            {
+                let b = backend.clone();
+                tauri::async_runtime::spawn(async move { redstone_core::ipc::startup(b) });
+            }
             // Where it opens: the phone's own pages; on the desktop the
             // welcome pages until they have been gone through, as before.
             // REDSTONE_MOBILE_UI=1 shows the phone's pages in a phone-sized
