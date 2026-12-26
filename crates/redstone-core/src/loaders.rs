@@ -7,7 +7,7 @@
 
 use crate::http;
 use anyhow::{anyhow, bail, Context, Result};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::path::Path;
 
 pub fn normalize(loader: &str) -> String {
@@ -54,16 +54,85 @@ pub async fn neoforge_builds(game: &str) -> Result<Vec<String>> {
     Ok(out)
 }
 
-pub fn neoforge_prefix(game: &str) -> String {
-    match game.strip_prefix("1.") {
-        Some(rest) => {
-            let mut p = rest.split('.');
-            let minor = p.next().unwrap_or("0");
-            let patch = p.next().unwrap_or("0");
-            format!("{minor}.{patch}.")
-        }
-        None => format!("{game}."),
+pub fn neoforge_prefix(game: &str) -> String { neo_prefix(game).unwrap_or_else(|| format!("{game}.")) }
+
+/// The start of the NeoForge builds for a game version: 1.21.1 is "21.1.",
+/// 1.21 is "21.0.", 26.3 is "26.3.0." (backend/loader-versions.js neoPrefix).
+pub fn neo_prefix(game: &str) -> Option<String> {
+    let p: Vec<&str> = game.trim().split('.').collect();
+    if p[0].is_empty() || !p[0].chars().all(|c| c.is_ascii_digit()) { return None; }
+    let at = |i: usize| p.get(i).copied().filter(|s| !s.is_empty());
+    if p[0] == "1" { return at(1).map(|m| format!("{m}.{}.", at(2).unwrap_or("0"))); }
+    at(1).map(|m| format!("{}.{m}.{}.", p[0], at(2).unwrap_or("0")))
+}
+
+/// Loader versions in order: numbers as numbers, anything else as text after them.
+pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
+    let split = |s: &str| s.split(['.', '-', '+']).map(String::from).collect::<Vec<_>>();
+    let (pa, pb) = (split(a), split(b));
+    for i in 0..pa.len().max(pb.len()) {
+        let (sa, sb) = (pa.get(i).map(String::as_str).unwrap_or(""), pb.get(i).map(String::as_str).unwrap_or(""));
+        let num = |s: &str| { let d: String = s.chars().take_while(|c| c.is_ascii_digit()).collect(); d.parse::<i64>().unwrap_or(-1) };
+        let (na, nb) = (num(sa), num(sb));
+        if na != nb { return na.cmp(&nb); }
+        if na == -1 && sa != sb { return sa.cmp(sb); }
     }
+    std::cmp::Ordering::Equal
+}
+
+pub async fn maven_versions(metadata_url: &str) -> Result<Vec<String>> {
+    let r = http::CLIENT.get(metadata_url).send().await?;
+    if !r.status().is_success() { anyhow::bail!("HTTP {}", r.status().as_u16()); }
+    let xml = r.text().await?;
+    Ok(regex::Regex::new(r"<version>([^<]+)</version>").unwrap().captures_iter(&xml).map(|c| c[1].to_string()).collect())
+}
+
+const FORGE_META: &str = "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml";
+const NEO_META: &str = "https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml";
+
+/// `loader:versions`: Forge or NeoForge builds for a game version, newest first.
+pub async fn builds(loader: &str, game: &str) -> Result<Vec<String>> {
+    match loader {
+        "neoforge" => {
+            let Some(prefix) = neo_prefix(game) else { return Ok(vec![]) };
+            let mut l: Vec<String> = maven_versions(NEO_META).await?.into_iter().filter(|v| v.starts_with(&prefix) && !v.contains("-beta")).collect();
+            l.sort_by(|a, b| compare_versions(a, b));
+            l.reverse();
+            Ok(l)
+        }
+        "forge" => {
+            let p = format!("{game}-");
+            let mut l: Vec<String> = maven_versions(FORGE_META).await?.into_iter().filter_map(|v| v.strip_prefix(&p).map(String::from)).collect();
+            l.sort_by(|a, b| compare_versions(a, b));
+            l.reverse();
+            Ok(l)
+        }
+        _ => Ok(vec![]),
+    }
+}
+
+static SUPPORT: once_cell::sync::Lazy<parking_lot::Mutex<std::collections::HashMap<String, (i64, Value)>>> = once_cell::sync::Lazy::new(Default::default);
+
+/// Which loaders have a build for a game version: true, false, or null when
+/// it could not be asked.
+pub async fn supported(game: &str) -> Value {
+    if game.is_empty() { return json!({ "vanilla": true }); }
+    if let Some((at, v)) = SUPPORT.lock().get(game).cloned() { if crate::profiles::now_ms() - at < 6 * 3600 * 1000 { return v; } }
+    async fn any(url: String) -> Option<bool> {
+        let r = http::CLIENT.get(url).send().await.ok()?;
+        if !r.status().is_success() { return None; }
+        r.json::<Value>().await.ok().map(|v| v.as_array().map(|a| !a.is_empty()).unwrap_or(false))
+    }
+    let e = urlencoding::encode(game).into_owned();
+    let (fabric, quilt, forge, neo) = tokio::join!(
+        any(format!("https://meta.fabricmc.net/v2/versions/loader/{e}")),
+        any(format!("https://meta.quiltmc.org/v3/versions/loader/{e}")),
+        async { maven_versions(FORGE_META).await.ok().map(|l| l.iter().any(|x| x.starts_with(&format!("{game}-")))) },
+        async { match neo_prefix(game) { None => Some(false), Some(p) => maven_versions(NEO_META).await.ok().map(|l| l.iter().any(|x| x.starts_with(&p) && !x.contains("-beta"))) } },
+    );
+    let v = json!({ "vanilla": true, "fabric": fabric, "quilt": quilt, "forge": forge, "neoforge": neo });
+    if [fabric, quilt, forge, neo].iter().all(|x| x.is_some()) { SUPPORT.lock().insert(game.to_string(), (crate::profiles::now_ms(), v.clone())); }
+    v
 }
 
 /// The id of the version file to run, made first if it is not there yet.
@@ -132,12 +201,25 @@ async fn run_installer(root: &Path, game: &str, loader: &str, lv: &str, java: Op
 }
 
 #[cfg(test)]
+mod prefix_tests {
+    #[test]
+    fn neo() {
+        assert_eq!(super::neo_prefix("1.21.1").as_deref(), Some("21.1."));
+        assert_eq!(super::neo_prefix("1.21").as_deref(), Some("21.0."));
+        assert_eq!(super::neo_prefix("26.3").as_deref(), Some("26.3.0."));
+        assert_eq!(super::neo_prefix("26.3.1").as_deref(), Some("26.3.1."));
+        assert_eq!(super::neo_prefix("1").as_deref(), None);
+        assert_eq!(super::compare_versions("21.1.10", "21.1.9"), std::cmp::Ordering::Greater);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn neoforge_names() {
         assert_eq!(neoforge_prefix("1.21.1"), "21.1.");
         assert_eq!(neoforge_prefix("1.21"), "21.0.");
-        assert_eq!(neoforge_prefix("26.1"), "26.1.");
+        assert_eq!(neoforge_prefix("26.1"), "26.1.0.");
     }
 }
