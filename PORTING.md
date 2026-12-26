@@ -140,11 +140,16 @@ Ported so far, by area:
   edits are byte for byte the JavaScript's). Checked by cloning Fabric's
   example mod and running its Gradle wrapper on Java 25 up to dependency
   resolution, which Maven Central refused from the build machine (429).
+- Cloud sync through the person's Google Drive: signing in (PKCE), the
+  kinds kept in step, instances and worlds, world locks, syncing every five
+  minutes. The accounts file's encryption opens what the Electron launcher
+  sealed and the other way round (checked with Node), and the merges and
+  instance packs give the same results as cloud-items.js and cloud-pack.js.
+  Not checked against Drive itself, which needs a Google account.
 
 Not yet, by area, roughly in the order they are being done:
 
 1. Servers: e4mc.
 2. The launcher's icon editor.
-3. Cloud sync (Google Drive).
-4. Icon and model rendering, the resource-pack tools.
+3. Icon and model rendering, the resource-pack tools.
 5. Plugin scripts (updaters), which need a sandboxed hidden webview.

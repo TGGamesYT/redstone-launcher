@@ -46,6 +46,7 @@ pub mod shortcuts;
 pub mod devproject;
 pub mod git;
 pub mod remod;
+pub mod cloud;
 pub mod skin_pixels;
 pub mod skinlib;
 pub mod plugins;

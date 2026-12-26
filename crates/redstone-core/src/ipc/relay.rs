@@ -103,6 +103,11 @@ async fn ask(b: &Backend, kind: (u8, u8), req: Value, none: &str) -> Value {
     }
 }
 
+/// Cloud syncing's relay side: { op: "config" | "secret" } on a verified connection.
+pub async fn cloud_call(b: &Backend, req: Value) -> Value {
+    ask(b, (relay::CLOUD, relay::CLOUD_DATA), req, "Sign in with a Microsoft account first.").await
+}
+
 /// Signing a theme: { op: "sign", hash } or { op: "key" }.
 pub async fn theme_call(b: &Backend, req: Value) -> Value {
     ask(b, (relay::THEME, relay::THEME_DATA), req, "Sign in with a Microsoft account to sign a theme.").await
