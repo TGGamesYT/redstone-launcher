@@ -28,6 +28,8 @@ pub trait Ui: Send + Sync {
     /// Back, reload, home (`url`) or external, in a window opened above.
     fn window_nav(&self, _label: &str, _action: &str, _home: &str) {}
     fn close_window(&self, _label: &str) {}
+    /// The icon every window (and so the taskbar button) shows, as a PNG.
+    fn set_window_icon(&self, _png: &[u8]) {}
 }
 
 /// Where a window's downloads go: `save` answers a file name with the path

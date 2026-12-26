@@ -162,9 +162,17 @@ Ported so far, by area:
   never appeared there; here it does, with its tentacle lengths from the
   game's own seeded random.
 
+- The launcher's own icon, themed: built from its three layers (backing,
+  gem, cog) recoloured in Oklab against the colours they were drawn for,
+  with the background's colour, gradient, block or framed picture as the
+  backing, the mark on or off, and rounded corners; put on the windows at
+  once and on the app's shortcuts (Windows .lnk through PowerShell, Linux
+  .desktop entries) once a colour has settled. Checked against the
+  JavaScript's sharp output for six themes: the same picture to within a
+  few antialiased edge pixels.
+
 Not yet, by area, roughly in the order they are being done:
 
 1. Servers: e4mc.
-2. The launcher's icon editor (the app icon).
 3. The resource-pack tools.
 5. Plugin scripts (updaters), which need a sandboxed hidden webview.

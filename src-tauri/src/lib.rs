@@ -127,6 +127,14 @@ impl redstone_core::ui::Ui for TauriUi {
     fn close_window(&self, label: &str) {
         if let Some(w) = self.0.get_webview_window(label) { let _ = w.close(); }
     }
+    fn set_window_icon(&self, png: &[u8]) {
+        #[cfg(desktop)]
+        if let Ok(img) = tauri::image::Image::from_bytes(png) {
+            for w in self.0.webview_windows().values() { let _ = w.set_icon(img.clone()); }
+        }
+        #[cfg(not(desktop))]
+        let _ = png;
+    }
     fn navigate(&self, page: &str) {
         if let Some(w) = self.0.get_webview_window("main") {
             if let Ok(u) = w.url().and_then(|u| u.join(page).map_err(|e| tauri::Error::Anyhow(e.into()))) { let _ = w.navigate(u); }

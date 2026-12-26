@@ -105,6 +105,128 @@ pub fn rewrite_icon(icon: &Path, png: &[u8]) -> bool {
     std::fs::write(icon, data).is_ok()
 }
 
+/// A fresh name for the app's icon each time: the shells cache an icon by
+/// its file, so writing the same name again left the old picture showing.
+fn fresh_icon_path(dir: &Path, ext: &str) -> PathBuf {
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let mut n = ms;
+    let mut b36 = String::new();
+    while n > 0 { b36.insert(0, std::char::from_digit((n % 36) as u32, 36).unwrap()); n /= 36; }
+    dir.join(format!("app-{b36}{ext}"))
+}
+fn sweep_old_icons(dir: &Path, ext: &str, keep: &Path, still_used: &std::collections::HashSet<String>) {
+    let re = regex::Regex::new(&format!(r"^app(-[0-9a-z]+)?{}$", regex::escape(ext))).unwrap();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if !re.is_match(&n) || e.path() == keep { continue; }
+        if still_used.contains(&e.path().to_string_lossy().to_lowercase()) { continue; }
+        let _ = std::fs::remove_file(e.path());
+    }
+}
+
+/// Every shortcut that starts this program, pointed at a new icon: the
+/// desktop's, the Start menu's and the pinned ones on Windows (through one
+/// PowerShell, then the shell told), the .desktop entries on Linux. What
+/// was changed and what was left, as backend/shortcuts.js reports it.
+pub async fn set_app_shortcut_icon(dir: &Path, png: &[u8], app_name: &str, exec: &Path, desktop_only: bool) -> Value {
+    let _ = std::fs::create_dir_all(dir);
+    let (mut updated, mut skipped): (Vec<String>, Vec<String>) = (vec![], vec![]);
+    let want = app_name.to_lowercase().split(' ').next().unwrap_or("").to_string();
+    let home = dirs::home_dir().unwrap_or_default();
+    let desktop = dirs::desktop_dir();
+    if cfg!(windows) {
+        let ico = fresh_icon_path(dir, ".ico");
+        if let Err(e) = std::fs::write(&ico, png_to_ico(png)) { return serde_json::json!({ "updated": [], "skipped": [e.to_string()] }); }
+        let roaming = home.join("AppData").join("Roaming").join("Microsoft");
+        let start_menus = vec![roaming.join("Windows").join("Start Menu").join("Programs"),
+            PathBuf::from(std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into())).join("Microsoft").join("Windows").join("Start Menu").join("Programs")];
+        let mut places: Vec<PathBuf> = desktop.clone().into_iter().collect();
+        if !desktop_only {
+            places.extend(start_menus.iter().cloned());
+            places.push(roaming.join("Internet Explorer").join("Quick Launch").join("User Pinned").join("TaskBar"));
+            places.push(roaming.join("Internet Explorer").join("Quick Launch").join("User Pinned").join("StartMenu"));
+            for sm in &start_menus {
+                for d in std::fs::read_dir(sm).into_iter().flatten().flatten() {
+                    if d.file_type().map(|t| t.is_dir()).unwrap_or(false) && d.file_name().to_string_lossy().to_lowercase().contains(&want) { places.push(d.path()); }
+                }
+            }
+        }
+        let mut links = vec![];
+        for place in &places {
+            for e in std::fs::read_dir(place).into_iter().flatten().flatten() {
+                let n = e.file_name().to_string_lossy().to_lowercase();
+                if n.ends_with(".lnk") && n.contains(&want) { links.push(e.path()); }
+            }
+        }
+        let mut refs = std::collections::HashSet::new();
+        if links.is_empty() { skipped.push("no shortcut found to change".into()); }
+        else {
+            let q = |v: &Path| v.to_string_lossy().replace('\'', "''");
+            let (target, mine, icop) = (q(exec), q(dir), q(&ico));
+            let mut ps = String::from("$sh=New-Object -ComObject WScript.Shell;$u=@();");
+            for lnk in &links {
+                let l = q(lnk);
+                ps += &format!("try{{$s=$sh.CreateShortcut('{l}');$i=($s.IconLocation -split ',')[0];\
+                    $gone=($i -and $i.ToLower().StartsWith('{mine}'.ToLower()) -and -not (Test-Path -LiteralPath $i));\
+                    $ours=([IO.Path]::GetFullPath($s.TargetPath) -ieq [IO.Path]::GetFullPath('{target}'));$do=($ours -or $gone);\
+                    if($do){{$s.IconLocation='{icop},0';$s.Save();$u+='{l}';$i='{icop}';Write-Output ('OK ' + '{l}')}}else{{Write-Output ('SKIP ' + '{l}')}}\
+                    if($i){{Write-Output ('REF ' + $i)}}}}catch{{Write-Output ('FAIL ' + '{l}' + ': ' + $_.Exception.Message)}};");
+            }
+            ps += "if($u.Count -gt 0){$sig='[DllImport(\"shell32.dll\",CharSet=CharSet.Unicode)]public static extern void SHChangeNotify(int wEventId,uint uFlags,string dwItem1,IntPtr dwItem2);';\
+                $t=Add-Type -MemberDefinition $sig -Name Sh -Namespace W -PassThru;foreach($p in $u){$t::SHChangeNotify(0x00002000,0x0005,$p,[IntPtr]::Zero)}}";
+            let mut cmd = tokio::process::Command::new("powershell.exe");
+            cmd.args(["-NoProfile", "-NonInteractive", "-Command", &ps]);
+            #[cfg(windows)]
+            { cmd.creation_flags(0x0800_0000); }
+            match tokio::time::timeout(std::time::Duration::from_secs(30), cmd.output()).await {
+                Ok(Ok(o)) => for line in String::from_utf8_lossy(&o.stdout).lines() {
+                    let t = line.trim();
+                    if let Some(f) = t.strip_prefix("FAIL ") { skipped.push(f.to_string()); }
+                    else if let Some(r) = t.strip_prefix("REF ") { refs.insert(r.to_lowercase()); }
+                    else if let Some(u) = t.strip_prefix("OK ") { updated.push(u.to_string()); }
+                    else if let Some(sk) = t.strip_prefix("SKIP ") { skipped.push(format!("{}: starts another copy of the launcher", Path::new(sk).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default())); }
+                },
+                Ok(Err(e)) => skipped.push(e.to_string()),
+                Err(_) => skipped.push("PowerShell took too long".into()),
+            }
+        }
+        if updated.is_empty() { let _ = std::fs::remove_file(&ico); }
+        let mut refreshed = Value::Null;
+        if !updated.is_empty() && !desktop_only {
+            sweep_old_icons(dir, ".ico", &ico, &refs);
+            let ie4 = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into())).join("System32").join("ie4uinit.exe");
+            let mut said = match tokio::process::Command::new(ie4).arg("-show").output().await { Ok(_) => "ie4uinit ok".to_string(), Err(e) => format!("ie4uinit failed: {e}") };
+            let assoc = "$sig='[DllImport(\"shell32.dll\")]public static extern void SHChangeNotify(int e,uint f,IntPtr a,IntPtr b);';$t=Add-Type -MemberDefinition $sig -Name ShA -Namespace W -PassThru;$t::SHChangeNotify(0x08000000,0x0000,[IntPtr]::Zero,[IntPtr]::Zero)";
+            said += &match tokio::process::Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", assoc]).output().await { Ok(_) => ", associations-changed sent".to_string(), Err(e) => format!(", associations-changed failed: {e}") };
+            refreshed = Value::String(said);
+        }
+        return serde_json::json!({ "updated": updated, "skipped": skipped, "icon": ico, "refreshed": refreshed });
+    }
+    if cfg!(target_os = "macos") { return serde_json::json!({ "updated": [], "skipped": ["a macOS app's icon belongs to its signed bundle"] }); }
+    let file = fresh_icon_path(dir, ".png");
+    if let Err(e) = std::fs::write(&file, png) { return serde_json::json!({ "updated": [], "skipped": [e.to_string()] }); }
+    let places: Vec<PathBuf> = desktop.into_iter().chain(std::iter::once(home.join(".local/share/applications"))).collect();
+    let exec_s = exec.to_string_lossy().into_owned();
+    let icon_re = regex::Regex::new(r"(?m)^Icon=.*$").unwrap();
+    let head_re = regex::Regex::new(r"(?m)^\[Desktop Entry\]\s*$").unwrap();
+    let mut found = 0;
+    for place in places {
+        for e in std::fs::read_dir(&place).into_iter().flatten().flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if !n.to_lowercase().ends_with(".desktop") { continue; }
+            let Ok(text) = std::fs::read_to_string(e.path()) else { continue };
+            if !n.to_lowercase().contains(&want) && !text.contains(&exec_s) { continue; }
+            found += 1;
+            let line = format!("Icon={}", file.display());
+            let next = if icon_re.is_match(&text) { icon_re.replace(&text, regex::NoExpand(&line)).into_owned() } else { head_re.replace(&text, regex::NoExpand(&format!("[Desktop Entry]\n{line}"))).into_owned() };
+            match std::fs::write(e.path(), next) { Ok(()) => updated.push(e.path().to_string_lossy().into_owned()), Err(err) => skipped.push(format!("{n}: {err}")) }
+        }
+    }
+    if found == 0 { skipped.push("no desktop entry found to change".into()); }
+    if !updated.is_empty() { sweep_old_icons(dir, ".png", &file, &Default::default()); }
+    serde_json::json!({ "updated": updated, "skipped": skipped, "icon": file })
+}
+
 #[allow(unused_variables)]
 fn set_exec(p: &Path) {
     #[cfg(unix)]
