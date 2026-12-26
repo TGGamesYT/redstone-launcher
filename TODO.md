@@ -30,19 +30,21 @@ started.
   phone yet.
 - [x] **A build workflow that does not make a release.** `.github/workflows/tauri-build.yml`: desktop for three
   systems and the Android APK, uploaded as artifacts, on every push to `tauri`.
-- [ ] **Port everything.** In progress: `node scripts/unported.mjs` measures it (383 of 413 channels the pages call,
-  16 more that no page calls are skipped). Done since phase 1: the instance pages, the shell and home page, updates,
+- [ ] **Port everything.** In progress: `node scripts/unported.mjs` measures it (397 of 414 channels the pages call,
+  15 more that no page calls are skipped). Done since phase 1: the instance pages, the shell and home page, updates,
   plugin styles, Discord presence, heads/skins/capes/friends, modpacks and CurseForge hand downloads, imports from
   other launchers, credits, loader builds, themes and fonts, the server manager (attached and detached, RCON), and the
   relay (sharing, UPnP, server resource packs merged and hosted, suggestions, friends seen, admin, theme signing, skin
   sync), checked against a fake relay since the real one cannot be reached from the build machine; the server
   summary, Join tab, server mods, copying and making servers from instances, event servers, modpacks
   installed as servers, desktop shortcuts with their links, shulkr schematics,
-  and mod development (dev mods, project instances through Gradle, git and GitHub, remod, deobfuscation), and cloud sync.
+  and mod development (dev mods, project instances through Gradle, git and GitHub, remod, deobfuscation), cloud sync,
+  and the models behind the icon picker (blocks, items, entities run from the game's bytecode, version icons, panoramas).
   Found on the way: the NeoForge build prefix for 26.x versions matched the wrong builds (26.1 took 26.1.2's), an
   imported account without a refresh token asked to sign in at once, a detached server was never reaped and looked
-  alive for ever, and the Android build broke on a folder picker phones do not have. Still to port: e4mc; icon and
-  model rendering, the app icon, the resource-pack tools; plugin scripts.
+  alive for ever, and the Android build broke on a folder picker phones do not have; and the JavaScript's class reader
+  gave up on every method holding a `long` constant, which is why the ghast was never in the mob list. Still to port:
+  e4mc; the app icon, the resource-pack tools; plugin scripts.
 
 ## 0. Round 133
 

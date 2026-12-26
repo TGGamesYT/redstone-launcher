@@ -146,10 +146,25 @@ Ported so far, by area:
   sealed and the other way round (checked with Node), and the merges and
   instance packs give the same results as cloud-items.js and cloud-pack.js.
   Not checked against Drive itself, which needs a Google account.
+- Block, item and entity models for the icon picker: the instance's packs,
+  mods and dev projects stacked over the client jar (from an instance, the
+  kept copy, or read over HTTP a file at a time), the catalogue, blocks
+  through their states (turned to face the viewer, two-block blocks,
+  multipart), item definitions with every variant, armour-trim textures
+  built from their palettes, block faces to tile behind the launcher, a
+  version's own icon and title-screen panorama, and entity models, which
+  are run out of the game's own bytecode by a small interpreter (Mojang's
+  mappings before 26.1) plus GeckoLib and Java models from mods. Checked
+  against the JavaScript on 26.4.1, 1.21.4, 1.20.1 and 1.12.2: the same
+  answers for 44 requests and every one of 271 (26.4.1) and 172 (1.21.1)
+  entity layers. One difference on purpose: the ghast. The JavaScript's
+  class reader fails on any method with a `long` constant, so the ghast
+  never appeared there; here it does, with its tentacle lengths from the
+  game's own seeded random.
 
 Not yet, by area, roughly in the order they are being done:
 
 1. Servers: e4mc.
-2. The launcher's icon editor.
-3. Icon and model rendering, the resource-pack tools.
+2. The launcher's icon editor (the app icon).
+3. The resource-pack tools.
 5. Plugin scripts (updaters), which need a sandboxed hidden webview.

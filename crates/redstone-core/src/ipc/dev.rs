@@ -28,7 +28,7 @@ const TOKEN_KEY: &str = "gitGithubToken";
 const PLUGIN_SERVERS: [&str; 5] = ["paper", "purpur", "folia", "spigot", "bukkit"];
 
 fn store_file(b: &Backend) -> PathBuf { b.paths.data.join("devmods.json") }
-fn load(b: &Backend) -> Map<String, Value> { std::fs::read_to_string(store_file(b)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
+pub(crate) fn load(b: &Backend) -> Map<String, Value> { std::fs::read_to_string(store_file(b)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
 fn save(b: &Backend, m: &Map<String, Value>) { let _ = std::fs::write(store_file(b), serde_json::to_string_pretty(m).unwrap_or_default()); }
 fn key(t: &str, id: &str) -> String { format!("{t}:{id}") }
 fn token(b: &Backend) -> Option<String> { b.settings()[TOKEN_KEY].as_str().filter(|t| !t.is_empty()).map(String::from) }
@@ -219,7 +219,7 @@ async fn project_info_with_icon(b: &Backend, folder: &Path) -> Value {
 }
 
 /// The mod's icon from Modrinth, only when Modrinth names this clone's repository.
-async fn icon_online(b: &Backend, root: &Path, mod_id: Option<&str>) -> Option<String> {
+pub(crate) async fn icon_online(b: &Backend, root: &Path, mod_id: Option<&str>) -> Option<String> {
     use base64::Engine;
     let mod_id = mod_id?;
     let (bin, _) = git_bin(b);

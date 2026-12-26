@@ -71,10 +71,16 @@ impl RemoteZip {
     /// One entry's bytes, or None when there is no such entry.
     pub async fn get(&self, name: &str) -> Result<Option<Vec<u8>>> {
         let Some(e) = self.entries.iter().find(|e| e.name == name) else { return Ok(None) };
-        let head = range(&self.url, e.offset, 30).await?;
-        if u32le(&head, 0) != 0x0403_4b50 { bail!("a damaged zip"); }
-        let start = e.offset + 30 + u16le(&head, 26) as u64 + u16le(&head, 28) as u64;
-        let data = if e.comp == 0 { vec![] } else { range(&self.url, start, e.comp).await? };
+        // The local header and the data in one request: the header's own
+        // name and extra field are rarely more than the name plus a little,
+        // and a second request is made only when they turn out to be longer.
+        let guess = 30 + e.name.len() as u64 + 256 + e.comp;
+        let first = range(&self.url, e.offset, guess).await?;
+        if first.len() < 30 || u32le(&first, 0) != 0x0403_4b50 { bail!("a damaged zip"); }
+        let skip = 30 + u16le(&first, 26) as u64 + u16le(&first, 28) as u64;
+        let data = if e.comp == 0 { vec![] }
+            else if skip + e.comp <= first.len() as u64 { first[skip as usize..(skip + e.comp) as usize].to_vec() }
+            else { range(&self.url, e.offset + skip, e.comp).await? };
         Ok(Some(match e.method {
             0 => data,
             8 => { let mut out = vec![]; flate2::read::DeflateDecoder::new(&data[..]).read_to_end(&mut out)?; out }
