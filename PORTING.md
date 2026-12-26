@@ -181,7 +181,17 @@ Ported so far, by area:
   snapshot now gets the Vanilla Tweaks line of the release it leads to:
   the Electron launcher tried the newest line first.
 
+- Plugin scripts (updaters) on the desktop: each runs in a hidden webview
+  of its own, served from an rlplugin: scheme with a content security
+  policy that lets it reach nothing but that scheme. Which plugin is
+  asking is the webview's label, so a plugin can only fetch from the hosts
+  its own plugin.json lists, and the app's commands refuse plugin
+  webviews. Decisions are checked and carried out as before, on the same
+  schedules. Checked in the running app with a plugin that tried to get
+  out (a direct fetch, the app's own commands, another host: all refused)
+  and an updater that moved an instance to the newest release at startup.
+  The phone runs plugin styles only.
+
 Not yet, by area, roughly in the order they are being done:
 
 1. Servers: e4mc.
-5. Plugin scripts (updaters), which need a sandboxed hidden webview.

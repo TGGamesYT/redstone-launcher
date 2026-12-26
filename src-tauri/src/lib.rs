@@ -23,6 +23,40 @@ impl Emitter for ToPages {
 
 struct State(Arc<Backend>);
 
+/// A plugin's script runs in a hidden webview labelled with this and its id.
+const PLUGIN_PREFIX: &str = "plugin-";
+
+/// A plugin webview may not call the app's commands: its only way out is
+/// the rlplugin: scheme below.
+fn refuse_plugins(label: &str) -> Result<(), String> {
+    if label.starts_with(PLUGIN_PREFIX) { Err("not for plugins".into()) } else { Ok(()) }
+}
+
+/// rlplugin://localhost/...: a plugin's page, its script, and what it may ask
+/// for. Which plugin is asking is the webview's label, never the address.
+async fn plugin_protocol(app: &AppHandle, label: &str, req: tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
+    use tauri::http::{header, Response};
+    let reply = |status: u16, ty: &str, body: Vec<u8>| Response::builder().status(status).header(header::CONTENT_TYPE, ty)
+        .header("Content-Security-Policy", redstone_core::plugins::HOST_CSP).body(body).unwrap();
+    let Some(id) = label.strip_prefix(PLUGIN_PREFIX) else { return reply(403, "text/plain", b"not a plugin".to_vec()) };
+    let Some(st) = app.try_state::<State>() else { return reply(503, "text/plain", vec![]) };
+    let b = st.0.clone();
+    let path = req.uri().path().trim_start_matches('/').to_string();
+    match (req.method().as_str(), path.as_str()) {
+        ("GET", "host.html") => reply(200, "text/html; charset=utf-8", redstone_core::plugins::HOST_HTML.as_bytes().to_vec()),
+        ("GET", "shim.js") => reply(200, "text/javascript; charset=utf-8", redstone_core::plugins::SHIM_JS.as_bytes().to_vec()),
+        ("GET", "plugin.js") => match b.plugins.wrapped_script(id) {
+            Some(code) => reply(200, "text/javascript; charset=utf-8", code.into_bytes()),
+            None => reply(404, "text/plain", vec![]),
+        },
+        ("POST", what) => {
+            let (status, v) = redstone_core::ipc::app::plugin_message(&b, id, what, req.body()).await;
+            reply(status, "application/json", serde_json::to_vec(&v).unwrap_or_default())
+        }
+        _ => reply(404, "text/plain", vec![]),
+    }
+}
+
 /// File dialogs and opening things, for the backend (redstone_core::ui).
 struct TauriUi(AppHandle);
 impl redstone_core::ui::Ui for TauriUi {
@@ -127,6 +161,29 @@ impl redstone_core::ui::Ui for TauriUi {
     fn close_window(&self, label: &str) {
         if let Some(w) = self.0.get_webview_window(label) { let _ = w.close(); }
     }
+    fn plugin_scripts(&self) -> bool { cfg!(desktop) }
+    fn plugin_start(&self, id: &str) -> bool {
+        #[cfg(desktop)]
+        {
+            let label = format!("{PLUGIN_PREFIX}{id}");
+            if let Some(w) = self.0.get_webview_window(&label) { let _ = w.close(); }
+            let Ok(url) = "rlplugin://localhost/host.html".parse() else { return false };
+            let w = WebviewWindowBuilder::new(&self.0, &label, WebviewUrl::CustomProtocol(url))
+                .title("plugin").visible(false).inner_size(200.0, 200.0)
+                // Only its own page: it goes nowhere else, and opens nothing.
+                .on_navigation(|u| u.scheme() == "rlplugin" || u.host_str() == Some("rlplugin.localhost"))
+                .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+            return w.build().is_ok();
+        }
+        #[allow(unreachable_code)]
+        { let _ = id; false }
+    }
+    fn plugin_stop_all(&self) {
+        for (label, w) in self.0.webview_windows() { if label.starts_with(PLUGIN_PREFIX) { let _ = w.destroy(); } }
+    }
+    fn plugin_eval(&self, id: &str, js: &str) -> bool {
+        self.0.get_webview_window(&format!("{PLUGIN_PREFIX}{id}")).map(|w| w.eval(js).is_ok()).unwrap_or(false)
+    }
     fn set_window_icon(&self, png: &[u8]) {
         #[cfg(desktop)]
         if let Ok(img) = tauri::image::Image::from_bytes(png) {
@@ -146,7 +203,8 @@ impl redstone_core::ui::Ui for TauriUi {
 struct Answer { ported: bool, value: Value }
 
 #[tauri::command]
-async fn ipc_invoke(state: tauri::State<'_, State>, channel: String, args: Vec<Value>) -> Result<Answer, String> {
+async fn ipc_invoke(webview: tauri::Webview, state: tauri::State<'_, State>, channel: String, args: Vec<Value>) -> Result<Answer, String> {
+    refuse_plugins(webview.label())?;
     match state.0.invoke(&channel, args).await {
         Ok(Some(value)) => Ok(Answer { ported: true, value }),
         Ok(None) => { note_unported(&channel); Ok(Answer { ported: false, value: Value::Null }) }
@@ -158,7 +216,8 @@ async fn ipc_invoke(state: tauri::State<'_, State>, channel: String, args: Vec<V
 // sign-in) is spawned onto it. A plain command runs on the main thread,
 // where there is no runtime to spawn on.
 #[tauri::command]
-async fn ipc_send(state: tauri::State<'_, State>, channel: String, args: Vec<Value>) -> Result<bool, String> {
+async fn ipc_send(webview: tauri::Webview, state: tauri::State<'_, State>, channel: String, args: Vec<Value>) -> Result<bool, String> {
+    refuse_plugins(webview.label())?;
     let ok = state.0.send(&channel, args);
     if !ok { note_unported(&channel); }
     Ok(ok)
@@ -173,7 +232,8 @@ fn note_unported(channel: &str) {
 }
 
 #[tauri::command]
-fn open_external(app: AppHandle, url: String) -> Result<(), String> {
+fn open_external(webview: tauri::Webview, app: AppHandle, url: String) -> Result<(), String> {
+    refuse_plugins(webview.label())?;
     use tauri_plugin_opener::OpenerExt;
     let r = if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") {
         app.opener().open_url(url, None::<&str>)
@@ -198,6 +258,10 @@ pub fn run() {
     #[cfg(target_os = "android")]
     let builder = builder.plugin(android::init());
     builder
+        .register_asynchronous_uri_scheme_protocol("rlplugin", |ctx, req, responder| {
+            let (app, label) = (ctx.app_handle().clone(), ctx.webview_label().to_string());
+            tauri::async_runtime::spawn(async move { responder.respond(plugin_protocol(&app, &label, req).await); });
+        })
         .setup(|app| {
             let handle = app.handle().clone();
             // Files on disk (icons, screenshots) reach the pages through
@@ -277,6 +341,7 @@ pub fn run() {
 /// The title bar's buttons (min-app, max-app, close-app in the Electron app).
 #[tauri::command]
 fn window_control(window: tauri::WebviewWindow, action: String) -> Result<(), String> {
+    refuse_plugins(window.label())?;
     #[cfg(desktop)]
     {
         let r = match action.as_str() {

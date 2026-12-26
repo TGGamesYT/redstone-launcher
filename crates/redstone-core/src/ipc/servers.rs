@@ -159,6 +159,7 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             }
         }
         "start-server" => {
+            super::app::run_plugins(b, "launch", Some(("server", &id))).await;
             let version = b.servers.info(&id).and_then(|i| i["version"].as_str().map(String::from)).unwrap_or_default();
             let java = java_for(b, &version).await;
             // The server's resource packs merged and hosted first, so

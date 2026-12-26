@@ -30,6 +30,15 @@ pub trait Ui: Send + Sync {
     fn close_window(&self, _label: &str) {}
     /// The icon every window (and so the taskbar button) shows, as a PNG.
     fn set_window_icon(&self, _png: &[u8]) {}
+    /// Whether this app can run a plugin's script in a sandbox of its own.
+    fn plugin_scripts(&self) -> bool { false }
+    /// Starts a plugin's script in its own hidden, sandboxed webview, which
+    /// reaches the launcher only through Backend::plugin_message.
+    fn plugin_start(&self, _id: &str) -> bool { false }
+    /// Every plugin's webview, closed.
+    fn plugin_stop_all(&self) {}
+    /// Script run in a plugin's webview (the launcher asking for a check).
+    fn plugin_eval(&self, _id: &str, _js: &str) -> bool { false }
 }
 
 /// Where a window's downloads go: `save` answers a file name with the path

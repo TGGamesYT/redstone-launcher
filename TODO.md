@@ -40,13 +40,13 @@ started.
   installed as servers, desktop shortcuts with their links, shulkr schematics,
   and mod development (dev mods, project instances through Gradle, git and GitHub, remod, deobfuscation), cloud sync,
   the models behind the icon picker (blocks, items, entities run from the game's bytecode, version icons, panoramas),
-  the launcher's own themed icon, and the resource packs it makes (totem, GUI colours, Vanilla Tweaks).
+  the launcher's own themed icon, the resource packs it makes (totem, GUI colours, Vanilla Tweaks), and plugin
+  scripts in a sandboxed webview of their own (desktop).
   Found on the way: the NeoForge build prefix for 26.x versions matched the wrong builds (26.1 took 26.1.2's), an
   imported account without a refresh token asked to sign in at once, a detached server was never reaped and looked
   alive for ever, and the Android build broke on a folder picker phones do not have; and the JavaScript's class reader
   gave up on every method holding a `long` constant, which is why the ghast was never in the mob list; and a snapshot
-  was given the newest Vanilla Tweaks line rather than the one of the release it leads to. Still to port: e4mc;
-  plugin scripts.
+  was given the newest Vanilla Tweaks line rather than the one of the release it leads to. Still to port: e4mc.
 
 ## 0. Round 133
 

@@ -351,6 +351,8 @@ impl Backend {
     }
 
     async fn launch_inner(self: Arc<Self>, id: &str, o: &Value) -> Result<()> {
+        // A plugin's "each time it starts" updaters, before anything is read.
+        app::run_plugins(&self, "launch", Some(("instance", id))).await;
         let p = &self.paths;
         let profile = profiles::get(p, id).ok_or_else(|| anyhow!("No such instance"))?;
         {
@@ -438,6 +440,7 @@ impl Backend {
 /// default skins (from the latest client jar) for heads.
 pub fn startup(b: Arc<Backend>) {
     crate::version_icons::configure(b.paths.data.clone());
+    app::start_plugins(&b);
     servers::startup(&b);
     desktop::refresh_shortcut_icons(&b);
     dev::startup(&b);
