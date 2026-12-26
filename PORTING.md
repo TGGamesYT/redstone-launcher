@@ -38,7 +38,21 @@ its launcher natives and its bundled Java.
 
 ## Building
 
-Desktop: `npm ci`, then `npx tauri dev` or `npx tauri build`.
+Desktop needs Node (build time only), Rust from https://rustup.rs and,
+on Windows, the Visual Studio C++ build tools ("Desktop development with
+C++") plus WebView2, which Windows 10/11 already has. Linux also needs
+the WebKitGTK packages listed in the Tauri prerequisites.
+
+After switching to this branch from `main`, install again: `node_modules`
+is not touched by `git checkout`, so it still holds the Electron packages
+and not the Tauri CLI, and `npx tauri` then fails with "could not
+determine executable to run".
+
+    npm install
+    npx tauri dev        # or: npx tauri build
+
+The first `tauri dev` compiles every Rust crate and takes a few minutes;
+later runs only rebuild what changed.
 `REDSTONE_MOBILE_UI=1 npx tauri dev` shows the phone's pages in a
 phone-sized window.
 
