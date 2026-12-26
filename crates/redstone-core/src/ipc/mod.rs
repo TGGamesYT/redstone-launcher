@@ -31,6 +31,7 @@ pub mod modpacks;
 pub mod imports;
 pub mod extras;
 pub mod themes;
+pub mod servers;
 
 /// On a phone the game is not started here: the files are made ready, then
 /// this takes over (Amethyst, through the Android side of the app).
@@ -67,6 +68,7 @@ pub struct Backend {
     pub manual: Arc<crate::curse_manual::Manual>,
     /// The LAN port a running instance's world was opened on.
     pub lan: Mutex<HashMap<String, u16>>,
+    pub servers: Arc<crate::servers::Servers>,
     launching: Mutex<HashMap<String, Value>>,
     qr: Mutex<Option<Arc<AtomicBool>>>,
 }
@@ -86,7 +88,7 @@ impl Backend {
         let plugins = crate::plugins::Plugins::new(paths.data.join("plugins"));
         plugins.load(&store.get("pluginsDisabled").and_then(|v| serde_json::from_value::<Vec<String>>(v).ok()).unwrap_or_default());
         let heads = crate::heads::Heads::new(&paths.data, emit.clone());
-        Arc::new(Self { presence, plugins, heads, skins: Default::default(), gender: crate::gender::Gender::new(&paths.data), modpacks: Default::default(), manual: crate::curse_manual::Manual::new(paths.clone(), emit.clone()), lan: Default::default(), ui_activity: Mutex::new(("In launcher".into(), "Idle".into())), paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(), pending_nav: Default::default(), allow_cracked: AtomicBool::new(false),
+        Arc::new(Self { presence, plugins, heads, skins: Default::default(), gender: crate::gender::Gender::new(&paths.data), modpacks: Default::default(), manual: crate::curse_manual::Manual::new(paths.clone(), emit.clone()), lan: Default::default(), servers: crate::servers::Servers::new(&paths.data, emit.clone()), ui_activity: Mutex::new(("In launcher".into(), "Idle".into())), paths, store, emit, running: Arc::new(Running::default()), handoff, ui, mobile, runs: Default::default(), servers_lock: Default::default(), activities: Default::default(), picked: Default::default(), pending_nav: Default::default(), allow_cracked: AtomicBool::new(false),
             launching: Mutex::new(HashMap::new()), qr: Mutex::new(None) })
     }
 
@@ -132,7 +134,7 @@ impl Backend {
     pub async fn invoke(self: &Arc<Self>, channel: &str, a: Vec<Value>) -> Result<Option<Value>> {
         // Each area answers the channels it has, and None for the rest.
         macro_rules! areas { ($($m:ident),*) => { $( if let Some(v) = $m::invoke(self, channel, &a).await? { return Ok(Some(v)); } )* } }
-        areas!(instance, local_files, shell, home, app, skins, modpacks, imports, extras, themes);
+        areas!(instance, local_files, shell, home, app, skins, modpacks, imports, extras, themes, servers);
         let p = &self.paths;
         let v = match channel {
             "app:info" => json!({ "version": crate::VERSION, "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "mobile": self.mobile }),
@@ -399,6 +401,7 @@ impl Backend {
 /// Work started once the window is up: the update for next time, and the
 /// default skins (from the latest client jar) for heads.
 pub fn startup(b: Arc<Backend>) {
+    servers::startup(&b);
     tokio::spawn(app::stage_update(b.clone()));
     let h = b.heads.clone();
     tokio::spawn(async move { if let Err(e) = h.build_defaults().await { eprintln!("default skins: {e:#}"); } });

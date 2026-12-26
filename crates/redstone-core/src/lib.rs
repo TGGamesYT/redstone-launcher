@@ -35,6 +35,8 @@ pub mod imports;
 pub mod credits;
 pub mod themes;
 pub mod game_font;
+pub mod rcon;
+pub mod servers;
 pub mod skin_pixels;
 pub mod skinlib;
 pub mod plugins;
