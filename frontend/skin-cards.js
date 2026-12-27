@@ -217,12 +217,23 @@
       const abandoned = (L) => L.freeRaf && (!L.owner || L.owner._live !== L);
       const easing = _livePool.filter(L => L.easing || abandoned(L));
       if (easing.length) {
+        // How far it still is from the front. Counting only the model's own
+        // rotation measured nothing: a drag turns the CAMERA, and leaving a
+        // card moves the model's turn onto the camera too, so every easing
+        // viewer scored 0 and the first in the pool lost -- often the card
+        // just dragged and carried onto this one, which then snapped back to
+        // its picture as if it had never been turned.
         const left = (L) => {
+          const norm = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+          let d = 0;
+          try { const r = spinTarget(L.v).rotation; d += norm(r.x) + norm(r.y) + norm(r.z); } catch { }
           try {
-            const r = spinTarget(L.v).rotation;
-            const norm = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
-            return norm(r.x) + norm(r.y) + norm(r.z);
-          } catch { return 0; }
+            if (L.home) {
+              const c = camSpherical(L.v.camera.position);
+              d += norm(L.home.theta - c.theta) + Math.abs(L.home.phi - c.phi);
+            }
+          } catch { }
+          return d + Math.abs(L.velTheta || 0) * 10 + Math.abs(L.velPhi || 0) * 10;
         };
         return easing.reduce((a, b) => (left(a) <= left(b) ? a : b));
       }
