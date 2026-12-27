@@ -38,8 +38,12 @@
   // URL or a bundled path -- is a short string that does not go stale while
   // the launcher is open.
   const STORE = 'versionIconUrls';
+  // Kept across starts (localStorage), not just for the session: each start
+  // used to draw every instance as the redstone ore first and swap the real
+  // icon in a moment later. The kept answer is drawn at once and checked
+  // behind it (see instanceIconInto).
   const remembered = (() => {
-    try { return JSON.parse(sessionStorage.getItem(STORE) || '{}') || {}; }
+    try { return JSON.parse(localStorage.getItem(STORE) || sessionStorage.getItem(STORE) || '{}') || {}; }
     catch { return {}; }
   })();
   const remember = (key, url) => {
@@ -47,8 +51,9 @@
       // Only a reference. A data: URL is the whole picture and has no
       // business in a 5 MB store.
       if (!url || url.startsWith('data:')) return;
+      if (remembered[key] === url) return;
       remembered[key] = url;
-      sessionStorage.setItem(STORE, JSON.stringify(remembered));
+      localStorage.setItem(STORE, JSON.stringify(remembered));
     } catch { /* full or unavailable; it only costs a lookup */ }
   };
   // The kept render's path on disk, as the main process spells it. Turning a
@@ -56,12 +61,18 @@
   // answer is already to hand.
   const filePaths = new Map();
 
-  async function get(version, instanceId = null, { warm = false } = {}) {
+  // What was answered last time, without asking: for drawing at once.
+  function peek(version, instanceId = null) {
+    const v = String(version || '').trim();
+    return (v && remembered[`${v}|${instanceId ?? ''}`]) || null;
+  }
+
+  async function get(version, instanceId = null, { warm = false, fresh = false } = {}) {
     const v = String(version || '').trim();
     if (!v || !ipcRenderer) return null;
     const key = `${v}|${instanceId ?? ''}`;
     if (pending.has(key)) return pending.get(key);
-    if (remembered[key]) return remembered[key];
+    if (remembered[key] && !fresh) return remembered[key];
     const p = (async () => {
       let r;
       try { r = await ipcRenderer.invoke('icon:versionIcon', { version: v, profileId: instanceId, warm }); }
@@ -127,5 +138,5 @@
     } catch { return null; }
   }
 
-  window.VersionIcon = { get, forNewInstance, FALLBACK };
+  window.VersionIcon = { get, peek, forNewInstance, FALLBACK };
 })();

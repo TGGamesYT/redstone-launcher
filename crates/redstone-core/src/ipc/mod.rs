@@ -221,6 +221,10 @@ impl Backend {
                 self.store.get(&k).unwrap_or(Value::Null)
             }
             "get-profile-by-id" => profiles::get(p, &s(&arg(&a, 0))).unwrap_or(Value::Null),
+            // The list the home page's "Continue playing" draws, asked for and
+            // answered: the same list as the get-profiles-latest event, which a
+            // page could miss when its listener was not registered yet.
+            "profiles:latest" => Value::Array(profiles::sort_by(profiles::load(p), "lastused-desc", &[]).await),
             "get-profiles-list" => Value::Array(profiles::sorted(p).await.iter().map(|x| json!({ "id": x["id"], "name": x["name"], "version": x["version"], "loader": x["loader"] })).collect()),
             "get-running-instances" => self.running.snapshot(),
             "get-launching-instances" => Value::Array(self.launching.lock().values().cloned().collect()),

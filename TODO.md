@@ -9,6 +9,23 @@ started.
 
 ---
 
+## 0. Round 144 (tauri branch)
+
+- [x] **Things on the home page still arrived after the launcher had opened.** Measured with the backend and the network
+  slowed to a real machine's pace. The loading screen went at about 0.6 s and after it came: the instance icons (drawn
+  as the redstone ore and swapped for the real ones), the skin, the Mojang news list and, a second or two later, its
+  pictures. Now:
+  - the loading screen stays until every home segment has drawn and its pictures are in (at most 2.5 s, so a slow
+    connection only means late pictures, as before);
+  - the icon each instance was given last time is remembered across starts and drawn at once, and checked behind it;
+  - the news (and the other feeds) and their pictures are kept on disk: a start shows the last copy straight away and
+    fetches a new one behind it;
+  - "Continue playing" asks for its list instead of only waiting for an event: on Tauri the answer could go past
+    before the page was listening, and it said "No instances yet" with three instances in the sidebar (seen on a
+    second start in the same window).
+  Checked: first start, the shell shows the page once icons, news pictures and skin are all in; second start, no icon
+  changes at all after it shows, and the list is right.
+
 ## 0. Round 143 (tauri branch)
 
 - [x] **No preview of the brush under the pointer, as Paint has.** There was only a thin outline, easy to miss. Now the

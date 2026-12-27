@@ -42,16 +42,26 @@
   window.instanceIconInto = function (img, profile) {
     const own = profile && profile.icon;
     if (own && own !== LEGACY_REMOTE) { img.src = own; return; }
-    img.src = DEFAULT_ICON;
     const version = profile && profile.version;
+    const id = (profile && profile.id) || null;
+    // What it was last time, drawn at once: the ore first and the real icon
+    // a moment later was what every start looked like.
+    const known = version && window.VersionIcon && window.VersionIcon.peek ? window.VersionIcon.peek(version, id) : null;
+    img.src = known || DEFAULT_ICON;
+    if (known) img.onerror = () => { img.onerror = null; img.src = DEFAULT_ICON; };
     if (!version || !window.VersionIcon) return;
-    window.VersionIcon.get(version, (profile && profile.id) || null)
+    const shown = img.src;
+    // Checked behind it all the same, in case it has changed since.
+    const pending = window.VersionIcon.get(version, id, { fresh: !!known })
       .then((url) => {
         // Not if something else has taken the element over in the meantime --
         // these lists are rebuilt from under themselves constantly.
-        if (url && img.isConnected && img.src.endsWith(DEFAULT_ICON)) img.src = url;
+        if (url && img.isConnected && img.src === shown && url !== shown) img.src = url;
       })
-      .catch(() => { /* the ore will do */ });
+      .catch(() => { /* what is there will do */ });
+    // A page that waits for its pictures (the home page, at start) waits for
+    // this one only when what is showing is the placeholder.
+    if (!known) img._iconPending = pending;
   };
 })();
 

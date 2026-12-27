@@ -102,19 +102,72 @@ fn tidy(layout: Vec<Value>) -> Vec<Value> {
     out
 }
 
-fn mojang_image(img: &Value) -> Value {
+fn mojang_image(b: &Backend, img: &Value) -> Value {
     let u = img["url"].as_str().or(img["imageURL"].as_str());
-    match u { None => Value::Null, Some(u) if u.starts_with("http") => json!(u), Some(u) => json!(format!("https://launchercontent.mojang.com{}{u}", if u.starts_with('/') { "" } else { "/" })) }
+    let u = match u { None => return Value::Null, Some(u) if u.starts_with("http") => u.to_string(), Some(u) => format!("https://launchercontent.mojang.com{}{u}", if u.starts_with('/') { "" } else { "/" }) };
+    json!(kept_image(b, &u))
+}
+
+fn hash_of(s: &str) -> String { use std::hash::{Hash, Hasher}; let mut h = std::collections::hash_map::DefaultHasher::new(); s.hash(&mut h); format!("{:016x}", h.finish()) }
+
+static FETCHING: once_cell::sync::Lazy<Mutex<std::collections::HashSet<String>>> = once_cell::sync::Lazy::new(Default::default);
+
+/// A news picture from the launcher's own copy once it has one. Every start
+/// used to fetch them from Mojang again, so the home page's news filled in
+/// its pictures a second or two after everything else. The first time, the
+/// address is handed back as it is and a copy is taken for next time.
+fn kept_image(b: &Backend, url: &str) -> String {
+    let ext = url.rsplit('.').next().filter(|e| e.len() <= 4 && e.chars().all(|c| c.is_ascii_alphanumeric())).unwrap_or("img");
+    let f = b.paths.cache().join("news-img").join(format!("{}.{ext}", hash_of(url)));
+    if f.is_file() { return crate::paths::file_url(&f); }
+    if FETCHING.lock().insert(url.to_string()) {
+        let url = url.to_string();
+        tokio::spawn(async move {
+            let _ = tokio::fs::create_dir_all(f.parent().unwrap()).await;
+            let _ = crate::http::download(&crate::http::Fetch { url: url.clone(), dest: f, sha1: None, size: None }).await;
+            FETCHING.lock().remove(&url);
+        });
+    }
+    url.to_string()
 }
 
 static FEEDS: once_cell::sync::Lazy<Mutex<HashMap<String, (i64, Value)>>> = once_cell::sync::Lazy::new(Default::default);
 
-/// A feed, kept for `ttl` milliseconds.
-async fn cached(url: &str, ttl: i64) -> Result<Value> {
-    if let Some((at, v)) = FEEDS.lock().get(url).cloned() { if profiles::now_ms() - at < ttl { return Ok(v); } }
-    let v: Value = crate::http::get_json(url).await?;
-    FEEDS.lock().insert(url.to_string(), (profiles::now_ms(), v.clone()));
-    Ok(v)
+/// A feed, kept for `ttl` milliseconds -- and on disk, so a start shows the
+/// last copy straight away instead of waiting on the network. A copy older
+/// than `ttl` is still shown at once, and a fresh one fetched behind it.
+async fn cached(b: &Backend, url: &str, ttl: i64) -> Result<Value> {
+    let now = profiles::now_ms();
+    let file = b.paths.cache().join("feeds").join(format!("{}.json", hash_of(url)));
+    // Read out of the map first and the lock let go: the copy from disk is
+    // put into the same map, and a guard still held over the whole expression
+    // deadlocked on it.
+    let in_memory = FEEDS.lock().get(url).cloned();
+    let held = in_memory.or_else(|| {
+        let text = std::fs::read_to_string(&file).ok()?;
+        let v: Value = serde_json::from_str(&text).ok()?;
+        let at = std::fs::metadata(&file).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64;
+        FEEDS.lock().insert(url.to_string(), (at, v.clone()));
+        Some((at, v))
+    });
+    let fetch = |url: String, file: std::path::PathBuf| async move {
+        let v: Value = crate::http::get_json(&url).await?;
+        FEEDS.lock().insert(url.clone(), (profiles::now_ms(), v.clone()));
+        let _ = tokio::fs::create_dir_all(file.parent().unwrap()).await;
+        let _ = tokio::fs::write(&file, serde_json::to_vec(&v).unwrap_or_default()).await;
+        anyhow::Ok(v)
+    };
+    match held {
+        Some((at, v)) if now - at < ttl => Ok(v),
+        Some((_, v)) => {
+            if FETCHING.lock().insert(url.to_string()) {
+                let (u, f) = (url.to_string(), file.clone());
+                tokio::spawn(async move { let _ = fetch(u.clone(), f).await; FETCHING.lock().remove(&u); });
+            }
+            Ok(v)
+        }
+        None => fetch(url.to_string(), file).await,
+    }
 }
 
 /// A seeded shuffle (xorshift), so "featured" is the same all day.
@@ -257,7 +310,7 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             json!({ "success": true, "layout": default_layout() })
         }
         "home:projects" => projects(&o).await.unwrap_or_else(|e| json!({ "success": false, "error": e.to_string(), "hits": [] })),
-        "home:patchnotes" => match cached("https://launchercontent.mojang.com/v2/javaPatchNotes.json", 3_600_000).await {
+        "home:patchnotes" => match cached(b, "https://launchercontent.mojang.com/v2/javaPatchNotes.json", 3_600_000).await {
             Ok(d) => {
                 let want = num(&o["count"]).map(|n| n as usize).unwrap_or(4).clamp(1, 20);
                 let too = o["releasesToo"].as_bool().unwrap_or(true);
@@ -265,12 +318,12 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
                     let v = e["version"].as_str().unwrap_or("").trim().to_string();
                     let url = if v.is_empty() { Value::Null } else { json!(format!("https://www.minecraft.net/en-us/article/{}{}", if e["type"].as_str().unwrap_or("").eq_ignore_ascii_case("release") { "minecraft-java-edition-" } else { "minecraft-" }, v.replace('.', "-").to_lowercase())) };
                     json!({ "id": if e["version"].is_null() { e["id"].clone() } else { e["version"].clone() }, "title": if e["title"].is_null() { e["version"].clone() } else { e["title"].clone() },
-                        "type": e["type"].as_str().unwrap_or(""), "at": e["date"], "image": mojang_image(&e["image"]), "body": e["shortText"].as_str().unwrap_or("").trim(), "url": url })
+                        "type": e["type"].as_str().unwrap_or(""), "at": e["date"], "image": mojang_image(b, &e["image"]), "body": e["shortText"].as_str().unwrap_or("").trim(), "url": url })
                 }).collect::<Vec<_>>() })
             }
             Err(e) => err(e),
         },
-        "home:mcnews" => match cached("https://launchercontent.mojang.com/v2/news.json", 3_600_000).await {
+        "home:mcnews" => match cached(b, "https://launchercontent.mojang.com/v2/news.json", 3_600_000).await {
             Ok(d) => {
                 let want = num(&o["count"]).map(|n| n as usize).unwrap_or(4).clamp(1, 20);
                 let cat = o["category"].as_str().unwrap_or("").trim().to_lowercase();
@@ -281,12 +334,12 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
                     let more = e["readMoreLink"].as_str().map(|l| if l.starts_with("http") { l.to_string() } else { format!("https://www.minecraft.net{l}") });
                     json!({ "id": if e["id"].is_null() { e["title"].clone() } else { e["id"].clone() }, "title": e["title"].as_str().unwrap_or(""), "body": e["text"].as_str().unwrap_or("").trim(),
                         "tag": if e["tag"].is_null() { e["category"].clone() } else { e["tag"].clone() }, "at": e["date"],
-                        "image": mojang_image(if e["newsPageImage"].is_null() { &e["image"] } else { &e["newsPageImage"] }), "url": more })
+                        "image": mojang_image(b, if e["newsPageImage"].is_null() { &e["image"] } else { &e["newsPageImage"] }), "url": more })
                 }).collect::<Vec<_>>() })
             }
             Err(e) => err(e),
         },
-        "home:snapshots" => match cached(crate::versions::MANIFEST_URL, 300_000).await {
+        "home:snapshots" => match cached(b, crate::versions::MANIFEST_URL, 300_000).await {
             Ok(m) => {
                 let want = num(&o["count"]).map(|n| n as usize).unwrap_or(4).clamp(1, 20);
                 let too = o["releasesToo"].as_bool().unwrap_or(true);
@@ -296,7 +349,7 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             }
             Err(_) => json!({ "success": false, "error": "The version list could not be read", "items": [] }),
         },
-        "home:news" => match cached("https://api.github.com/repos/tggamesyt/redstone-launcher/releases?per_page=20", 900_000).await {
+        "home:news" => match cached(b, "https://api.github.com/repos/tggamesyt/redstone-launcher/releases?per_page=20", 900_000).await {
             Ok(list) => {
                 let want = num(&o["count"]).map(|n| n as usize).unwrap_or(3).clamp(1, 20);
                 json!({ "success": true, "items": list.as_array().into_iter().flatten().take(want).map(|r| json!({

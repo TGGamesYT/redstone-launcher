@@ -128,6 +128,7 @@
   }
   let editing = false;
   let profilesCache = [];
+  let profilesKnown = false;   // set once the real list has arrived
 
   // Every timer and 3D viewer a drawn segment owns, so redrawing the page does
   // not leave a clock ticking into a removed element or a render holding a
@@ -720,7 +721,7 @@
       node.appendChild(h);
     },
 
-    recent(seg, node) {
+    async recent(seg, node) {
       titleOf(seg, node);
       const grid = (seg.view || 'list') === 'grid';
       const box = el('div', grid ? 'hs-grid' : 'hs-list');
@@ -815,8 +816,19 @@
           box.appendChild(row);
         }
       };
-      paint();
       node._repaint = paint;
+      // The list is asked for, not only waited for: it used to come only as
+      // an event the page had sent for, and on Tauri the page can still be
+      // registering its listener when the answer goes past -- "No instances
+      // yet" until something else changed the list. Asked once, while the
+      // loading screen is still up, so it is drawn with its instances.
+      if (!profilesKnown) {
+        try {
+          const list = await ipcRenderer.invoke('profiles:latest');
+          if (Array.isArray(list) && !profilesKnown) { profilesCache = list; profilesKnown = true; }
+        } catch { /* the event will bring it */ }
+      }
+      if (node.isConnected) paint();
     },
 
     async player(seg, node) {
@@ -1484,14 +1496,43 @@
     try {
       const r = (DRAW[seg.type] || (() => { }))(seg, node);
       if (r && typeof r.catch === 'function') {
-        r.catch((e) => {
+        return r.catch((e) => {
           node.appendChild(el('div', 'hs-error', 'This segment could not be drawn: ' + (e && e.message || e)));
         });
       }
     } catch (e) {
       node.appendChild(el('div', 'hs-error', 'This segment could not be drawn: ' + (e && e.message || e)));
     }
+    return null;
   }
+
+  // The first time the page is drawn, the launcher's loading screen stays up
+  // until each segment has drawn and its pictures are in -- the news, the
+  // instance icons -- instead of lifting on an empty frame that then filled
+  // in piece by piece. Never longer than HOLD_MAX, so a slow connection only
+  // means those pictures arrive late, as before.
+  const HOLD_MAX = 2500;
+  function holdUntilDrawn(node, seg, drawn) {
+    const pl = window.pageLoading;
+    if (!pl || !pl.holdIfLoading) return;
+    const key = 'home:' + seg.id;
+    if (!pl.holdIfLoading(key)) return;
+    let done = false;
+    const release = () => { if (!done) { done = true; pl.release(key); } };
+    setTimeout(release, HOLD_MAX);
+    Promise.resolve(drawn).catch(() => { }).then(() => {
+      // A frame for what the draw put in to start its pictures loading.
+      requestAnimationFrame(() => {
+        // An icon still being worked out (an instance's version render) is
+        // waited for too, and then its picture loading.
+        const imgs = [...node.querySelectorAll('img')];
+        const loaded = (i) => (i.src && !i.complete)
+          ? new Promise(r => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); }) : null;
+        Promise.all(imgs.map(i => Promise.resolve(i._iconPending).catch(() => { }).then(() => loaded(i)))).then(release);
+      });
+    });
+  }
+  let drawnOnce = false;
 
   // What a segment's CONTENTS depend on. Its size and where it sits are not
   // in here: moving or resizing one does not change what it draws, so it does
@@ -1555,9 +1596,11 @@
       node._key = contentKey(seg);
       host.appendChild(node);
       applyOne(node, seg);
-      drawInto(node, seg);
+      const drawn = drawInto(node, seg);
+      if (!drawnOnce) holdUntilDrawn(node, seg, drawn);
       if (editing) addTools(node, seg);
     }
+    drawnOnce = true;
     if (scroller) scroller.scrollTop = was;
   }
 
@@ -1609,6 +1652,7 @@
   // the profile list the page already listens for.
   function setProfiles(list) {
     profilesCache = Array.isArray(list) ? list : [];
+    profilesKnown = true;
     for (const node of document.querySelectorAll('#home-segments .hs')) {
       if (node._repaint) node._repaint();
     }
