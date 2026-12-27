@@ -11,6 +11,13 @@ started.
 
 ## 0. Round 138
 
+- [x] **The argument pickers read the wiki itself.** They had a copy of the wiki's list written into the launcher.
+  Now the backend fetches the page through the wiki's API (kept a day, the last copy used when the wiki cannot be
+  reached), and the pickers show its tables as they are: every argument, the wiki's own description, and the
+  versions of the removed ones, credited with the page's revision. The launcher's copy fills in what the tables do
+  not say (the choices a value has, when a current argument was added, which ones the launcher sets itself) and is
+  the whole list when the wiki cannot be read at all, which the picker says. Checked against the live page (44 game
+  and 11 Java arguments) and with the wiki made unreachable.
 - [x] **A picker for game arguments, with what each one does.** "Add an argument…" under Settings > Game's game
   arguments lists every argument the game accepts, searchable, each with what it does and which versions have it;
   a pick goes into the box with its value (a number, text, or one of the choices) and can be changed or removed

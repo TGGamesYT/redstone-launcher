@@ -2099,6 +2099,30 @@ ipcMain.handle('get-settings', () => {
   return { ...DEFAULT_SETTINGS, ...settings.store };
 });
 
+// A Minecraft Wiki page, as the wiki renders it (its API): what the launcher
+// shows from the wiki, read live -- the argument pickers' list and
+// descriptions (game-settings.js). Kept a day; when the wiki cannot be
+// reached, the copy kept last.
+ipcMain.handle('wiki:page', async (event, { title } = {}) => {
+  title = String(title || '').trim();
+  if (!title || title.length > 200) return { error: 'No page' };
+  const kept = await iconCacheRead('wiki', title, '.json').then(b => (b ? JSON.parse(b.toString('utf8')) : null)).catch(() => null);
+  const now = Date.now();
+  if (kept && now - (kept.fetchedAt || 0) < 24 * 60 * 60 * 1000) return kept;
+  try {
+    const url = `https://minecraft.wiki/api.php?action=parse&page=${encodeURIComponent(title)}&prop=text%7Crevid&format=json&formatversion=2&redirects=1`;
+    const r = await fetch(url, { headers: { 'User-Agent': 'redstone-launcher' } });
+    const v = await r.json();
+    const p = v && v.parse;
+    if (!p || typeof p.text !== 'string') throw new Error((v && v.error && v.error.info) || 'no page');
+    const out = { title: p.title, revid: p.revid, html: p.text, fetchedAt: now };
+    await iconCacheWrite('wiki', title, '.json', Buffer.from(JSON.stringify(out)));
+    return out;
+  } catch (e) {
+    return kept ? { ...kept, stale: true } : { error: String(e && e.message || e) };
+  }
+});
+
 // Settings > Game: a Java program to run the game with, checked to run.
 ipcMain.handle('game:pickJava', async (event) => {
   const win = BrowserWindow.fromWebContents(event.sender);

@@ -56,7 +56,7 @@
   const tokens = (box) => (box.value.trim() ? box.value.trim().split(/\s+/) : []);
   const KINDS = {
     game: {
-      box: 'game-game-args', key: 'gameArgs', title: 'Game arguments', list: () => window.GAME_ARGS,
+      box: 'game-game-args', key: 'gameArgs', title: 'Game arguments', list: () => (live && live.game) || window.GAME_ARGS,
       label: (a) => `--${a.flag}`,
       // flag -> its value, or true; in the order they are in the box.
       read(box) {
@@ -72,13 +72,13 @@
       key0: (a) => a.flag,
     },
     jvm: {
-      box: 'game-jvm-args', key: 'jvmArgs', title: 'Java arguments', list: () => window.JVM_ARGS,
+      box: 'game-jvm-args', key: 'jvmArgs', title: 'Java arguments', list: () => (live && live.jvm) || window.JVM_ARGS,
       label: (a) => a.prefix + (a.value ? `<${a.hint || 'value'}>` : ''),
       // Each token as it is, under the prefix it starts with (if one does).
       read(box) {
         const out = new Map();
         for (const tok of tokens(box)) {
-          const a = (window.JVM_ARGS || []).find(x => x.value ? tok.startsWith(x.prefix) : tok === x.prefix);
+          const a = (KINDS.jvm.list() || []).find(x => x.value ? tok.startsWith(x.prefix) : tok === x.prefix);
           out.set(a ? a.prefix : tok, a && a.value ? tok.slice(a.prefix.length) : true);
         }
         return out;
@@ -87,7 +87,95 @@
       key0: (a) => a.prefix,
     },
   };
+  // ── The list, from the wiki ─────────────────────────────────────────
+  // The Minecraft Wiki's "Java Edition client command line arguments", read
+  // as it is now (wiki:page: the backend fetches it, keeps it a day, and
+  // falls back to the last copy): its tables give every argument, the wiki's
+  // own description and, for the removed ones, their versions. game-args.js
+  // fills in what the tables do not carry (the choices a value has, when a
+  // current argument was added, which ones the launcher sets itself), and is
+  // the whole list when the wiki cannot be read at all.
+  const WIKI_PAGE = 'Java_Edition_client_command_line_arguments';
+  let live = null; // { game, jvm, revid, stale } once read
+  function fromWiki(html) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const game = [], jvm = [];
+    const clean = (el) => {
+      const c = el.cloneNode(true);
+      c.querySelectorAll('sup, .mw-editsection, style').forEach(n => n.remove());
+      return c.textContent.replace(/\u200b/g, '').replace(/\s+/g, ' ').trim();
+    };
+    for (const table of doc.querySelectorAll('table.wikitable')) {
+      // The section it is under: the heading before it (MediaWiki wraps a
+      // heading in a div of its own).
+      let h = table.previousElementSibling;
+      while (h && !/^H[2-4]$/.test(h.tagName) && !(h.classList && h.classList.contains('mw-heading'))) h = h.previousElementSibling;
+      const section = h ? (h.querySelector('h2,h3,h4') || h).textContent.trim().toLowerCase() : '';
+      const heads = [...table.querySelectorAll('tr:first-child th')].map(th => th.textContent.trim().toLowerCase());
+      const col = (name) => heads.indexOf(name);
+      const ai = col('argument'), di = col('description'), vi = col('versions');
+      if (ai < 0 || di < 0) continue;
+      const legacy = section.startsWith('legacy'), wrapper = section.startsWith('launch wrapper');
+      for (const tr of table.querySelectorAll('tr')) {
+        const td = tr.querySelectorAll('td');
+        if (td.length <= Math.max(ai, di)) continue;
+        const arg = clean(td[ai]), desc = clean(td[di]);
+        const versionsText = vi >= 0 && td[vi] ? clean(td[vi]) : '';
+        if (section.startsWith('jvm')) {
+          const m = /^(-[^<\s]*)(?:\s*<([^>]*)>)?$/.exec(arg);
+          if (!m) continue;
+          jvm.push({ prefix: m[1], value: m[2] ? 'text' : undefined, hint: m[2], desc });
+        } else if (section.startsWith('game') || legacy || wrapper) {
+          const m = /^--(\S+)(?:\s+(\[)?<([^>]*)>\]?)?$/.exec(arg);
+          if (!m) continue;
+          game.push({ flag: m[1], value: m[3] ? 'text' : undefined, hint: m[3], optional: !!m[2], desc, versionsText, legacy, wrapper });
+        }
+      }
+    }
+    return { game, jvm };
+  }
+  // The wiki's entries, with what the built-in list knows added in.
+  function merge(wiki, built, keyOf) {
+    const out = [], seen = new Set();
+    for (const w of wiki) {
+      const k = keyOf(w);
+      if (seen.has(k)) continue; // the launch wrapper's --version and the rest
+      seen.add(k);
+      const b = built.find(x => keyOf(x) === k) || {};
+      out.push({
+        ...b, ...w,
+        value: b.value || w.value, hint: b.hint || w.hint, optional: b.optional ?? w.optional,
+        launcher: !!b.launcher, fromWiki: true,
+      });
+    }
+    // Any the page does not have (yet) stay offered.
+    for (const b of built) if (!seen.has(keyOf(b))) out.push(b);
+    // What the launcher sets goes last, as in the built-in list.
+    return [...out.filter(a => !a.launcher), ...out.filter(a => a.launcher)];
+  }
+  async function loadLive() {
+    if (live) return live;
+    try {
+      const r = await Promise.race([
+        ipcRenderer.invoke('wiki:page', { title: WIKI_PAGE }),
+        new Promise(res => setTimeout(() => res({ error: 'The wiki took too long' }), 8000)),
+      ]);
+      if (!r || r.error || !r.html) throw new Error((r && r.error) || 'nothing');
+      const w = fromWiki(r.html);
+      if (w.game.length < 10) throw new Error('the page could not be read');
+      live = {
+        game: merge(w.game, window.GAME_ARGS || [], a => a.flag),
+        jvm: merge(w.jvm, window.JVM_ARGS || [], a => a.prefix),
+        revid: r.revid, fetchedAt: r.fetchedAt, stale: !!r.stale,
+      };
+    } catch (e) {
+      live = { failed: String(e && e.message || e) };
+    }
+    return live;
+  }
+
   const versions = (a) => {
+    if (a.versionsText) return a.versionsText;
     if (!a.added) return '';
     return a.removed ? `${a.added} to before ${a.removed}` : `added in ${a.added}`;
   };
@@ -101,9 +189,14 @@
       <div class="ga-head"><h3></h3><button class="ga-x" title="Close"><i class="material-icons">close</i></button></div>
       <input class="ga-search" type="search" placeholder="Search">
       <div class="ga-list"></div>
-      <p class="ga-foot">From the Minecraft Wiki's <a href="#" class="ga-wiki">Java Edition client command line arguments</a> (CC BY-NC-SA 3.0), in our words. A version that does not know an argument ignores it.</p>
+      <p class="ga-foot"></p>
     </div>`;
     wrap.querySelector('h3').textContent = K.title;
+    const foot = wrap.querySelector('.ga-foot');
+    const when = live && live.fetchedAt ? new Date(live.fetchedAt).toLocaleDateString() : '';
+    foot.innerHTML = live && !live.failed
+      ? `From the Minecraft Wiki: <a href="#" class="ga-wiki">Java Edition client command line arguments</a> (CC BY-NC-SA 3.0), revision ${Number(live.revid) || '?'}${live.stale ? `, the copy from ${when}: the wiki could not be reached` : `, read ${when}`}. A version that does not know an argument ignores it.`
+      : `The wiki could not be read (${String(live && live.failed || '').replace(/[<>&]/g, '')}), so this is the launcher's own copy of <a href="#" class="ga-wiki">its list</a>. A version that does not know an argument ignores it.`;
     wrap.querySelector('.ga-wiki').onclick = (e) => { e.preventDefault(); try { require('electron').shell.openExternal(window.WIKI_ARGS_URL); } catch { /* no browser */ } };
     const listEl = wrap.querySelector('.ga-list');
     const paint = () => {
@@ -186,12 +279,20 @@
     b.type = 'button'; b.className = 'game-btn game-args-add'; b.id = `game-args-add-${kind}`;
     b.innerHTML = '<i class="material-icons" style="font-size:16px;vertical-align:middle;">playlist_add</i> Add an argument…';
     b.style.marginTop = '8px';
-    b.onclick = () => {
-      if (window.GAME_ARGS) { picker(kind); return; }
-      const s = document.createElement('script');
-      s.src = 'game-args.js';
-      s.onload = () => picker(kind);
-      document.head.appendChild(s);
+    b.onclick = async () => {
+      if (b.disabled) return;
+      b.disabled = true;
+      try {
+        if (!window.GAME_ARGS) {
+          await new Promise((res) => {
+            const s = document.createElement('script');
+            s.src = 'game-args.js'; s.onload = res; s.onerror = res;
+            document.head.appendChild(s);
+          });
+        }
+        await loadLive();
+        picker(kind);
+      } finally { b.disabled = false; }
     };
     box.insertAdjacentElement('afterend', b);
   }
