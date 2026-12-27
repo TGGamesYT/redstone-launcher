@@ -13,4 +13,8 @@
     <string name="widget_friends_name">Friends</string>
     <string name="javarun_running">Running %1$s</string>
     <string name="javarun_stop">Stop</string>
+    <plurals name="servers_running">
+        <item quantity="one">%d server running</item>
+        <item quantity="other">%d servers running</item>
+    </plurals>
 </resources>

@@ -45,6 +45,12 @@
         <activity android:name=".SiteActivity" android:exported="false"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode" />
 
+        <!-- Keeps the launcher alive while servers run as its own programs. -->
+        <service android:name=".ServerKeep" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps Minecraft servers the user started running while the launcher is in the background." />
+        </service>
+
         <!-- Java for servers and mod-loader installers, in processes of
              their own (JavaRun.kt): Java cannot be started as a program here. -->
         <activity android:name=".JavaRun1" android:process=":java1" android:exported="false"

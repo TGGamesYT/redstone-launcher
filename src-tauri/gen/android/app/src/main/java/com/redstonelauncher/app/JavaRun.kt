@@ -120,3 +120,36 @@ open class JavaKeep(private val slot: Int) : Service() {
 class JavaKeep1 : JavaKeep(1)
 class JavaKeep2 : JavaKeep(2)
 class JavaKeep3 : JavaKeep(3)
+
+/**
+ * Servers running as the launcher's own programs (Java started through
+ * Android's loader, see src-tauri/src/android.rs): they are children of the
+ * launcher's process, so the launcher is kept alive while there are any.
+ */
+class ServerKeep : Service() {
+    companion object {
+        fun set(ctx: Context, count: Int) {
+            val i = Intent(ctx, ServerKeep::class.java).putExtra("count", count)
+            if (count <= 0) { ctx.stopService(i); return }
+            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val count = intent?.getIntExtra("count", 1) ?: 1
+        Tools.buildNotificationChannel(applicationContext)
+        val open = PendingIntent.getActivity(this, 300, Intent(this, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT), PendingIntent.FLAG_IMMUTABLE)
+        val n: Notification = NotificationCompat.Builder(this, getString(net.kdt.pojavlaunch.R.string.notif_channel_id))
+            .setContentTitle(resources.getQuantityString(R.plurals.servers_running, count, count))
+            .setContentIntent(open)
+            .setSmallIcon(net.kdt.pojavlaunch.R.drawable.notif_icon)
+            .setOngoing(true)
+            .setSilent(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= 29) startForeground(9200, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST)
+        else startForeground(9200, n)
+        return START_NOT_STICKY
+    }
+}

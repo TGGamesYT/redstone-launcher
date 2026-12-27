@@ -109,6 +109,21 @@ impl redstone_core::ui::Ui for TauriUi {
         let _ = (dir, args, major, ram_mb);
         Err("Not on this system".into())
     }
+    fn java_command(&self, major: u32) -> Option<redstone_core::servers::JavaCmd> {
+        #[cfg(target_os = "android")]
+        if let Some(h) = self.0.try_state::<android::Handle>() {
+            let home = self.0.path().app_data_dir().ok()?;
+            let tmp = self.0.path().app_cache_dir().ok()?.join("java-tmp");
+            return h.java_command(major, &home, &tmp);
+        }
+        let _ = major;
+        None
+    }
+    fn servers_attached(&self, count: usize) {
+        #[cfg(target_os = "android")]
+        if let Some(h) = self.0.try_state::<android::Handle>() { h.servers_attached(count); }
+        let _ = count;
+    }
     fn pin_shortcut(&self, id: &str, label: &str, link: &str, png: Option<&[u8]>) -> Result<(), String> {
         #[cfg(target_os = "android")]
         if let Some(h) = self.0.try_state::<android::Home>() { return h.pin(id, label, link, png); }

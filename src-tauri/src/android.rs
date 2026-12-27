@@ -59,7 +59,55 @@ impl Files {
     }
 }
 
+/// Runtimes already tried as programs (by folder): whether `java -version` ran.
+static TRIED: std::sync::Mutex<Option<std::collections::HashMap<std::path::PathBuf, bool>>> = std::sync::Mutex::new(None);
+
 impl Handle {
+    /// Java of a major version as a program of its own: Amethyst's runtime for
+    /// it, run by Android's loader, as Termux runs its programs (one the app
+    /// downloaded cannot be started directly). Java 8's launcher cannot find
+    /// its own folder that way, so 17 and later only; and only once the
+    /// runtime has answered `java -version` like that.
+    pub fn java_command(&self, major: u32, home_dir: &std::path::Path, tmp: &std::path::Path) -> Option<redstone_core::servers::JavaCmd> {
+        let v = self.0.run_mobile_plugin::<Value>("javaHome", json!({ "major": major })).map_err(|e| eprintln!("[java] {e}")).ok()?;
+        if v["version"].as_u64().unwrap_or(0) < 9 { return None; }
+        let home = std::path::PathBuf::from(v["home"].as_str()?);
+        let java = home.join("bin/java");
+        if !java.is_file() { return None; }
+        let loader = ["/system/bin/linker64", "/system/bin/linker"].into_iter().map(std::path::PathBuf::from).find(|p| p.exists())?;
+        let _ = std::fs::create_dir_all(tmp);
+        let cmd = redstone_core::servers::JavaCmd {
+            program: loader,
+            pre: vec![java.to_string_lossy().into_owned(), format!("-Djava.io.tmpdir={}", tmp.display())],
+            // Its own lib/server first: Java's launcher then does not start
+            // itself again (which, under the loader, would not work).
+            env: vec![
+                ("LD_LIBRARY_PATH".into(), format!("{0}/lib/server:{0}/lib", home.display())),
+                ("JAVA_HOME".into(), home.to_string_lossy().into_owned()),
+                ("HOME".into(), home_dir.to_string_lossy().into_owned()),
+                ("TMPDIR".into(), tmp.to_string_lossy().into_owned()),
+            ],
+        };
+        let known = TRIED.lock().unwrap().get_or_insert_with(Default::default).get(&home).copied();
+        let works = known.unwrap_or_else(|| {
+            let out = std::process::Command::new(&cmd.program).args(&cmd.pre).arg("-version")
+                .envs(cmd.env.iter().map(|(k, v)| (k, v))).output();
+            let ok = match &out {
+                Ok(o) => o.status.success() && String::from_utf8_lossy(&o.stderr).contains("version"),
+                Err(_) => false,
+            };
+            if !ok { eprintln!("[java] {} does not run through the loader: {:?}", java.display(), out.map(|o| String::from_utf8_lossy(&o.stderr).into_owned())); }
+            TRIED.lock().unwrap().get_or_insert_with(Default::default).insert(home.clone(), ok);
+            ok
+        });
+        works.then_some(cmd)
+    }
+
+    /// Servers running as the app's own programs: kept alive by a notification while there are any.
+    pub fn servers_attached(&self, count: usize) {
+        if let Err(e) = self.0.run_mobile_plugin::<Value>("keepServers", json!({ "count": count })) { eprintln!("[servers] {e}"); }
+    }
+
     /// A folder (or file) opened in the phone's Files app, through Amethyst's document provider.
     pub fn open_path(&self, path: &std::path::Path) -> bool {
         self.0.run_mobile_plugin::<Value>("openPath", json!({ "path": path })).map_err(|e| eprintln!("[open] {e}")).is_ok()

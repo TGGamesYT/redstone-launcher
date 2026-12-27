@@ -53,6 +53,16 @@ class OpenPathArgs {
 }
 
 @InvokeArg
+class JavaHomeArgs {
+    var major: Int = 21
+}
+
+@InvokeArg
+class KeepArgs {
+    var count: Int = 0
+}
+
+@InvokeArg
 class RunJavaArgs {
     var dir: String = ""
     var args: Array<String> = arrayOf()
@@ -92,6 +102,38 @@ class AmethystPlugin(private val activity: Activity) : Plugin(activity) {
         val a = invoke.parseArgs(OpenPathArgs::class.java)
         try {
             Tools.openPath(activity, File(a.path), false)
+            invoke.resolve()
+        } catch (e: Throwable) {
+            invoke.reject(e.message ?: e.toString())
+        }
+    }
+
+    /**
+     * Where the Java for a major version is (fetched by Amethyst first if it
+     * has none), for the backend to run it as a program: its folder and the
+     * version it is.
+     */
+    @Command
+    fun javaHome(invoke: Invoke) {
+        val a = invoke.parseArgs(JavaHomeArgs::class.java)
+        Thread {
+            try {
+                prepare()
+                val name = javaFor(a.major)
+                val rt = MultiRTUtils.forceReread(name)
+                invoke.resolve(JSObject().put("home", MultiRTUtils.getRuntimeHome(name).absolutePath).put("version", rt.javaVersion))
+            } catch (e: Throwable) {
+                invoke.reject(e.message ?: e.toString())
+            }
+        }.start()
+    }
+
+    /** Servers running as the app's own programs: the notification that keeps the app alive meanwhile. */
+    @Command
+    fun keepServers(invoke: Invoke) {
+        val a = invoke.parseArgs(KeepArgs::class.java)
+        try {
+            ServerKeep.set(activity.applicationContext, a.count)
             invoke.resolve()
         } catch (e: Throwable) {
             invoke.reject(e.message ?: e.toString())

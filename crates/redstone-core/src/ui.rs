@@ -25,6 +25,12 @@ pub trait Ui: Send + Sync {
     /// Runs `java <args>` in `dir` (a phone, where Java is part of the app
     /// and cannot be started as a program): the process id, or why not.
     fn run_java(&self, _dir: &std::path::Path, _args: &[String], _major: u32, _ram_mb: u64) -> Result<u32, String> { Err("Not on this system".into()) }
+    /// How to run Java of a major version as a program of its own (a phone:
+    /// through Android's loader), or None where it cannot be.
+    fn java_command(&self, _major: u32) -> Option<crate::servers::JavaCmd> { None }
+    /// How many servers run as this app's own programs: a phone keeps the
+    /// app alive (a notification) while there are any.
+    fn servers_attached(&self, _count: usize) {}
     fn pin_shortcut(&self, _id: &str, _label: &str, _link: &str, _png: Option<&[u8]>) -> Result<(), String> { Err("Not on this system".into()) }
     /// A folder or file in the system's file manager / default app.
     fn open_path(&self, path: &std::path::Path) -> bool;

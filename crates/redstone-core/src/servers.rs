@@ -44,7 +44,35 @@ pub struct Servers {
     /// On a phone Java cannot be started as a program: a jar is run by the
     /// app (in a process of its own) through this, which says the process id.
     runner: Mutex<Option<JavaRunner>>,
+    /// On a phone: how to run Java as a program of its own, for a major
+    /// version, where that works (see `JavaCmd`). None: use the runner.
+    java_cmd: Mutex<Option<JavaCmdFor>>,
+    /// Told how many servers run as programs of this app's own (a phone keeps
+    /// itself alive while there are any).
+    on_children: Mutex<Option<Arc<dyn Fn(usize) + Send + Sync>>>,
 }
+
+/// Java as a program: `program <pre...> <java args...>` with `env` set. On a
+/// phone the program is Android's loader (`/system/bin/linker64`) and `pre`
+/// begins with the runtime's `bin/java`: a program the app downloaded cannot
+/// be started directly, but the loader may run it (as Termux does).
+#[derive(Clone, Debug, Default)]
+pub struct JavaCmd {
+    pub program: PathBuf,
+    pub pre: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+impl JavaCmd {
+    pub fn plain(java: &Path) -> Self { JavaCmd { program: java.to_path_buf(), ..Default::default() } }
+    fn command(&self) -> tokio::process::Command {
+        let mut c = tokio::process::Command::new(&self.program);
+        c.args(&self.pre).envs(self.env.iter().map(|(k, v)| (k, v)));
+        c
+    }
+}
+
+pub type JavaCmdFor = Arc<dyn Fn(u32) -> Option<JavaCmd> + Send + Sync>;
 
 /// (folder, arguments after `java`, the Java major version, memory in MB) -> process id.
 pub type JavaRunner = Arc<dyn Fn(&Path, &[String], u32, u64) -> std::result::Result<u32, String> + Send + Sync>;
@@ -161,11 +189,11 @@ fn arg_file_dir(root: &Path, base: &Path) -> Option<String> {
 
 /// Puts a server's jar or loader in place; returns the launch fields for serverinfo.json.
 pub async fn provision(dir: &Path, version: &str, kind: &str, java: &Path, loader_version: &str, jar: Option<&Path>, step: &(dyn Fn(String) + Send + Sync)) -> Result<Value> {
-    provision_with(dir, version, kind, java, loader_version, jar, step, None).await
+    provision_with(dir, version, kind, &JavaCmd::plain(java), loader_version, jar, step, None).await
 }
 
 #[allow(clippy::too_many_arguments)]
-pub async fn provision_with(dir: &Path, version: &str, kind: &str, java: &Path, loader_version: &str, jar: Option<&Path>, step: &(dyn Fn(String) + Send + Sync), runner: Option<JavaRunner>) -> Result<Value> {
+pub async fn provision_with(dir: &Path, version: &str, kind: &str, java: &JavaCmd, loader_version: &str, jar: Option<&Path>, step: &(dyn Fn(String) + Send + Sync), runner: Option<JavaRunner>) -> Result<Value> {
     let t = kind.to_lowercase();
     if t == "custom" {
         let jar = jar.ok_or_else(|| anyhow!("No server jar was chosen"))?;
@@ -200,7 +228,7 @@ pub async fn provision_with(dir: &Path, version: &str, kind: &str, java: &Path, 
             };
             return Ok(json!({ "launchType": "argfile", "argFileDir": ad, "buildVersion": build }));
         }
-        let mut child = tokio::process::Command::new(java).args(["-jar", "installer.jar", "--installServer"]).current_dir(dir)
+        let mut child = java.command().args(["-jar", "installer.jar", "--installServer"]).current_dir(dir)
             .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().context("starting the installer")?;
         let (out, err) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
         let tail = Arc::new(Mutex::new(String::new()));
@@ -239,7 +267,7 @@ impl Servers {
     pub fn new(data: &Path, emit: SharedEmitter) -> Arc<Self> {
         let dir = data.join("servers");
         let _ = std::fs::create_dir_all(&dir);
-        Arc::new(Servers { dir, emit, live: Default::default(), hooks: Default::default(), runner: Default::default() })
+        Arc::new(Servers { dir, emit, live: Default::default(), hooks: Default::default(), runner: Default::default(), java_cmd: Default::default(), on_children: Default::default() })
     }
 
     pub fn root(&self, name: &str) -> PathBuf { self.dir.join(name) }
@@ -259,8 +287,21 @@ impl Servers {
         std::fs::create_dir_all(&dir)?;
         let s = |k: &str| p[k].as_str().unwrap_or("").to_string();
         let jar = p["jarPath"].as_str().map(PathBuf::from);
+        // A phone: the installer as a program where its Java can be one, else
+        // run by the app.
         let runner = self.runner.lock().clone();
-        let meta = provision_with(&dir, &s("version"), &s("type"), java, &s("loaderVersion"), jar.as_deref(), step, runner).await?;
+        let (cmd, runner) = match runner {
+            None => (JavaCmd::plain(java), None),
+            Some(r) => {
+                let major = java_major(&s("version")).await;
+                let me = self.java_cmd.lock().clone();
+                match tokio::task::spawn_blocking(move || me.and_then(|f| f(major))).await.ok().flatten() {
+                    Some(c) => (c, None),
+                    None => (JavaCmd::plain(java), Some(r)),
+                }
+            }
+        };
+        let meta = provision_with(&dir, &s("version"), &s("type"), &cmd, &s("loaderVersion"), jar.as_deref(), step, runner).await?;
         std::fs::write(dir.join("eula.txt"), "eula=false\n")?;
         if !dir.join("server.properties").exists() { std::fs::write(dir.join("server.properties"), format!("motd={name}\nserver-port=25565\n"))?; }
         let mut info = json!({ "name": name, "version": s("version"), "type": s("type"), "launchArgs": s("launchArgs"), "loaderVersion": s("loaderVersion"), "icon": s("icon") });
@@ -338,6 +379,15 @@ impl Servers {
 
     /// `start-server`: `ram` is (min MB, max MB).
     pub fn set_runner(&self, r: JavaRunner) { *self.runner.lock() = Some(r); }
+    pub fn set_java_cmd(&self, f: JavaCmdFor) { *self.java_cmd.lock() = Some(f); }
+    pub fn set_on_children(&self, f: Arc<dyn Fn(usize) + Send + Sync>) { *self.on_children.lock() = Some(f); }
+
+    /// How many servers run as this app's own programs (console attached).
+    fn tell_children(&self) {
+        let n = self.live.lock().values().filter(|x| x.status == "running" && x.pid.is_some()).count();
+        let f = self.on_children.lock().clone();
+        if let Some(f) = f { f(n); }
+    }
     pub fn has_runner(&self) -> bool { self.runner.lock().is_some() }
 
     /// On a phone: run by the app in a process of its own (`major` is the
@@ -373,11 +423,18 @@ impl Servers {
     }
 
     pub fn start(self: &Arc<Self>, name: &str, java: &Path, ram: (u64, u64), detach: bool) -> Result<()> {
-        if self.has_runner() {
-            // On a phone the "java" is only the major version (see `phone_java`).
+        let cmd = if self.has_runner() {
+            // On a phone the "java" is only the major version (see `phone_java`):
+            // Java as a program where it can be one (17 and later), its
+            // console attached as on the desktop; else run by the app.
             let major = java.to_string_lossy().rsplit('-').next().and_then(|m| m.parse().ok()).unwrap_or(21);
-            return self.start_external(name, major, ram);
-        }
+            let f = self.java_cmd.lock().clone();
+            match f.and_then(|f| f(major)) {
+                Some(c) => c,
+                None => return self.start_external(name, major, ram),
+            }
+        } else { JavaCmd::plain(java) };
+        let detach = detach && !self.has_runner();
         let info = self.info(name).ok_or_else(|| anyhow!("Server not found"))?;
         if self.running(name) { return Ok(()); }
         let dir = self.root(name);
@@ -396,7 +453,7 @@ impl Servers {
             args.push(jar.to_string_lossy().into_owned());
         }
         args.push("nogui".into());
-        let mut cmd = tokio::process::Command::new(java);
+        let mut cmd = cmd.command();
         cmd.args(&args).current_dir(&dir);
         if detach {
             cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
@@ -439,8 +496,10 @@ impl Servers {
             let _ = child.wait().await;
             if let Some(x) = me.live.lock().get_mut(&n) { x.stdin = None; x.pid = None; x.status = "stopped".into(); }
             me.tell(&n, None);
+            me.tell_children();
             me.emit.emit("servers-changed", Value::Null);
         });
+        self.tell_children();
         Ok(())
     }
 
@@ -654,5 +713,59 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
         assert_eq!(s.runtime("srv")["running"], false);
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A phone running Java as a program through the system loader, tried
+    /// here with Linux's own loader (`ld-linux`), under which Java's launcher
+    /// sees the loader as itself just as it does on Android: the server
+    /// starts, its console takes a command and answers, "stop" ends it, and
+    /// the count of attached servers goes 1 then 0.
+    #[tokio::test]
+    async fn java_through_the_loader() {
+        let loader = std::path::PathBuf::from("/lib64/ld-linux-x86-64.so.2");
+        let Ok(java) = std::fs::canonicalize("/usr/bin/java") else { return };
+        if !loader.exists() || which("javac").is_none() { return; }
+        let home = java.parent().unwrap().parent().unwrap().to_path_buf();
+        let tmp = std::env::temp_dir().join(format!("rl-loader-{}", std::process::id()));
+        let src = tmp.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("Srv.java"), r#"public class Srv { public static void main(String[] a) throws Exception {
+            System.out.println("[Server thread/INFO]: Done (0.1s)! home=" + System.getProperty("java.home"));
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(System.in));
+            for (String l; (l = r.readLine()) != null; ) { if (l.equals("stop")) { System.out.println("Stopping"); return; } System.out.println("got: " + l); } } }"#).unwrap();
+        assert!(std::process::Command::new("javac").arg("-d").arg(&src).arg(src.join("Srv.java")).status().unwrap().success());
+        std::fs::write(src.join("m.txt"), "Main-Class: Srv\n").unwrap();
+        let s = super::Servers::new(&tmp, std::sync::Arc::new(crate::events::NullEmitter));
+        let dir = s.root("srv");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(std::process::Command::new("jar").arg("cfm").arg(dir.join("server.jar")).arg(src.join("m.txt")).arg("-C").arg(&src).arg("Srv.class").status().unwrap().success());
+        std::fs::write(dir.join("serverinfo.json"), r#"{"name":"srv","version":"1.21.4","launchType":"jar"}"#).unwrap();
+        s.set_runner(std::sync::Arc::new(|_: &std::path::Path, _: &[String], _, _| Err("the runner is not wanted here".to_string())));
+        let (h2, l2) = (home.clone(), loader.clone());
+        s.set_java_cmd(std::sync::Arc::new(move |major| (major >= 17).then(|| super::JavaCmd {
+            program: l2.clone(),
+            pre: vec![h2.join("bin/java").to_string_lossy().into_owned()],
+            env: vec![("LD_LIBRARY_PATH".into(), format!("{0}/lib/server:{0}/lib", h2.display()))],
+        })));
+        let counts = std::sync::Arc::new(parking_lot::Mutex::new(vec![]));
+        let c2 = counts.clone();
+        s.set_on_children(std::sync::Arc::new(move |n| c2.lock().push(n)));
+        s.start("srv", &super::phone_java(21), (64, 256), true).unwrap();
+        let wait_for = |what: &'static str| { let s = s.clone(); async move {
+            for _ in 0..100 { if s.live.lock().get("srv").map(|x| x.logs.iter().any(|l| l.contains(what))).unwrap_or(false) { return true; } tokio::time::sleep(std::time::Duration::from_millis(100)).await; }
+            false } };
+        assert!(wait_for("Done").await, "no Done: {:?}", s.live.lock().get("srv").map(|x| x.logs.clone()));
+        assert!(s.live.lock()["srv"].logs.iter().any(|l| l.contains(&format!("home={}", home.display()))));
+        s.command("srv", "say hi").await.unwrap();
+        assert!(wait_for("got: say hi").await);
+        s.stop("srv").await.unwrap();
+        for _ in 0..50 { if s.runtime("srv")["running"] == false { break; } tokio::time::sleep(std::time::Duration::from_millis(100)).await; }
+        assert_eq!(s.runtime("srv")["running"], false);
+        assert_eq!(*counts.lock(), vec![1, 0]);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    fn which(p: &str) -> Option<std::path::PathBuf> {
+        std::env::var_os("PATH").and_then(|ps| std::env::split_paths(&ps).map(|d| d.join(p)).find(|f| f.is_file()))
     }
 }

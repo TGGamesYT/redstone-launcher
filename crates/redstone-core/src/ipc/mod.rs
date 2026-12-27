@@ -119,6 +119,10 @@ impl Backend {
         if b.mobile {
             let ui = b.ui.clone();
             b.servers.set_runner(Arc::new(move |dir, args, major, ram| ui.run_java(dir, args, major, ram)));
+            let ui = b.ui.clone();
+            b.servers.set_java_cmd(Arc::new(move |major| ui.java_command(major)));
+            let ui = b.ui.clone();
+            b.servers.set_on_children(Arc::new(move |n| ui.servers_attached(n)));
         }
         b
     }
