@@ -161,7 +161,17 @@ pub async fn set_app_shortcut_icon(dir: &Path, png: &[u8], app_name: &str, exec:
             }
         }
         let mut refs = std::collections::HashSet::new();
+        // The same shortcuts, unchanged, already found to start another copy
+        // of the launcher (a development build, say): PowerShell is not asked
+        // again on every icon change.
+        static NONE_OURS: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+        let seen = {
+            let mut k: Vec<String> = links.iter().map(|l| format!("{}@{:?}", l.display(), std::fs::metadata(l).and_then(|m| m.modified()).ok())).collect();
+            k.sort();
+            format!("{}|{}|{}", exec.display(), only_broken, k.join(";"))
+        };
         if links.is_empty() && !only_broken { skipped.push("no shortcut found to change".into()); }
+        else if NONE_OURS.lock().unwrap().as_deref() == Some(seen.as_str()) { skipped.push("none of the shortcuts start this copy of the launcher".into()); }
         else {
             let q = |v: &Path| v.to_string_lossy().replace('\'', "''");
             let (target, mine, icop) = (q(exec), q(dir), q(&ico));
@@ -194,6 +204,7 @@ pub async fn set_app_shortcut_icon(dir: &Path, png: &[u8], app_name: &str, exec:
             }
         }
         if updated.is_empty() { let _ = std::fs::remove_file(&ico); }
+        if updated.is_empty() && !skipped.iter().any(|s| !s.contains("another copy")) && !links.is_empty() { *NONE_OURS.lock().unwrap() = Some(seen); }
         let mut refreshed = Value::Null;
         if !updated.is_empty() && !desktop_only {
             sweep_old_icons(dir, ".ico", &ico, &refs);

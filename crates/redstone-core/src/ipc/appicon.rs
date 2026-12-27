@@ -160,7 +160,10 @@ fn desktop_soon(b: &Arc<Backend>, png: Vec<u8>) {
 async fn rewrite_shortcuts(b: &Backend, png: &[u8], only_broken: bool) {
     let exe = std::env::current_exe().unwrap_or_default();
     let r = crate::shortcuts::set_app_shortcut_icon(&b.paths.data.join("shortcut-icons"), png, "Redstone Launcher", &exe, false, only_broken).await;
-    eprintln!("[icon] shortcuts{} (this program is {}): {r}", if only_broken { " at start" } else { "" }, exe.display());
+    // Said only when something was changed or went wrong.
+    let worth = r["updated"].as_array().is_some_and(|u| !u.is_empty())
+        || r["skipped"].as_array().is_some_and(|s| s.iter().any(|x| x.as_str().is_some_and(|x| !x.contains("another copy") && !x.contains("no shortcut") && !x.contains("this copy"))));
+    if worth { eprintln!("[icon] shortcuts{} (this program is {}): {r}", if only_broken { " at start" } else { "" }, exe.display()); }
 }
 
 /// Quitting within the settle after an icon change would drop that change:

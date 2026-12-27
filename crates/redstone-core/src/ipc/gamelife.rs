@@ -353,7 +353,6 @@ fn head(s: &str, n: usize) -> String { if s.len() <= n { s.to_string() } else { 
 /// no file of the JVM's: the Application Error event naming the module.
 #[cfg(windows)]
 async fn windows_fault_for(pid: u32) -> Option<String> {
-    use std::os::windows::process::CommandExt;
     let ps = "Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=(Get-Date).AddMinutes(-20)} -MaxEvents 30 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message; '-----' }";
     let out = tokio::process::Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", ps]).creation_flags(0x08000000).output().await.ok()?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();

@@ -7219,7 +7219,12 @@
   <script src="modpack-install.js"></script>
   <script src="plugins.js"></script>
   <script src="newinstance.js"></script>
+  <script src="arg-picker.js"></script>
   <script src="instance-settings.js"></script>
+  <script>
+    // The older form's Java arguments box gets the picker too.
+    if (window.ArgPicker) window.ArgPicker.attach(document.getElementById('instanceLaunchArgs'), 'jvm');
+  </script>
   <script src="flip.js"></script>
   <script src="list-filter.js"></script>
   <script src="need-account.js"></script>

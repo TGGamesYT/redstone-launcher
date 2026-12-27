@@ -153,10 +153,17 @@ impl Backend {
         Value::Object(m)
     }
 
-    /// Discord shows the newest running game, or what the pages asked for.
+    /// Discord shows the newest running game, one being started, or what the
+    /// pages asked for.
     pub fn game_presence(&self) {
         let list = self.running.list.lock().clone();
         let Some((id, _)) = list.last() else {
+            let starting = self.launching.lock().keys().next().cloned();
+            if let Some(id) = starting {
+                let p = profiles::get(&self.paths, &id).unwrap_or(Value::Null);
+                let name = p["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(&id).to_string();
+                return self.presence.set_activity("Starting Minecraft", &name);
+            }
             let (d, s) = self.ui_activity.lock().clone();
             return self.presence.set_activity(&d, &s);
         };
@@ -384,8 +391,11 @@ impl Backend {
     /// The same, saying how it went: Ok once the game has started.
     pub async fn launch_now(self: Arc<Self>, o: Value) -> std::result::Result<(), String> {
         let id = s(&o["profileId"]);
-        if let Err(e) = self.clone().launch_inner(&id, &o).await {
-            self.launching.lock().remove(&id);
+        let r = self.clone().launch_inner(&id, &o).await;
+        // Started, failed or cancelled: Discord no longer says "Starting".
+        if r.is_err() { self.launching.lock().remove(&id); }
+        self.game_presence();
+        if let Err(e) = r {
             self.log(&id, format!("[ERROR] {e:#}"));
             self.emit.emit("launch-progress", json!({ "profileId": id, "done": true, "error": e.to_string() }));
             self.emit.emit("launch-error", json!({ "profileId": id, "error": e.to_string() }));
@@ -433,6 +443,7 @@ impl Backend {
         let running = self.running.list.lock().iter().any(|(i, _)| i == id);
         if running && o["again"] != true { self.log(id, "[WARN] This profile is already running. Please close it first."); return Ok(()); }
         self.launching.lock().insert(id.to_string(), json!({ "id": id, "label": "Getting ready" }));
+        self.game_presence();
         gamelife::launch_begins(&self, id);
         if running { self.log(id, "[INFO] Starting another copy of this instance."); }
         // The mod or pack it was made from, on its newest build for this version.
@@ -645,17 +656,22 @@ pub async fn before_exit(b: &Arc<Backend>) {
 async fn follow_running(b: Arc<Backend>) {
     const KEY: &str = "runningInstances";
     let mut adopted: Vec<u32> = vec![];
-    for e in b.store.get(KEY).and_then(|v| v.as_array().cloned()).unwrap_or_default() {
-        let (Some(id), Some(pid)) = (e["id"].as_str().map(String::from).or_else(|| e["id"].as_i64().map(|n| n.to_string())), e["pid"].as_u64().map(|p| p as u32)) else { continue };
-        if pid == 0 || !crate::servers::alive(pid) || b.running.list.lock().iter().any(|(_, p)| *p == pid) { continue; }
-        if let Some(t) = e["startTime"].as_i64() { b.running.started.lock().insert(pid, t); }
-        b.running.list.lock().push((id, pid));
-        adopted.push(pid);
-    }
-    if !adopted.is_empty() { b.emit.emit("running-instances-changed", b.running.snapshot()); b.game_presence(); }
     let mut written = Value::Null;
     loop {
+        // Games another launcher wrote down -- the Electron one, or another
+        // copy of this one -- picked up whenever they appear, not only at
+        // start: one started while this launcher was open went uncounted
+        // (and Discord said "Idle" over it), and writing our list back
+        // erased it from the record.
         let mut changed = false;
+        for e in b.store.get(KEY).and_then(|v| v.as_array().cloned()).unwrap_or_default() {
+            let (Some(id), Some(pid)) = (e["id"].as_str().map(String::from).or_else(|| e["id"].as_i64().map(|n| n.to_string())), e["pid"].as_u64().map(|p| p as u32)) else { continue };
+            if pid == 0 || b.running.list.lock().iter().any(|(_, p)| *p == pid) || !crate::servers::alive(pid) { continue; }
+            if let Some(t) = e["startTime"].as_i64() { b.running.started.lock().insert(pid, t); }
+            b.running.list.lock().push((id, pid));
+            adopted.push(pid);
+            changed = true;
+        }
         for pid in adopted.clone() {
             if crate::servers::alive(pid) { continue; }
             adopted.retain(|p| *p != pid);

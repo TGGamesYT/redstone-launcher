@@ -9,6 +9,30 @@ started.
 
 ---
 
+## 0. Round 140 (tauri branch)
+
+- [x] **The argument picker on each instance's (and server's) own Java arguments.** The picker moved out of the Settings
+  page into its own script (arg-picker.js), so any argument box can have one: an instance's settings (Java tab), a
+  server's, and the older forms of both, as well as Settings > Game. It opens over the dialog it is in and writes into
+  that box. Checked: in an instance's settings, adding -Xss2M put it in the instance's arguments.
+- [x] **Draw on an icon: a paint editor at the end of making one.** "Frame the icon", the last step, has an Edit button
+  that opens the framed icon in a paint editor: pencil (hard pixels, on a grid of 1, 2, 4, 8 or 16-pixel cells for pixel
+  art), brush, eraser, fill (with how close a colour has to be), colour picker (or Alt-click), line, rectangle and
+  ellipse (outlined or filled; Shift for squares, circles and 45° lines); colour, opacity, the dye palette and the
+  colours used last; undo and redo; flip and clear; zoom with the wheel, move with Space or the middle button, a pixel
+  grid when zoomed in; keys for each tool. What it gives back is the icon. Checked through the real flow: a stroke
+  drawn in the editor is in the icon that comes out.
+- [x] **Discord said "Idle" with a game running.** A game started by another launcher (the Electron one, or another copy
+  of this one) while this one was open was never picked up: the record of running games was read once, at start,
+  and this launcher then wrote its own list over it, erasing the other's game. It is read every few seconds now, so
+  such a game counts (on Discord, in the running list and for play time). While a game is being got ready Discord
+  says "Starting Minecraft" instead of the page's status. Checked with a stand-in Discord: a game written down by
+  "another launcher" showed as playing three seconds later and went back to Idle when it ended.
+- [x] **Build warnings, and the icon log on every start.** The unused import gamelife.rs warned about is gone. The
+  shortcut icons were looked at (a PowerShell run over every shortcut) and logged after every icon change even when
+  none of them start this copy of the launcher (a development build); that is remembered now, PowerShell is not run
+  again for the same shortcuts, and the log only says something when a shortcut was changed or something failed.
+
 ## 0. Round 139 (tauri branch)
 
 - [x] **Clicking through themes was slow and got laggy and messy.** Measured: 2.4 to 3.7 seconds per click, of which
