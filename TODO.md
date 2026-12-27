@@ -18,8 +18,13 @@ started.
   first theme colour darkened to 22%) and then the themed loading screen in a clearly different colour. The window
   now opens in the pages' own dark background, --very-dark (the second colour at the theme's brightness, 30% with
   black), so it should run straight into the loading screen. Also: a hold asked for while a page is still loading no
-  longer puts the page's own loading screen up under the shell's (it only counts, and passes on its text). If the
-  reload is still there it is something this video does not show; reopen with where in the launch it happens.
+  longer puts the page's own loading screen up under the shell's (it only counts, and passes on its text).
+  Then found, going through every frame of the loading animation (60 a second): at 3.38 s it jumps back to its first
+  position -- a fresh copy of the shell, so the window really was reloaded. `tauri dev` serves dist-ui itself and
+  reloads the window when files in it change, and scripts/tauri-ui.mjs deleted and recopied the whole folder on
+  every start; the change notices arrived after the window had opened. (The first video shows it too: the sidebar
+  drawn again as empty circles at 2.2 s.) The script now writes only files that differ, so a start with nothing
+  changed writes nothing. Only `tauri dev` could do this; a built launcher has no such server.
 
 ## 0. Round 145 (tauri branch)
 
