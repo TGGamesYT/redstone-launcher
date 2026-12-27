@@ -9,6 +9,25 @@ started.
 
 ---
 
+## 0. Round 138 (tauri branch)
+
+- [x] **A picker for game arguments, with what each one does.** "Add an argument…" under Settings > Game's game
+  arguments lists every argument the game accepts, searchable, each with what it does and which versions have it;
+  a pick goes into the box with its value (a number, text, or one of the choices) and can be changed or removed
+  there. The list is the game's own, read from its start-up code in 1.8.9, 1.12.2, 1.16.5, 1.19.4, 1.20.1, 1.20.4,
+  1.21.4 and 26.4.1 (40 arguments; --server/--port went after 1.19, --graphicsBackend opengl/vulkan came in 26.x);
+  the ones the launcher sets itself (account, folders, version) are shown but cannot be added. The descriptions are
+  the launcher's own: the Minecraft wiki does not document these (its client.json page only names a few). Every
+  version ignores an argument it does not know (checked in the code: it says "Completely ignored arguments").
+- [x] **"Continue playing" left a hole in the middle.** Its cards are a fixed width and were spread apart to fill the
+  row, so two that fitted sat at the edges with the gap between them. They now start from the left.
+- [x] **Phone: the home page.** Down the screen, each segment as tall as what is in it: the desktop's grid heights left
+  screens of empty space around the greeting and the clock. The cards share the row evenly there.
+- [x] **Phone: the memory slider was too small.** A thicker track with round handles a thumb can hold, the width of
+  the screen; settings sections give up the desktop's wide inner margins on a phone.
+- [x] **The Game tab where it is on the phone.** It is second, after General, on the desktop and the phone alike
+  (it was last on the desktop in the build before).
+
 ## 0. Round 137 (tauri branch)
 
 - [x] **Phone: the bottom bar's tabs were different sizes.** Home to Servers are a link around their circle, Skins and

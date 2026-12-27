@@ -186,7 +186,28 @@ html.phone .section-switcher { flex-wrap: nowrap !important; overflow-x: auto; s
 html.phone .section-switcher::-webkit-scrollbar { display: none; }
 html.phone .section-switcher button { flex: 1 0 auto !important; min-width: 44px; padding-left: 8px !important; padding-right: 8px !important; }
 html.phone .section-switcher button.switcher-tool { flex: 0 0 36px !important; min-width: 36px; }
-html.phone .ram-slider { margin-right: 12px !important; margin-left: 12px !important; }
+/* The two-handled memory slider: a thicker track and handles a thumb can
+   take hold of, kept clear of the edges they would hang over. */
+html.phone .ram-slider { margin: 18px 24px 10px !important; width: auto !important; }
+html.phone .ram-slider.noUi-horizontal { height: 24px !important; }
+html.phone .ram-slider.noUi-horizontal .noUi-handle { width: 44px !important; height: 44px !important; right: -22px !important; top: -11px !important; border-radius: 50% !important; }
+html.phone .ram-slider .noUi-handle::before, html.phone .ram-slider .noUi-handle::after { top: 13px !important; height: 16px !important; }
+html.phone .ram-slider .noUi-handle::before { left: 18px !important; }
+html.phone .ram-slider .noUi-handle::after { left: 23px !important; }
+html.phone #game .slider-value { font-size: 15px; margin-top: 6px; }
 /* The version line sits in the corner over the sections; on a phone they
    end with room for it, so it covers nothing. */
 html.phone .section.settings-scrolly { padding-bottom: 40px !important; box-sizing: border-box; }
+
+/* The home page: down the screen, each segment as tall as what is in it.
+   The desktop's grid heights left screens of empty space around a greeting
+   or a clock; nothing is drawn smaller to fit either. The player keeps a
+   height of its own (a render fills what it is given). */
+html.phone #home-segments .hs { height: auto !important; min-height: 0 !important; }
+html.phone #home-segments .hs > :not(.hs-tools):not(.hs-grip):not(.hs-size) { zoom: 1 !important; }
+html.phone #home-segments .hs[data-type="player"] { height: 300px !important; }
+html.phone #home-segments { gap: 12px !important; }
+html.phone .hs-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)) !important; }
+/* Settings sections: the desktop's wide inner margins took a fifth of a
+   phone's width; a slider or a box gets the room instead. */
+html.phone .section.settings-scrolly { padding-left: 16px !important; padding-right: 16px !important; }

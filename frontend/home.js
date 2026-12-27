@@ -359,8 +359,10 @@
          fitted -- so making a segment bigger made its contents randomly
          shrink. A fixed track means the size is the inside-size setting and
          nothing else; a wider segment simply holds more of them. */
+      /* Cards from the left: spread out with space-between, two that fitted
+         were pushed to the edges with a hole between them. */
       .hs-grid { display:grid; grid-template-columns:repeat(auto-fill, calc(170px * var(--s)));
-        justify-content:space-between; gap:calc(12px * var(--s)); }
+        justify-content:start; gap:calc(12px * var(--s)); }
       .hs-grid .hs-card, .hs-grid .hs-tile { flex:none; }
       .hs-card { flex:0 0 calc(170px * var(--s)); width:100%; background:var(--menu-bg); border:1px solid var(--border-dark);
         border-radius:var(--border-radius);
@@ -1549,6 +1551,7 @@
       }
       const node = el('section', 'hs');
       node.dataset.id = seg.id;
+      node.dataset.type = seg.type || '';
       node._key = contentKey(seg);
       host.appendChild(node);
       applyOne(node, seg);
