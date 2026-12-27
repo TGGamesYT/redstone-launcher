@@ -16,9 +16,14 @@ started.
   a pick goes into the box with its value (a number, text, or one of the choices) and can be changed or removed
   there. The list is the game's own, read from its start-up code in 1.8.9, 1.12.2, 1.16.5, 1.19.4, 1.20.1, 1.20.4,
   1.21.4 and 26.4.1 (40 arguments; --server/--port went after 1.19, --graphicsBackend opengl/vulkan came in 26.x);
-  the ones the launcher sets itself (account, folders, version) are shown but cannot be added. The descriptions are
-  the launcher's own: the Minecraft wiki does not document these (its client.json page only names a few). Every
-  version ignores an argument it does not know (checked in the code: it says "Completely ignored arguments").
+  the ones the launcher sets itself (account, folders, version) are shown but cannot be added. Every version ignores
+  an argument it does not know (checked in the code: it says "Completely ignored arguments").
+  Then taken from the Minecraft Wiki's "Java Edition client command line arguments" page instead, which a search had
+  missed (it had been called undocumented): its versions (exact snapshots, and when each was removed), its corrections
+  (--checkGlErrors and --dataPackDir do nothing, the proxy's port is 8080 unless given, --quickPlaySingleplayer needs
+  no world since 1.21.6), the two the sampled versions missed (--renderDebugLabels, --tweakClass), and its Java
+  arguments, which get the same picker under the Java arguments box. Descriptions in our words, crediting the page
+  (CC BY-NC-SA 3.0) with a link.
 - [x] **"Continue playing" left a hole in the middle.** Its cards are a fixed width and were spread apart to fill the
   row, so two that fitted sat at the edges with the gap between them. They now start from the left.
 
