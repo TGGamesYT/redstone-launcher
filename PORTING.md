@@ -38,10 +38,14 @@ takes from the release's APK the parts Amethyst's own CI builds separately:
 its launcher natives and its bundled Java.
 
 An app targeting Android 10 or later cannot execute a program file from
-its own storage directly (Termux runs them through `/system/bin/linker64`
-instead), so, as Amethyst does for the game, Java is loaded into a process
-instead of run as `java`. A server or a Forge/NeoForge installer
-runs on Amethyst's Java in a process of its own (`JavaRun.kt`, three slots, each kept alive by a notification); the
+its own storage directly; Termux runs them through `/system/bin/linker64`,
+and so does the launcher: a server or a Forge/NeoForge installer runs as
+`linker64 <runtime>/bin/java ...` (Amethyst's runtime for Java 17 and
+later; `JavaCmd` in servers.rs, `java_command` in src-tauri/src/android.rs),
+a child of the launcher with its console attached, while a notification
+keeps the launcher alive (`ServerKeep` in JavaRun.kt). Java 8's launcher
+cannot find its own folder that way, so Java 8 servers run on Amethyst's
+Java loaded into a process of its own instead (`JavaRun.kt`, three slots, each kept alive by a notification); the
 backend gets its process id and follows it like a server left running by
 the desktop launcher (its log, RCON). Shortcuts, widgets, the pickers and
 shulkr's window are in `HomeScreenPlugin.kt`, `Widgets.kt`, `FilesPlugin.kt`

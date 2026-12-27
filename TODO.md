@@ -36,10 +36,16 @@ folder picker, and every other feature, in a phone layout that keeps the desktop
 - [x] **Servers.** An app built for current Android (this one targets the newest) may not run a program file it has
   downloaded the usual way: Android 10 and later refuse it. (Termux, on Google Play too, gets round it by having
   Android's own loader, `/system/bin/linker64`, run the program.) Amethyst does not run `java` as a program: it
-  loads Java into a process of its own. Servers do the same: a server (and a Forge or NeoForge installer) runs on Amethyst's Java in a process
-  of the app's own, kept running by a notification with a Stop button. The backend
-  follows it the way it follows a server left running by the desktop launcher: its log as it is written, its
-  commands over RCON. Up to three at a time.
+  loads Java into a process of its own. Servers (and Forge or NeoForge installers) now run as Termux runs programs:
+  Amethyst's Java (17 and later; every one of its runtimes has a `bin/java`) started through Android's loader, as
+  a real program with its console attached as on the desktop, while a notification keeps the launcher alive.
+  Checked first: Java's launcher, seeing the loader as itself, finds its folder from `libjli.so` instead (OpenJDK
+  17, 21 and 25 do; tried with Linux's own loader, which shows Java the same thing), and with the runtime's
+  `lib/server` first in `LD_LIBRARY_PATH` it does not try to start itself again. Java 8's launcher has no such
+  fallback, so a Java 8 server (Minecraft 1.16 and older), or a runtime that does not answer `java -version` this
+  way, runs on Amethyst's Java loaded into a process of the app's own instead (a notification with a Stop button,
+  its log followed, its commands over RCON; up to three at a time). (At first every server went that second way,
+  on the wrong idea that a current app could not run a program at all.)
 - [x] **"Open folder".** Opens the folder in the phone's Files app, through Amethyst's document provider (part of
   the app), the way Amethyst opens its own folders; showing a file works the same way. (It first opened the page's
   Files tab instead, on the wrong idea that other apps could not be shown the app's folders.)
