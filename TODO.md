@@ -34,9 +34,9 @@ folder picker, and every other feature, in a phone layout that keeps the desktop
 - [x] **shulkr and the admin panel.** shulkr opens in a window of its own inside the app, and what it downloads goes
   to the schematics as on the desktop; the admin panel opens as a page.
 - [x] **Servers.** An app built for current Android (this one targets the newest) may not run a program file it has
-  downloaded: Android 10 and later refuse it. (Termux can, because it is built for Android 9 on purpose, which
-  Google Play no longer accepts.) Amethyst does not run `java` as a program either: it loads Java into a process of
-  its own. Servers do the same: a server (and a Forge or NeoForge installer) runs on Amethyst's Java in a process
+  downloaded the usual way: Android 10 and later refuse it. (Termux, on Google Play too, gets round it by having
+  Android's own loader, `/system/bin/linker64`, run the program.) Amethyst does not run `java` as a program: it
+  loads Java into a process of its own. Servers do the same: a server (and a Forge or NeoForge installer) runs on Amethyst's Java in a process
   of the app's own, kept running by a notification with a Stop button. The backend
   follows it the way it follows a server left running by the desktop launcher: its log as it is written, its
   commands over RCON. Up to three at a time.

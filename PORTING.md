@@ -38,8 +38,9 @@ takes from the release's APK the parts Amethyst's own CI builds separately:
 its launcher natives and its bundled Java.
 
 An app targeting Android 10 or later cannot execute a program file from
-its own storage, so, as Amethyst does for the game, Java is loaded into a
-process instead of run as `java`. A server or a Forge/NeoForge installer
+its own storage directly (Termux runs them through `/system/bin/linker64`
+instead), so, as Amethyst does for the game, Java is loaded into a process
+instead of run as `java`. A server or a Forge/NeoForge installer
 runs on Amethyst's Java in a process of its own (`JavaRun.kt`, three slots, each kept alive by a notification); the
 backend gets its process id and follows it like a server left running by
 the desktop launcher (its log, RCON). Shortcuts, widgets, the pickers and
