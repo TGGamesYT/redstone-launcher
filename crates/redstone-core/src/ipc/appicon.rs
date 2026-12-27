@@ -25,6 +25,8 @@ pub struct State {
     owed: Mutex<Option<Vec<u8>>>,
     /// Bumped by each settings change that re-tints the icon; only the last draws.
     retint: Mutex<u64>,
+    /// Bumped by each theme put in place; only the last one's icon is drawn.
+    theme: Mutex<u64>,
 }
 
 fn icon_out(b: &Backend) -> PathBuf { b.paths.data.join("app-icon.png") }
@@ -169,6 +171,16 @@ pub async fn finish_owed(b: &Backend) {
     let _ = tokio::time::timeout(std::time::Duration::from_secs(20), rewrite_shortcuts(b, &png, false)).await;
 }
 
+/// At start: the icon drawn from the theme if it never has been (a new
+/// install, or one from before the icon followed the theme), so the window
+/// has it rather than the built-in one.
+pub fn draw_if_missing(b: &Arc<Backend>) {
+    if icon_out(b).exists() { return; }
+    let icon = { let v = b.settings()["appIcon"].clone(); if v.is_object() { v } else { json!({ "kind": "theme" }) } };
+    let b = b.clone();
+    tokio::spawn(async move { apply(&b, icon, false).await; });
+}
+
 /// At start (Windows): a shortcut of ours whose icon file is gone -- the
 /// blank page on the taskbar -- pointed at the current icon again. Only
 /// broken ones are touched.
@@ -215,6 +227,33 @@ pub async fn apply(b: &Arc<Backend>, icon: Value, desktop: bool) -> Value {
     b.ui.set_window_icon(&png);
     if desktop { desktop_soon(b, png.clone()); }
     json!({ "success": true, "dataUrl": data_url(&png) })
+}
+
+/// The icon for a theme just put in place: saved as the icon now, drawn a
+/// moment later, and only for the newest of several themes clicked through
+/// in a row. Drawing it takes a while (seconds in a debug build), and a theme
+/// waited for it, so clicking through themes queued one drawing per click.
+pub fn apply_soon(b: &Arc<Backend>, icon: Value) {
+    let was = obj(&b.settings()["appIcon"]);
+    let mut next = Map::new();
+    next.insert("mergeBlock".into(), json!(truthy(&was["mergeBlock"])));
+    let given = if icon.is_object() { icon } else { json!({ "kind": "theme" }) };
+    for (k, v) in given.as_object().unwrap() { next.insert(k.clone(), v.clone()); }
+    let next = Value::Object(next);
+    let _ = b.store.set("appIcon", next.clone());
+    let gen = { let mut g = b.appicon.theme.lock(); *g += 1; *g };
+    let b = b.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        if *b.appicon.theme.lock() != gen { return; }
+        let png = render(&b, next, Opts { color: None, merge_block: None, parts: None }).await;
+        // Another theme came while this one was being drawn: its icon wins.
+        if png.is_empty() || *b.appicon.theme.lock() != gen { return; }
+        if std::fs::write(icon_out(&b), &png).is_err() { return; }
+        b.ui.set_window_icon(&png);
+        desktop_soon(&b, png.clone());
+        b.emit.emit("app-icon-changed", json!({ "dataUrl": data_url(&png) }));
+    });
 }
 
 pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Value>> {

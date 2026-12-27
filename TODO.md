@@ -9,6 +9,28 @@ started.
 
 ---
 
+## 0. Round 139 (tauri branch)
+
+- [x] **Clicking through themes was slow and got laggy and messy.** Measured: 2.4 to 3.7 seconds per click, of which
+  2.6 s was drawing the launcher's icon for the theme, which a click waited for (the rest, ~15 ms). The theme is now
+  saved in one write (it was a read and rewrite of the whole settings file per field) and shown everywhere at once;
+  its icon is drawn just after, and only for the last of several themes clicked through (a newer click drops an
+  older drawing). Measured again: 8 to 41 ms per click, and after six in a row the icon was drawn once, for the last.
+- [x] **The launcher's icon stayed the default one.** The icon drawn from the theme was written to app-icon.png and put
+  on the window only when the theme changed; every start opened with the built-in icon. The window now gets it as it
+  opens, and it is drawn at start when it never has been.
+- [x] **The Discord status did not change in time.** Discord takes five status updates in twenty seconds and turns the
+  rest away; those were counted as sent, so a status changed a few times in a row stayed on the wrong one until it
+  changed again, and the ones waiting went one by one. Now only the newest is sent, at the pace Discord allows, and
+  one turned away is sent again a few seconds later. Tested with a stand-in Discord that turns the first one away:
+  only the newest arrived.
+- [x] **"Setting up NeoForge" froze the launcher.** Measured on Linux through a whole NeoForge set-up, the launcher
+  stayed answering (198 ms at worst) and drawing (72 ms between frames at worst), so the freeze is the machine being
+  too busy rather than the launcher waiting: the installer's processors run on every core. The installer now runs
+  below normal priority (and, on Windows, without a console window of its own), and the launcher's own heavy parts
+  of a launch (checking thousands of files against their hashes, unpacking natives) moved off the threads that answer
+  the pages. Not checked on Windows.
+
 ## 0. Round 138 (tauri branch)
 
 - [x] **When each argument was added and removed, from the wiki too.** Read from the page's History table: the first

@@ -72,7 +72,9 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             let mut applied = serde_json::Map::new();
             for k in themes::all_fields() { if let Some(v) = t["theme"].get(k) { applied.insert(k.into(), v.clone()); } }
             if let Some(bg) = applied.get("background").cloned() { applied.insert("background".into(), themes::with_carried(data, &bg, &t)); }
-            for (k, v) in &applied { b.store.set(k, v.clone())?; }
+            // One write for the lot: each key on its own read and rewrote the
+            // whole settings file.
+            b.store.set_many(applied.iter().map(|(k, v)| (k.clone(), v.clone())))?;
             if applied.contains_key("background") { super::home::prune_backgrounds(b, &[]); }
             let mut want = json!({ "mergeBlock": false });
             let ti = if t["icon"].is_object() { t["icon"].clone() } else { json!({ "kind": "theme" }) };
@@ -81,9 +83,11 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
                 let key = background_stack_key(&b.store.get("background").unwrap_or(json!({})));
                 want["backCropOf"] = if key.is_empty() { Value::Null } else { json!(key) };
             }
-            // Drawn now, from the whole new theme (window and shortcuts too).
-            super::appicon::apply(b, want, true).await;
+            // The theme shows everywhere at once; its icon (window and
+            // shortcuts too) is drawn just after, and only for the last of
+            // several themes clicked through.
             b.emit.emit("settings-updated", b.settings());
+            super::appicon::apply_soon(b, want);
             if let Some(l) = applied.get("homeLayout") {
                 b.emit.emit("home-layout-changed", if l.is_null() { json!(super::home::default_layout()) } else { l.clone() });
             }

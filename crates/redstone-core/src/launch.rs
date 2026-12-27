@@ -225,7 +225,7 @@ pub async fn prepare(paths: &Paths, profile: &Value, auth: &GameAuth, o: &Option
     let natives = root.join("natives").join(&version_id);
     if !o.files_only {
         let _ = std::fs::remove_dir_all(&natives);
-        versions::extract_natives(&plan.natives, &natives)?;
+        { let (list, dir) = (plan.natives.clone(), natives.clone()); tokio::task::spawn_blocking(move || versions::extract_natives(&list, &dir)).await??; }
     }
     let mut cp = plan.classpath.clone();
     cp.push(versions::client_jar(&v, &root)?);

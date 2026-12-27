@@ -159,6 +159,25 @@ pub async fn ensure(root: &Path, game: &str, loader: &str, loader_version: &str,
     }
 }
 
+/// Java for a loader's installer: below normal priority, so its processors
+/// (busy on every core for a while) do not starve the launcher's window, and
+/// on Windows without a console window of its own.
+pub fn background_java(java: &Path) -> tokio::process::Command {
+    #[cfg(unix)]
+    {
+        if Path::new("/usr/bin/nice").exists() {
+            let mut c = tokio::process::Command::new("/usr/bin/nice");
+            c.arg("-n").arg("10").arg(java);
+            return c;
+        }
+    }
+    #[allow(unused_mut)]
+    let mut c = tokio::process::Command::new(java);
+    #[cfg(windows)]
+    { c.creation_flags(0x0800_0000 | 0x0000_4000); } // CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
+    c
+}
+
 async fn run_installer(root: &Path, game: &str, loader: &str, lv: &str, java: Option<&Path>, log: &(dyn Fn(String) + Send + Sync)) -> Result<String> {
     let (url, label) = if loader == "neoforge" {
         (format!("https://maven.neoforged.net/releases/net/neoforged/neoforge/{lv}/neoforge-{lv}-installer.jar"), "NeoForge")
@@ -190,7 +209,7 @@ async fn run_installer(root: &Path, game: &str, loader: &str, lv: &str, java: Op
     if !lp.exists() { std::fs::write(&lp, br#"{"profiles":{}}"#)?; }
     let java = java.ok_or_else(|| anyhow!("{label} needs Java to install"))?;
     log(format!("[{label}] Installing {label} {lv}"));
-    let out = tokio::process::Command::new(java).arg("-jar").arg(&jar).arg("--installClient").arg(root)
+    let out = background_java(java).arg("-jar").arg(&jar).arg("--installClient").arg(root)
         .current_dir(root).output().await.context("running the installer")?;
     let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
     for line in text.lines().filter(|l| l.starts_with("Processor") || l.starts_with("Downloading library")) { log(format!("[{label}] {line}")); }

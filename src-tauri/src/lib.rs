@@ -287,6 +287,15 @@ fn main_window(app: &AppHandle, page: &str, phone_ui: bool) -> tauri::Result<tau
         };
     }
     let w = w.build()?;
+    // The launcher's own icon (drawn from the theme, app-icon.png) from the
+    // start: the window opened with the built-in one and kept it until the
+    // theme next changed.
+    #[cfg(desktop)]
+    if let Some(st) = app.try_state::<State>() {
+        if let Some(img) = std::fs::read(st.0.paths.data.join("app-icon.png")).ok().and_then(|b| tauri::image::Image::from_bytes(&b).ok()) {
+            let _ = w.set_icon(img);
+        }
+    }
     // The title bar's maximise button shows which way it goes.
     #[cfg(desktop)]
     {

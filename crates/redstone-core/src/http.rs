@@ -80,7 +80,18 @@ pub type OnProgress = Arc<dyn Fn(usize, usize, &str) + Send + Sync>;
 
 /// Everything in `list` that is not already on disk, `parallel` at a time.
 pub async fn download_all(list: Vec<Fetch>, verify: bool, parallel: usize, on: Option<OnProgress>) -> Result<()> {
-    let todo: Vec<Fetch> = list.into_iter().filter(|f| !have(f, verify)).collect();
+    // Which are here already: with verify, every file hashed -- thousands of
+    // them for the assets -- so on a blocking thread of its own, in parts at
+    // once, not on the threads that answer the launcher's pages.
+    let todo: Vec<Fetch> = tokio::task::spawn_blocking(move || {
+        let parts = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 8);
+        let size = list.len().div_ceil(parts).max(1);
+        let chunks: Vec<Vec<Fetch>> = list.chunks(size).map(|c| c.to_vec()).collect();
+        std::thread::scope(|s| {
+            let hs: Vec<_> = chunks.into_iter().map(|c| s.spawn(move || c.into_iter().filter(|f| !have(f, verify)).collect::<Vec<_>>())).collect();
+            hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+        })
+    }).await?;
     let total = todo.len();
     let done = Arc::new(AtomicUsize::new(0));
     let bytes = Arc::new(AtomicU64::new(0));

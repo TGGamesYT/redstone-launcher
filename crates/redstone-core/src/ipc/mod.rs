@@ -584,6 +584,7 @@ pub fn startup(b: Arc<Backend>) {
     relay::adopt_e4mc_shares(&b);
     servers::startup(&b);
     desktop::refresh_shortcut_icons(&b);
+    if !b.mobile { appicon::draw_if_missing(&b); }
     dev::startup(&b);
     remod::startup(&b);
     cloud::startup(&b);

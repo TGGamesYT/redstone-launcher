@@ -52,6 +52,17 @@ impl Store {
 
     pub fn get_or(&self, key: &str, default: Value) -> Value { self.get(key).unwrap_or(default) }
 
+    /// Several keys in one read and one write of the file.
+    pub fn set_many(&self, pairs: impl IntoIterator<Item = (String, Value)>) -> anyhow::Result<()> {
+        let _g = self.lock.lock();
+        let mut m = self.read();
+        for (key, value) in pairs {
+            let parts: Vec<&str> = key.split('.').collect();
+            set_path(&mut m, &parts, value);
+        }
+        self.write(&m)
+    }
+
     pub fn set(&self, key: &str, value: Value) -> anyhow::Result<()> {
         let _g = self.lock.lock();
         let mut m = self.read();
