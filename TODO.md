@@ -9,6 +9,14 @@ started.
 
 ---
 
+## 0. Round 143 (tauri branch)
+
+- [x] **No preview of the brush under the pointer, as Paint has.** There was only a thin outline, easy to miss. Now the
+  pixels a click would colour are shown filled in the colour it would put down -- the round pencil's real shape on
+  its cells, the soft brush as a circle, the eraser shown clear -- mirrored with the painting, and the system pointer
+  is hidden over the picture once the brush is big enough to point with. Checked by hovering: a round 5 shows its
+  cross-shaped 5x5 in red, and its mirror on the other side.
+
 ## 0. Round 142 (tauri branch)
 
 - [x] **After the new paint editor, Edit on an icon did nothing.** Not the editor: an icon saved before (and shown from

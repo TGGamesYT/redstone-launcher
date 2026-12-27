@@ -993,6 +993,7 @@
         tool = id;
         for (const [k, b] of Object.entries(toolBtns)) b.classList.toggle('on', k === id);
         stage.style.cursor = id === 'move' ? 'move' : id === 'text' ? 'text' : 'crosshair';
+        if (hover) pointerStyle();
         renderOpts(); hint(); redraw();
       }
       function hint() {
@@ -1006,21 +1007,74 @@
       }
 
       // ── the brush outline under the pointer ──
-      function drawCursor() {
-        if (!hover || pan || pinch) return;
-        const t = altPick ? 'picker' : tool;
-        if (!SIZED.has(t)) return;
-        const k = dpr(); vc.save(); vc.setTransform(k, 0, 0, k, 0, 0);
+      // The brush under the pointer, as Paint shows it: the very pixels a
+      // click would colour, filled in the colour it would put down (the
+      // eraser's are shown clear), mirrored with the painting.
+      function footprint(t) {
         const n = O.sizes[t] || 1;
         const hard = t === 'pencil' || t === 'texture' || (t === 'eraser' && !O.eraserSoft) || (SHAPES.has(t) && !O.smooth);
-        vc.strokeStyle = 'rgba(255,255,255,.9)'; vc.lineWidth = 1; vc.beginPath();
-        if (hard) {
-          const c = O.cell, off = Math.floor((n - 1) / 2);
-          const L = (Math.floor(hover[0] / c) - off) * c, T = (Math.floor(hover[1] / c) - off) * c;
-          vc.rect(panX + L * zoom + .5, panY + T * zoom + .5, n * c * zoom - 1, n * c * zoom - 1);
-        } else vc.arc(panX + hover[0] * zoom, panY + hover[1] * zoom, Math.max(1.5, n * zoom / 2), 0, Math.PI * 2);
-        vc.stroke(); vc.strokeStyle = 'rgba(0,0,0,.6)'; vc.setLineDash([2, 2]); vc.stroke();
+        if (!hard) return { soft: true, d: n };
+        const c = O.cell, off = Math.floor((n - 1) / 2);
+        const round = (O.shape === 'round' && t !== 'rect' && t !== 'ellipse') && n > 2;
+        const rows = round ? hardRows(n) : Array(n).fill(n);
+        // The cells it covers, as a little mask, so its outline is its real shape.
+        const L = (Math.floor(hover[0] / c) - off) * c, T = (Math.floor(hover[1] / c) - off) * c;
+        const cells = rows.map(w => { const a = Math.floor((n - w) / 2); return [a, a + w]; });
+        return { soft: false, L, T, c, n, cells };
+      }
+      function footPath(f, mx, my) {
+        // In picture pixels; mx/my mirror it.
+        const p = new Path2D(), o = new Path2D();
+        const X = (x, w) => mx ? W - x - w : x, Y = (y, h) => my ? H - y - h : y;
+        const inside = (i, j) => j >= 0 && j < f.n && i >= f.cells[j][0] && i < f.cells[j][1];
+        f.cells.forEach(([a, b], j) => { if (b > a) p.rect(X(f.L + a * f.c, (b - a) * f.c), Y(f.T + j * f.c, f.c), (b - a) * f.c, f.c); });
+        for (let j = 0; j <= f.n; j++) for (let i = 0; i < f.n; i++) {
+          if (inside(i, j) !== inside(i, j - 1)) { const x = X(f.L + i * f.c, f.c), y = Y(f.T + j * f.c, 0); o.moveTo(x, y); o.lineTo(x + f.c, y); }
+        }
+        for (let i = 0; i <= f.n; i++) for (let j = 0; j < f.n; j++) {
+          if (inside(i, j) !== inside(i - 1, j)) { const x = X(f.L + i * f.c, 0), y = Y(f.T + j * f.c, f.c); o.moveTo(x, y); o.lineTo(x, y + f.c); }
+        }
+        return { fill: p, line: o };
+      }
+      function drawCursor() {
+        if (!hover || pan || pinch || drag || selDraft) return;
+        if (stroke && (stroke.shape || stroke.tool === 'gradient')) return;
+        const t = altPick ? 'picker' : tool;
+        if (!SIZED.has(t)) return;
+        const k = dpr(), f = footprint(t);
+        const colour = t === 'eraser' ? null : t === 'shade' ? 'rgba(255,255,255,.35)' : rgb2hex(prim);
+        const mirrors = [[false, false]];
+        if (O.mirrorX && STROKE.has(t)) mirrors.push([true, false]);
+        if (O.mirrorY && STROKE.has(t)) mirrors.push([false, true]);
+        if (O.mirrorX && O.mirrorY && STROKE.has(t)) mirrors.push([true, true]);
+        vc.save();
+        vc.setTransform(k * zoom, 0, 0, k * zoom, k * panX, k * panY);
+        for (const [mx, my] of mirrors) {
+          if (f.soft) {
+            const cx = mx ? W - hover[0] : hover[0], cy = my ? H - hover[1] : hover[1], r = Math.max(0.5, f.d / 2);
+            vc.beginPath(); vc.arc(cx, cy, r, 0, Math.PI * 2);
+            if (colour) { vc.globalAlpha = 0.45 * alpha; vc.fillStyle = colour; vc.fill(); vc.globalAlpha = 1; }
+            vc.lineWidth = 1 / zoom; vc.setLineDash([]); vc.strokeStyle = 'rgba(0,0,0,.7)'; vc.stroke();
+            vc.setLineDash([3 / zoom, 3 / zoom]); vc.strokeStyle = 'rgba(255,255,255,.95)'; vc.stroke();
+          } else {
+            const fp = footPath(f, mx, my);
+            if (colour) { vc.globalAlpha = 0.85 * alpha; vc.fillStyle = colour; vc.fill(fp.fill); vc.globalAlpha = 1; }
+            else { vc.fillStyle = 'rgba(255,255,255,.3)'; vc.fill(fp.fill); }
+            vc.lineWidth = 1 / zoom; vc.setLineDash([]); vc.strokeStyle = 'rgba(0,0,0,.75)'; vc.stroke(fp.line);
+            vc.setLineDash([2 / zoom, 2 / zoom]); vc.strokeStyle = 'rgba(255,255,255,.95)'; vc.stroke(fp.line);
+          }
+        }
         vc.restore();
+      }
+      // The system pointer is hidden over the picture once the brush itself is
+      // big enough on screen to point with, as in Paint.
+      function pointerStyle() {
+        if (spaceDown || pan) return;
+        const t = altPick ? 'picker' : tool;
+        if (!hover || !SIZED.has(t)) { stage.style.cursor = t === 'move' ? 'move' : t === 'text' ? 'text' : 'crosshair'; return; }
+        const n = O.sizes[t] || 1, hard = !footprint(t).soft;
+        const px = (hard ? n * O.cell : n) * zoom;
+        stage.style.cursor = px >= 5 ? 'none' : 'crosshair';
       }
 
       // ── the pointer ──
@@ -1101,6 +1155,7 @@
         }
         const p = toDoc(e);
         hover = p;
+        pointerStyle();
         $('pePos').textContent = (p[0] >= 0 && p[1] >= 0 && p[0] < W && p[1] < H) ? `${Math.floor(p[0])}, ${Math.floor(p[1])}` : `${W} × ${H}`;
         if (pan) { userView = true; panX = pan.px + e.clientX - pan.x; panY = pan.py + e.clientY - pan.y; redraw(); return; }
         if (drag && float) {
