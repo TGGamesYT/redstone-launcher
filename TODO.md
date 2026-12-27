@@ -9,6 +9,45 @@ started.
 
 ---
 
+## 0. Round 141 (tauri branch)
+
+- [x] **A skin card let go of over another card snapped back as if never turned.** Dragging a skin card on the skins
+  page and letting go over another one: the card hovered last needs a viewer, and when all four were busy it took the
+  one with the "least turn left" -- measured on the model's own rotation only. A drag turns the camera, not the model
+  (and leaving a card moves the model's turn onto the camera too), so every viewer scored nothing and the first in
+  the list lost, which was often the card just dragged: it dropped straight back to its still picture. The measure now
+  counts the camera's way from the front and its speed, so the viewer taken is the one nearest home. Checked with the
+  pool full: before, the dragged card lost its viewer the moment the button was let go; after, another card's was taken
+  and the dragged one eased home.
+- [x] **The Screenshots tab showed broken pictures.** The page put the file's path straight into the picture, which a
+  browser page in this edition cannot load (the Electron one can). The screenshot list now carries a URL for each file,
+  the same as the instance summary's banner. Checked: the tab's picture loads at its full 1280 px.
+- [x] **The paint editor, again: it was not up to the skin editor and it went off the top.** Rewritten. What was wrong:
+  pencil and eraser only drew squares; the colour picker stayed the colour picker; there were no layers, no
+  selection, no texture or soft brush; and the window was centred on the whole window, under the launcher's own title
+  bar, instead of on the space between the bars as the other dialogs are. Now:
+  - Tools: pencil (round or square, on 1/2/4/8/16-pixel cells), soft brush (size, hardness, pen pressure), spray,
+    texture (the skin editor's noisy brush), shade (lighten; Shift darkens), eraser (hard or soft), fill (tolerance,
+    connected or everywhere, this layer or all; with colour, texture or clear), gradient (straight or round, to the
+    second colour or to clear), line / rectangle / ellipse (outline, filled, or both in the two colours; crisp or
+    smooth; Shift for square, circle and 45°; Ctrl from the centre), text (font, size, bold, crisp), select (rectangle,
+    ellipse, freehand, magic wand; Shift adds, Alt takes away) and move.
+  - The colour picker goes back to the tool it was picked for; Alt picks from any tool and stays on it. Right button
+    paints with the second colour; X swaps them.
+  - Selection: painting stays inside it; drag it to move it, scale it by its corners and sides (Shift keeps its shape),
+    nudge with the arrows, flip, turn, copy, cut, paste (pictures copied or dropped from outside too), delete, fill.
+  - Layers: add, duplicate, hide, rename, opacity, reorder, merge down; undo covers them.
+  - Picture: flip, turn, colours (hue, saturation, brightness, contrast, tint, invert, previewed live), outline (width,
+    round or square, outside or inside), add an image.
+  - Colours: two colours, typed hex, opacity, palette, used last (remembered), and the colours in the picture.
+  - Mirror left/right and up/down for every painting tool; pixel grid; zoom and pan by wheel, Space, middle button,
+    buttons or two fingers; the picture keeps fitting the window until it is zoomed by hand; the tool bar stays one
+    line so the picture never moves under the pointer when the tool changes; closing with changes asks first.
+  Checked in the page: every tool above by its pixels (round pencil corners empty, picker back on the brush, fill,
+  select and move, copy and paste, layers and hiding, both-colour ellipse, mirror, gradient ends, text, invert,
+  a 2 px outline, 8 px cells), the window between the bars at 1280x800, 1000x640, 820x560 and on a phone, and the whole
+  crop > Edit > Use this flow giving back the edited icon.
+
 ## 0. Round 140 (tauri branch)
 
 - [x] **The argument picker on each instance's (and server's) own Java arguments.** The picker moved out of the Settings

@@ -6732,7 +6732,10 @@
                 const li = document.createElement("li");
                 li.className = "profile-item";
                 const img = document.createElement("img");
-                img.src = ss.path;
+                // A URL the page can load: on the Tauri edition a bare path is
+                // not one, and the picture never appeared.
+                img.loading = "lazy"; img.decoding = "async";
+                img.src = ss.url || ss.path;
                 img.style.height = "50%";
                 img.style.width = "50%";
                 li.appendChild(img);

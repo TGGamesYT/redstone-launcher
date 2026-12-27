@@ -387,7 +387,7 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             let re = regex::Regex::new(r"(?i)\.(png|jpg|jpeg)$").unwrap();
             let mut v: Vec<(f64, Value)> = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter(|e| re.is_match(&e.file_name().to_string_lossy()))
                 .map(|e| (e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64()).unwrap_or(0.0),
-                    json!({ "name": e.file_name().to_string_lossy(), "path": e.path() }))).collect();
+                    json!({ "name": e.file_name().to_string_lossy(), "path": e.path(), "url": crate::paths::file_url(&e.path()) }))).collect();
             v.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
             json!(v.into_iter().map(|x| x.1).collect::<Vec<_>>())
         }
