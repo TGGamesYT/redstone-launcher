@@ -132,7 +132,72 @@
         }
       }
     }
-    return { game, jvm };
+    // The History table: when each argument was added and removed, and
+    // what else changed about it. A release's cell (and a snapshot's) runs
+    // down as many rows as it has changes, so both are carried down.
+    const history = new Map(); // flag -> { added, removed, notes: [{ v, text }] }
+    const hist = doc.querySelector('table[data-description="History"]');
+    if (hist) {
+      let rel = null, snap = null;
+      const label = () => {
+        const r = rel && rel.t, s = snap && snap.t;
+        if (!r) return s || '';
+        if (!s) return r;
+        let m;
+        if (/^(pre|rc)\d+$/i.test(s)) return `${r}-${s}`;
+        if ((m = /^snap(?:shot)?\s*(\d+)$/i.exec(s))) return `${r} snapshot ${m[1]}`;
+        return `${r} (${s})`;
+      };
+      const at = (flag) => { if (!history.has(flag)) history.set(flag, { notes: [] }); return history.get(flag); };
+      for (const tr of hist.querySelectorAll('tr')) {
+        for (const th of tr.querySelectorAll('th')) {
+          const cs = Number(th.getAttribute('colspan') || 1), rs = Number(th.getAttribute('rowspan') || 1);
+          const txt = clean(th);
+          if (cs >= 8) { rel = snap = null; continue; } // "Java Edition", "Java Edition Beta"...
+          if (cs === 4) snap = { t: txt, left: rs };
+          else { rel = { t: txt, left: rs }; snap = cs >= 7 ? null : snap; }
+        }
+        const td = tr.querySelector('td');
+        if (td) {
+          const v = label();
+          // A list in a change is applet parameters turned into arguments
+          // ("username to --username"): each of those arguments came then.
+          // (Lines after a <br>, or list items.)
+          const body = td.cloneNode(true);
+          body.querySelectorAll('br').forEach(n => n.replaceWith('\u0001'));
+          body.querySelectorAll('li').forEach(n => n.append('\u0001'));
+          const lines = clean(body).split('\u0001').map(s => s.trim()).filter(Boolean);
+          const prose = [];
+          for (const line of lines) {
+            const m = /^\S+\s+to\s+--([A-Za-z][\w-]*)\.?$/.exec(line);
+            if (m) { const h = at(m[1]); if (!h.added) h.added = v; continue; }
+            if (/^\S+\s+merged with\s+--/.test(line)) continue;
+            prose.push(line);
+          }
+          for (const sentence of prose.join(' ').split(/(?<=\.)\s+/)) {
+            const flags = [...sentence.matchAll(/--([A-Za-z][\w-]*)/g)].map(m => m[1]);
+            if (!flags.length) continue;
+            if (/^Added\b/.test(sentence)) {
+              // "Added demo as an applet parameter and --demo as a command line argument."
+              for (const f of flags) { const h = at(f); if (!h.added) h.added = v; }
+            } else if (/^Removed\b/.test(sentence)) {
+              for (const f of flags) at(f).removed = v;
+            } else {
+              for (const f of flags) at(f).notes.push({ v, text: sentence });
+            }
+          }
+        }
+        if (rel && --rel.left <= 0) rel = null;
+        if (snap && --snap.left <= 0) snap = null;
+      }
+      for (const a of game) {
+        const h = history.get(a.flag);
+        if (!h) continue;
+        a.added = h.added; a.removed = h.removed; a.notes = h.notes;
+        if (h.added || h.removed) a.versionsText = '';
+      }
+    }
+    return { game, jvm, history: history.size };
   }
   // The wiki's entries, with what the built-in list knows added in.
   function merge(wiki, built, keyOf) {
@@ -144,6 +209,8 @@
       const b = built.find(x => keyOf(x) === k) || {};
       out.push({
         ...b, ...w,
+        added: w.added || (w.removed ? undefined : b.added), removed: w.removed || (w.added ? undefined : b.removed),
+        versionsText: w.versionsText || b.versionsText,
         value: b.value || w.value, hint: b.hint || w.hint, optional: b.optional ?? w.optional,
         launcher: !!b.launcher, fromWiki: true,
       });
@@ -175,9 +242,10 @@
   }
 
   const versions = (a) => {
-    if (a.versionsText) return a.versionsText;
-    if (!a.added) return '';
-    return a.removed ? `${a.added} to before ${a.removed}` : `added in ${a.added}`;
+    if (a.added && a.removed) return `added in ${a.added}, removed in ${a.removed}`;
+    if (a.added) return `added in ${a.added}`;
+    if (a.removed) return `removed in ${a.removed}`;
+    return a.versionsText || '';
   };
 
   function picker(kind) {
@@ -220,6 +288,11 @@
         top.append(name, ver);
         const d = document.createElement('div'); d.className = 'ga-desc'; d.textContent = a.desc;
         row.append(top, d);
+        for (const n of a.notes || []) {
+          const nd = document.createElement('div'); nd.className = 'ga-note';
+          nd.textContent = `${n.v}: ${n.text}`;
+          row.appendChild(nd);
+        }
         if (!a.launcher) {
           const act = document.createElement('div'); act.className = 'ga-act';
           let input = null;
@@ -324,6 +397,7 @@
     .ga-act { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; align-items: center; }
     .ga-act input, .ga-act select { flex: 1 1 140px; min-width: 0; }
     .ga-foot { font-size: 11px; opacity: .65; margin: 8px 2px 0; }
+    .ga-note { font-size: 11px; opacity: .7; margin-top: 3px; font-style: italic; }
     .ga-foot a { color: inherit; text-decoration: underline; cursor: pointer; }
   `;
   document.head.appendChild(css);

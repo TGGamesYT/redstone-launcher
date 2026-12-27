@@ -11,6 +11,11 @@ started.
 
 ## 0. Round 138
 
+- [x] **When each argument was added and removed, from the wiki too.** Read from the page's History table: the first
+  "Added" and the last "Removed" for each argument, under its release and snapshot (1.20 (23w14a), 1.8.1-pre1,
+  26.2 snapshot 1), including the 1.6.1 applet parameters that became arguments (--server, --port and the rest); any
+  other change to an argument (--quickPlaySingleplayer without a world, 1.21.6) is shown under it. The launcher's
+  copy only fills in where the page says nothing (--jfrProfile, --tweakClass).
 - [x] **The argument pickers read the wiki itself.** They had a copy of the wiki's list written into the launcher.
   Now the backend fetches the page through the wiki's API (kept a day, the last copy used when the wiki cannot be
   reached), and the pickers show its tables as they are: every argument, the wiki's own description, and the
