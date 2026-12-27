@@ -40,11 +40,26 @@
   }
   // Convert a (possibly relative) image URL to a self-contained data: URL so the
   // chosen icon survives being embedded in serverinfo.json / a desktop shortcut.
-  function urlToDataUrl(url) {
-    return fetch(url).then(r => r.blob()).then(b => new Promise((res, rej) => {
-      const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(b);
-    }));
+  // A file of the launcher's own (an icon saved before, a screenshot) is
+  // shown through a file address the page may not READ: on the Tauri edition
+  // that is another origin, so a fetch of it fails and a canvas it is drawn
+  // on can no longer be read back -- the frame's Edit and Use this then did
+  // nothing at all. The backend hands such a file over as data instead.
+  async function urlToDataUrl(url) {
+    url = String(url);
+    if (url.startsWith('data:')) return url;
+    try {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const b = await r.blob();
+      return await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(b); });
+    } catch (e) {
+      const d = await ipcRenderer.invoke('icon:dataUrl', { filePath: url }).catch(() => null);
+      if (d) return d;
+      throw e;
+    }
   }
+  const readable = (src) => /^(data:|blob:)/.test(String(src)) || (() => { try { return new URL(src, location.href).origin === location.origin; } catch { return false; } })();
   // A screenshot is a 16:9 file of a megabyte or two; an icon is a small square
   // that gets embedded in serverinfo.json and desktop shortcuts. Centre-crop to
   // a square and downscale, so what the picker previews is exactly what the
@@ -1559,7 +1574,8 @@
       draw();
     };
     im.onerror = () => bye(ov, () => onDone(null));
-    im.src = src;
+    if (readable(src)) im.src = src;
+    else urlToDataUrl(src).then(d => { im.src = d; }, () => { im.src = src; });
 
     // Where the middles worth snapping to are, read off the picture: the
     // middle of everything in it (a render with its shadow), and the middle
@@ -1670,20 +1686,37 @@
     ov.querySelector('#ipCropX').onclick = () => close(null);
     ov.querySelector('#ipCropCancel').onclick = () => close(null);
     ov.addEventListener('mousedown', e => { if (e.target === ov) close(null); });
+    // Said out loud when the framed picture cannot be read back, rather
+    // than the button quietly doing nothing.
+    const cantRead = (e) => {
+      const h = ov.querySelector('.ipx-hint');
+      if (h) { h.textContent = `This picture can't be read back (${(e && e.message) || e}). Pick it again from the list.`; h.style.color = '#ff8a80'; }
+    };
     ov.querySelector('#ipCropOk').onclick = () => {
-      try { close(cv.toDataURL('image/png')); } catch { close(null); }
+      let url;
+      try { url = cv.toDataURL('image/png'); } catch (e) { cantRead(e); return; }
+      close(url);
     };
     // The last step: the framed icon opened in a paint editor (paint-editor.js)
     // to draw on by hand; what it gives back is the icon.
     ov.querySelector('#ipCropEdit').onclick = async () => {
+      const btn = ov.querySelector('#ipCropEdit');
+      if (btn.disabled) return;
       let url;
-      try { url = cv.toDataURL('image/png'); } catch { return; }
-      if (!window.PaintEditor) {
-        await new Promise((res) => { const s = document.createElement('script'); s.src = 'paint-editor.js'; s.onload = res; s.onerror = res; document.head.appendChild(s); });
-      }
-      if (!window.PaintEditor) return;
-      const edited = await window.PaintEditor.open(url, { title: 'Edit the icon' });
-      if (edited) close(edited);
+      try { url = cv.toDataURL('image/png'); } catch (e) { cantRead(e); return; }
+      btn.disabled = true;
+      try {
+        if (!window.PaintEditor) {
+          await new Promise((res) => { const s = document.createElement('script'); s.src = 'paint-editor.js'; s.onload = res; s.onerror = res; document.head.appendChild(s); });
+        }
+        if (!window.PaintEditor) throw new Error('the editor did not load');
+        const edited = await window.PaintEditor.open(url, { title: 'Edit the icon' });
+        if (edited) close(edited);
+      } catch (e) {
+        const h = ov.querySelector('.ipx-hint');
+        if (h) { h.textContent = `The editor could not open: ${(e && e.message) || e}`; h.style.color = '#ff8a80'; }
+        console.error('[paint editor]', e);
+      } finally { btn.disabled = false; }
     };
   }
   function ensureStyle() {

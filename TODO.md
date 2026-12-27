@@ -9,6 +9,16 @@ started.
 
 ---
 
+## 0. Round 142 (tauri branch)
+
+- [x] **After the new paint editor, Edit on an icon did nothing.** Not the editor: an icon saved before (and shown from
+  its file) is another origin to these pages, so the frame drew it onto a canvas that could no longer be read back,
+  and Edit -- like Use this -- quietly gave up. The editor's first test pictures were built-in ones, which is why
+  it opened then. Pictures of the launcher's own that the page cannot read are now fetched as data through the
+  backend before they are framed (file addresses with a cache-buster on the end included), and Edit or Use this
+  says what went wrong instead of doing nothing. Checked with a saved icon served from another origin: before, Edit
+  did nothing; after, the editor opened on it.
+
 ## 0. Round 141 (tauri branch)
 
 - [x] **A skin card let go of over another card snapped back as if never turned.** Dragging a skin card on the skins

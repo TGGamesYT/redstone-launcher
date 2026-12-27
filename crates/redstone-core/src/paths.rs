@@ -86,8 +86,14 @@ pub fn file_url(p: &Path) -> String {
 /// The file a URL from `file_url` (or a file:// one) names.
 pub fn path_from_file_url(u: &str) -> Option<PathBuf> {
     if u.starts_with("file://") { return url::Url::parse(u).ok()?.to_file_path().ok(); }
-    for base in ["asset://localhost/", "http://asset.localhost/", "https://asset.localhost/"] {
-        if let Some(rest) = u.strip_prefix(base) { return Some(PathBuf::from(urlencoding::decode(rest).ok()?.into_owned())); }
+    // A `?` or `#` in the path itself is always encoded by `file_url`, so a
+    // bare one starts a query (a cache-buster) that is not part of the name.
+    let configured = FILE_URL_BASE.get().map(|s| s.as_str());
+    for base in ["asset://localhost/", "http://asset.localhost/", "https://asset.localhost/"].into_iter().chain(configured) {
+        if let Some(rest) = u.strip_prefix(base) {
+            let rest = rest.split(['?', '#']).next().unwrap_or(rest);
+            return Some(PathBuf::from(urlencoding::decode(rest).ok()?.into_owned()));
+        }
     }
     None
 }
