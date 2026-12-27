@@ -41,7 +41,7 @@ window.GAME_ARGS = [
   { flag: 'graphicsBackend', value: ['default', 'opengl', 'vulkan'], added: '26.2 Snapshot 2', desc: 'Which graphics API the game draws with.' },
   { flag: 'vulkanValidation', added: '26.2 Snapshot 1', desc: 'Reports Vulkan errors instead of ignoring them, and names the GPU calls for debugging.' },
   { flag: 'renderDebugLabels', added: '1.21.5 (25w09a)', removed: '26.4.1-rc1', desc: 'Names the GPU calls so they can be told apart in a graphics debugger.' },
-  { flag: 'jfrProfile', added: 'by 1.19.4', desc: 'Starts profiling with JDK Flight Recorder as the game launches.' },
+  { flag: 'jfrProfile', added: '1.19.4 or earlier', desc: 'Starts profiling with JDK Flight Recorder as the game launches.' },
   { flag: 'tracy', added: '1.21.2 (24w37a)', desc: 'Starts profiling with Tracy as the game launches.' },
   { flag: 'tracyNoImages', added: '1.21.2 (24w37a)', desc: "With --tracy: no frame images in Tracy's timeline." },
   { flag: 'offlineDeveloperMode', added: '1.21.9 (25w31a)', desc: 'Starts in offline developer mode.' },
@@ -49,7 +49,7 @@ window.GAME_ARGS = [
   { flag: 'server', value: 'text', hint: 'host', added: '1.6.1 (13w16a)', removed: '1.20 (23w14a)', desc: 'Joins this server once the game has started: what --quickPlayMultiplayer replaced. The launcher uses it itself to join a server on those versions.' },
   { flag: 'port', value: 'number', hint: '25565', added: '1.6.1 (13w16a)', removed: '1.20 (23w14a)', desc: "The port of the server --server joins." },
   { flag: 'dataPackDir', value: 'text', hint: 'folder', added: '1.16-pre1', removed: '21w14a', desc: 'Accepted and ignored: did nothing.' },
-  { flag: 'tweakClass', value: 'text', hint: 'class', added: 'launch wrapper (1.5.2 and before)', desc: 'A class that changes the game as it starts (a launch wrapper tweaker), for versions that start through the launch wrapper.' },
+  { flag: 'tweakClass', value: 'text', hint: 'class', versionsText: 'launch wrapper versions (1.5.2 and before)', desc: 'A class that changes the game as it starts (a launch wrapper tweaker), for versions that start through the launch wrapper.' },
   // ── What the launcher sets itself ─────────────────────────────────────
   { flag: 'username', launcher: true, added: '1.6.1 (13w16a)', desc: "The player's name: from the account you play with. It has to match the account for multiplayer." },
   { flag: 'uuid', launcher: true, added: '1.7.2 (13w36a)', desc: "The player's id: from the account." },
