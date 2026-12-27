@@ -1375,7 +1375,7 @@
           </section>
         </div>
       </div>
-      <div class="ipx-foot modal-actions"><span class="ipx-hint"></span><button id="ipCropCancel" class="ipx-ghost">Cancel</button><button id="ipCropOk" class="ipx-primary">Use this</button></div>
+      <div class="ipx-foot modal-actions"><span class="ipx-hint"></span><button id="ipCropCancel" class="ipx-ghost">Cancel</button><button id="ipCropEdit" class="ipx-ghost" title="Draw on it, as in a paint program"><i class="material-icons" style="font-size:16px;vertical-align:middle;">brush</i> Edit</button><button id="ipCropOk" class="ipx-primary">Use this</button></div>
     </div>`;
     document.body.appendChild(ov);
 
@@ -1672,6 +1672,18 @@
     ov.addEventListener('mousedown', e => { if (e.target === ov) close(null); });
     ov.querySelector('#ipCropOk').onclick = () => {
       try { close(cv.toDataURL('image/png')); } catch { close(null); }
+    };
+    // The last step: the framed icon opened in a paint editor (paint-editor.js)
+    // to draw on by hand; what it gives back is the icon.
+    ov.querySelector('#ipCropEdit').onclick = async () => {
+      let url;
+      try { url = cv.toDataURL('image/png'); } catch { return; }
+      if (!window.PaintEditor) {
+        await new Promise((res) => { const s = document.createElement('script'); s.src = 'paint-editor.js'; s.onload = res; s.onerror = res; document.head.appendChild(s); });
+      }
+      if (!window.PaintEditor) return;
+      const edited = await window.PaintEditor.open(url, { title: 'Edit the icon' });
+      if (edited) close(edited);
     };
   }
   function ensureStyle() {

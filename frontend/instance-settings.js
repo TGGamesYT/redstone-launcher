@@ -362,6 +362,8 @@
       args.oninput = () => { st.launchArgs = args.value; };
       form.appendChild(field(server ? 'Extra Java arguments' : 'Custom JVM arguments', args,
         'Added to the ones the launcher passes. Leave it empty for none.'));
+      // Every Java argument there is, with what it does (arg-picker.js).
+      if (window.ArgPicker) window.ArgPicker.attach(args, 'jvm', (v) => { st.launchArgs = v; });
       if (!server) {
         const pair = document.createElement('div');
         pair.className = 'pair';

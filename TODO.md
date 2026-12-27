@@ -9,6 +9,20 @@ started.
 
 ---
 
+## 0. Round 140
+
+- [x] **The argument picker on each instance's (and server's) own Java arguments.** The picker moved out of the Settings
+  page into its own script (arg-picker.js), so any argument box can have one: an instance's settings (Java tab), a
+  server's, and the older forms of both, as well as Settings > Game. It opens over the dialog it is in and writes into
+  that box. Checked: in an instance's settings, adding -Xss2M put it in the instance's arguments.
+- [x] **Draw on an icon: a paint editor at the end of making one.** "Frame the icon", the last step, has an Edit button
+  that opens the framed icon in a paint editor: pencil (hard pixels, on a grid of 1, 2, 4, 8 or 16-pixel cells for pixel
+  art), brush, eraser, fill (with how close a colour has to be), colour picker (or Alt-click), line, rectangle and
+  ellipse (outlined or filled; Shift for squares, circles and 45° lines); colour, opacity, the dye palette and the
+  colours used last; undo and redo; flip and clear; zoom with the wheel, move with Space or the middle button, a pixel
+  grid when zoomed in; keys for each tool. What it gives back is the icon. Checked through the real flow: a stroke
+  drawn in the editor is in the icon that comes out.
+
 ## 0. Round 138
 
 - [x] **When each argument was added and removed, from the wiki too.** Read from the page's History table: the first
