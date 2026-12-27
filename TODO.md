@@ -9,6 +9,16 @@ started.
 
 ---
 
+## 0. Round 137
+
+- [x] **Settings: a Game tab, with the window size, and the launch arguments moved there.** How every instance is
+  run, in one place: the memory sliders and "verify game files" (moved from Advanced), the game window's size and
+  starting fullscreen (new; handed to the game as its own `--width`/`--height`/`--fullscreen`), the Java to use
+  (Automatic or one picked, checked to run; used where it suits the version, as before), and Java and game arguments
+  for every instance (new; an instance's own Java arguments come after). The same tab as the Tauri edition's. The page
+  was checked in a browser against the Tauri backend (it saves each value); the Electron launch with a window size
+  was not run here.
+
 ## 0. Round 133
 
 - [x] **A server made from a modpack instance re-downloads its mods, says only "Setting the server up — Downloading N…", and opens empty.**

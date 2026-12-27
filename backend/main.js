@@ -2099,6 +2099,20 @@ ipcMain.handle('get-settings', () => {
   return { ...DEFAULT_SETTINGS, ...settings.store };
 });
 
+// Settings > Game: a Java program to run the game with, checked to run.
+ipcMain.handle('game:pickJava', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const r = await dialog.showOpenDialog(win, { title: "The Java to run Minecraft with", properties: ["openFile"] });
+  if (r.canceled || !r.filePaths[0]) return { cancelled: true };
+  const p = r.filePaths[0];
+  return await new Promise((resolve) => {
+    execFile(p, ["-version"], { timeout: 15000, windowsHide: true }, (err, _out, errOut) => {
+      if (err) resolve({ error: `${p} is not a Java that runs` });
+      else resolve({ path: p, version: String(errOut || "").split(/\r?\n/)[0] || "" });
+    });
+  });
+});
+
 ipcMain.handle('get-setting', (event, key) => {
   return settings.get(key, DEFAULT_SETTINGS[key]);
 });
@@ -4858,7 +4872,9 @@ async function launchProfileCore({ profileId, playerId, quickplaybool, quickplay
 
     // Per-instance custom JVM args (Instance Settings → Java & Launch), plus any
     // extra args baked into a desktop shortcut for this launch.
-    const extraArgs = [(profileForRam.launchArgs || ""), (shortcutArgs || "")]
+    // Settings > Game's Java arguments for every instance come first; the
+    // instance's own after them (later ones win).
+    const extraArgs = [settings.get("jvmArgs", ""), (profileForRam.launchArgs || ""), (shortcutArgs || "")]
       .join(" ").trim();
     const customArgs = extraArgs ? extraArgs.split(/\s+/).filter(Boolean) : [];
     // Java agents the instance came with (a Prism instance's "+agents" --
@@ -4876,6 +4892,12 @@ async function launchProfileCore({ profileId, playerId, quickplaybool, quickplay
       const port = m && m[2] ? m[2] : "25565";
       customLaunchArgs = ["--server", host, "--port", port];
     }
+    // Settings > Game: game arguments for every instance, and the window.
+    const gameArgs = String(settings.get("gameArgs", "") || "").trim();
+    if (gameArgs) customLaunchArgs.push(...gameArgs.split(/\s+/).filter(Boolean));
+    const gw = Number(settings.get("gameWidth", 0)) || 0, gh = Number(settings.get("gameHeight", 0)) || 0;
+    const gameWindow = settings.get("gameFullscreen", false) === true ? { fullscreen: true }
+      : (gw > 0 && gh > 0 ? { width: Math.round(gw), height: Math.round(gh) } : null);
 
     // Offline accounts can't upload a skin to Mojang, so their chosen skin is
     // applied as a resource pack overriding the vanilla player textures. This is
@@ -4901,7 +4923,7 @@ async function launchProfileCore({ profileId, playerId, quickplaybool, quickplay
       loader: profile.loader, gameVersion: profile.version, loaderVersion: profile.loaderVersion || "",
       rootPath: rootDir, auth, memory: { max: maxRam, min: minRam }, javaPath,
       assetRoot: path.join(dataDir, 'assets'), quickPlay: quickplay,
-      customArgs, customLaunchArgs, name: profile.name,
+      customArgs, customLaunchArgs, name: profile.name, window: gameWindow,
       verifyFiles: settings.get("verifyGameFiles", true) !== false,
     }, run);
 

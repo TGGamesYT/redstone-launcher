@@ -728,6 +728,9 @@
 
     <div class="section-switcher tabstrip">
       <button data-section="general">⚙️</button>
+      <!-- How the game is run, for every instance (an instance's own
+           settings come on top). -->
+      <button data-section="game" id="game-section-btn" title="Game">🎮</button>
       <button data-section="theme">🎨</button>
       <button data-section="advanced">🛠️</button>
       <button data-section="suggest" title="Suggest something">📝</button>
@@ -1149,21 +1152,6 @@
     <div class="section settings-scrolly" id="advanced" style="display: none;" data-fit-height>
       <h3>Advanced</h3>
 
-      <label>RAM for Instances (MB)</label>
-      <br><br>
-      <div id="ram-instances-slider" style="margin-right: 40%;"></div>
-      <br>
-      <div class="slider-value" id="ram-instances-value"></div>
-      <br><br><br><br>
-      <label>RAM for Servers (MB)</label>
-      <br><br>
-      <div id="ram-servers-slider" style="margin-right: 40%;"></div>
-      <br>
-      <div class="slider-value" id="ram-servers-value"></div>
-      <br><br><br>
-
-      <label class="setting-toggle"
-        data-tip="Checks the game's files against Mojang's checksums before every launch. Off launches instances faster, but the game might crash because of a damaged or incomplete file that was not verified."><input type="checkbox" id="verify-game-files"> Verify game files before launching</label>
 
       <!-- Which relay carries a shared world. Only shown to an admin: for
            everybody else it is the launcher's decision, not a knob, and
@@ -1234,6 +1222,57 @@
         <button type="button" id="plugins-docs">How to write one</button>
       </div>
       <div id="plugins-list"></div>
+    </div>
+
+    <!-- === Game: how every instance is run === -->
+    <div class="section settings-scrolly" id="game" style="display: none;" data-fit-height>
+      <h3 style="margin-top: 30px;">Game</h3>
+      <p class="game-hint">How every instance is run. What an instance sets for itself (its memory, its arguments) comes on top.</p>
+
+      <label>RAM for Instances (MB)</label>
+      <br><br>
+      <div id="ram-instances-slider" class="ram-slider" style="margin-right: 40%;"></div>
+      <br>
+      <div class="slider-value" id="ram-instances-value"></div>
+      <br><br><br><br>
+      <label>RAM for Servers (MB)</label>
+      <br><br>
+      <div id="ram-servers-slider" class="ram-slider" style="margin-right: 40%;"></div>
+      <br>
+      <div class="slider-value" id="ram-servers-value"></div>
+      <br><br><br>
+
+      <label class="setting-toggle"
+        data-tip="Checks the game's files against Mojang's checksums before every launch. Off launches instances faster, but the game might crash because of a damaged or incomplete file that was not verified."><input type="checkbox" id="verify-game-files"> Verify game files before launching</label>
+
+      <div class="desktop-only">
+        <h3 style="margin-top: 30px;">Window</h3>
+        <div class="game-row">
+          <input type="number" id="game-width" min="0" placeholder="Width" class="game-num"> ×
+          <input type="number" id="game-height" min="0" placeholder="Height" class="game-num">
+          <button type="button" id="game-size-reset" class="game-btn" title="The game's own size">Game's own</button>
+        </div>
+        <p class="game-hint">The size the game's window opens at. Empty: the game's own (854 × 480).</p>
+        <label class="setting-toggle" data-tip="Opens the game fullscreen. F11 in game switches back."><input type="checkbox" id="game-fullscreen"> Start fullscreen</label>
+
+        <h3 style="margin-top: 30px;">Java</h3>
+        <div class="game-row">
+          <input type="text" id="game-java" placeholder="Automatic: the right Java for each version" class="game-text" readonly>
+          <button type="button" id="game-java-pick" class="game-btn">Browse…</button>
+          <button type="button" id="game-java-auto" class="game-btn">Automatic</button>
+        </div>
+        <p class="game-hint" id="game-java-said">Automatic downloads and uses the Java each Minecraft version needs. A Java of your own is used for every version, so it has to suit all of them.</p>
+      </div>
+
+      <h3 style="margin-top: 30px;">Arguments</h3>
+      <label class="game-label" for="game-jvm-args">Java arguments, for every instance</label>
+      <textarea id="game-jvm-args" class="game-text" rows="2" spellcheck="false" placeholder="-XX:+UseG1GC"></textarea>
+      <div class="desktop-only">
+        <label class="game-label" for="game-game-args">Game arguments, for every instance</label>
+        <textarea id="game-game-args" class="game-text" rows="2" spellcheck="false" placeholder="--demo"></textarea>
+      </div>
+      <p class="game-hint">Memory goes in the sliders above, not here. An instance's own Java arguments are in its settings.</p>
+
     </div>
 
     <!-- === Suggestions === -->
@@ -4334,6 +4373,7 @@
       .then(v => { const el = document.getElementById('appVersion'); if (el && v) el.textContent = v; })
       .catch(() => { const el = document.getElementById('appVersion'); if (el) el.textContent = 'unknown'; });
   </script>
+  <script src="game-settings.js"></script>
 </body>
 
 </html>

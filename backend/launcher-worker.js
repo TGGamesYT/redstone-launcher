@@ -825,6 +825,8 @@ async function runLaunch(cfg) {
   const extraJvm = [...loaderJvm, ...errorFile, ...(cfg.customArgs || [])];
   if (extraJvm.length) opts.customArgs = extraJvm;
   if (cfg.customLaunchArgs && cfg.customLaunchArgs.length) opts.customLaunchArgs = cfg.customLaunchArgs;
+  // The game window (Settings > Game): a size, or fullscreen.
+  if (cfg.window) opts.window = cfg.window;
 
   // ── A launch that has stopped getting anywhere ────────────────────────────
   //
