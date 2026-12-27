@@ -9,6 +9,19 @@ started.
 
 ---
 
+## 0. Round 138
+
+- [x] **A picker for game arguments, with what each one does.** "Add an argument…" under Settings > Game's game
+  arguments lists every argument the game accepts, searchable, each with what it does and which versions have it;
+  a pick goes into the box with its value (a number, text, or one of the choices) and can be changed or removed
+  there. The list is the game's own, read from its start-up code in 1.8.9, 1.12.2, 1.16.5, 1.19.4, 1.20.1, 1.20.4,
+  1.21.4 and 26.4.1 (40 arguments; --server/--port went after 1.19, --graphicsBackend opengl/vulkan came in 26.x);
+  the ones the launcher sets itself (account, folders, version) are shown but cannot be added. The descriptions are
+  the launcher's own: the Minecraft wiki does not document these (its client.json page only names a few). Every
+  version ignores an argument it does not know (checked in the code: it says "Completely ignored arguments").
+- [x] **"Continue playing" left a hole in the middle.** Its cards are a fixed width and were spread apart to fill the
+  row, so two that fitted sat at the edges with the gap between them. They now start from the left.
+
 ## 0. Round 137
 
 - [x] **Settings: a Game tab, with the window size, and the launch arguments moved there.** How every instance is
