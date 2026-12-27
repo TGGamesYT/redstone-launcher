@@ -86,7 +86,25 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             json!({ "images": images.into_iter().filter(|i| seen.insert(s(&i["url"]))).collect::<Vec<_>>() })
         }
         "icon:dataUrl" => {
-            let Some(p) = ours(b, &s(&o["filePath"])) else { return Ok(Some(Value::Null)) };
+            let src = s(&o["filePath"]);
+            // A picture from the internet (the wiki's banners and panoramas, a
+            // mod's icon or gallery): the page can show it but not read it back,
+            // so framing it gave a canvas that would not export. Fetched here
+            // and handed over as data.
+            // Checked after the launcher's own files: on Windows their
+            // addresses (http://asset.localhost/...) start with http too.
+            if ours(b, &src).is_none() && (src.starts_with("https://") || src.starts_with("http://")) {
+                let Ok(r) = crate::http::CLIENT.get(&src).send().await else { return Ok(Some(Value::Null)) };
+                if !r.status().is_success() { return Ok(Some(Value::Null)) }
+                let mime = r.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").split(';').next().unwrap_or("").trim().to_string();
+                let Ok(buf) = r.bytes().await else { return Ok(Some(Value::Null)) };
+                if buf.len() > 16 * 1024 * 1024 { return Ok(Some(Value::Null)) }
+                let mime = if mime.starts_with("image/") { mime } else {
+                    match image::guess_format(&buf) { Ok(image::ImageFormat::Jpeg) => "image/jpeg".into(), Ok(image::ImageFormat::WebP) => "image/webp".into(), Ok(image::ImageFormat::Gif) => "image/gif".into(), Ok(image::ImageFormat::Png) => "image/png".into(), _ => return Ok(Some(Value::Null)) }
+                };
+                return Ok(Some(json!(format!("data:{mime};base64,{}", b64().encode(&buf)))));
+            }
+            let Some(p) = ours(b, &src) else { return Ok(Some(Value::Null)) };
             match std::fs::read(&p) {
                 Ok(buf) if buf.len() <= 4 * 1024 * 1024 => {
                     let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();

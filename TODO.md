@@ -18,6 +18,11 @@ started.
   backend before they are framed (file addresses with a cache-buster on the end included), and Edit or Use this
   says what went wrong instead of doing nothing. Checked with a saved icon served from another origin: before, Edit
   did nothing; after, the editor opened on it.
+  The message then showed the real case: "Tainted canvases may not be exported" on a picture from the INTERNET (the
+  wiki's banners and panoramas, a mod's icon or gallery), which the page may show but not read. Those are now
+  downloaded by the backend and handed over as data too (the launcher's own files are checked first, because on
+  Windows their addresses start with http as well). Checked with a picture from another server that sends no
+  permission to read it: the editor opens on it.
 
 ## 0. Round 141 (tauri branch)
 
