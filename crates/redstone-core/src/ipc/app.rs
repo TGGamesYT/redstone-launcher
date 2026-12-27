@@ -287,6 +287,11 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
         "plugins:list" => b.plugins.list(),
         // A phone's plugin workers (shell.js): which are running, the code
         // one runs, and what one says, under the plugin its token names.
+        // A Minecraft Wiki page, as the wiki renders it (its API): what the
+        // launcher shows from the wiki, read live -- the argument pickers'
+        // list and descriptions (game-settings.js). Kept a day; when the
+        // wiki cannot be reached, the copy kept last.
+        "wiki:page" => wiki_page(b, &s(&o["title"])).await,
         // Settings > Game: a Java program to run the game with, and whether it
         // runs (its `-version`).
         "game:pickJava" => {
@@ -383,5 +388,36 @@ async fn amethyst(b: &Backend, cmd: &'static str, args: Value) -> Value {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => json!({ "error": e }),
         Err(e) => json!({ "error": e.to_string() }),
+    }
+}
+
+/// `{ title, revid, html, fetchedAt, stale? }` for a minecraft.wiki page, or
+/// `{ error }`.
+async fn wiki_page(b: &Backend, title: &str) -> Value {
+    let title = title.trim();
+    if title.is_empty() || title.len() > 200 { return json!({ "error": "No page" }); }
+    let cache = super::icons::cache_file(b, "wiki", title, ".json");
+    let kept: Option<Value> = std::fs::read_to_string(&cache).ok().and_then(|t| serde_json::from_str(&t).ok());
+    let now = crate::profiles::now_ms();
+    if let Some(k) = &kept {
+        if now - k["fetchedAt"].as_i64().unwrap_or(0) < 24 * 60 * 60 * 1000 { return k.clone(); }
+    }
+    let url = format!("https://minecraft.wiki/api.php?action=parse&page={}&prop=text%7Crevid&format=json&formatversion=2&redirects=1", urlencoding::encode(title));
+    let got: anyhow::Result<Value> = async {
+        let v: Value = crate::http::get_json(&url).await?;
+        let p = &v["parse"];
+        let html = p["text"].as_str().ok_or_else(|| anyhow::anyhow!("{}", v["error"]["info"].as_str().unwrap_or("no page")))?;
+        Ok(json!({ "title": p["title"], "revid": p["revid"], "html": html, "fetchedAt": now }))
+    }.await;
+    match got {
+        Ok(v) => {
+            if let Some(d) = cache.parent() { let _ = std::fs::create_dir_all(d); }
+            let _ = std::fs::write(&cache, v.to_string());
+            v
+        }
+        Err(e) => match kept {
+            Some(mut k) => { k["stale"] = json!(true); k }
+            None => json!({ "error": e.to_string() }),
+        },
     }
 }

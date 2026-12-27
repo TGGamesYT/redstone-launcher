@@ -1,8 +1,13 @@
-// Every argument Minecraft: Java Edition takes, for Settings > Game's
-// argument pickers (game-settings.js): the game's own (after the main class)
-// and the Java ones (before it).
+// The launcher's own copy of every argument Minecraft: Java Edition takes,
+// for Settings > Game's argument pickers (game-settings.js): the game's own
+// (after the main class) and the Java ones (before it).
 //
-// From the Minecraft Wiki's "Java Edition client command line arguments"
+// The pickers read the wiki page itself first (wiki:page) and show its list
+// and its descriptions; this fills in what the page's tables do not carry
+// (the choices a value has, when a current argument was added, which the
+// launcher sets itself), and is the whole list when the wiki cannot be read.
+//
+// Taken from the Minecraft Wiki's "Java Edition client command line arguments"
 // (https://minecraft.wiki/w/Java_Edition_client_command_line_arguments,
 // CC BY-NC-SA 3.0): which arguments there are, their values and the versions
 // they were added and removed in. The descriptions are summaries of the
