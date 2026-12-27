@@ -272,6 +272,16 @@ fn boot_script(app: &AppHandle) -> String {
     format!("window.__launcherBoot = {};\n{SHIM}", json!({ "settings": settings, "at": at }))
 }
 
+/// The theme's main colour, darkened: what the window shows before a page has painted.
+#[cfg(desktop)]
+fn theme_dark(settings: &Value) -> Option<tauri::window::Color> {
+    let h = settings["baseColor"].as_str().unwrap_or("#2e7d32").trim_start_matches('#');
+    let h = if h.len() == 3 { h.chars().flat_map(|c| [c, c]).collect::<String>() } else { h.to_string() };
+    if h.len() != 6 { return None; }
+    let v = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok().map(|x| (x as f32 * 0.22) as u8);
+    Some(tauri::window::Color(v(0)?, v(2)?, v(4)?, 255))
+}
+
 fn main_window(app: &AppHandle, page: &str, phone_ui: bool) -> tauri::Result<tauri::WebviewWindow> {
     let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(page.into()));
     // A phone shows the desktop's pages laid out for a phone (frontend/phone.css).
@@ -285,6 +295,10 @@ fn main_window(app: &AppHandle, page: &str, phone_ui: bool) -> tauri::Result<tau
         } else {
             w.title("Redstone Launcher").inner_size(1280.0, 800.0).min_inner_size(900.0, 600.0).decorations(false)
         };
+        // Not white: the window is on screen a moment before the page has
+        // painted anything, and that moment was a white flash. The theme's
+        // own colour, darkened the way the loading screen is.
+        if let Some(c) = app.try_state::<State>().and_then(|s| theme_dark(&s.0.settings())) { w = w.background_color(c); }
     }
     let w = w.build()?;
     // The launcher's own icon (drawn from the theme, app-icon.png) from the

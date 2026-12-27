@@ -148,6 +148,15 @@
   // loaded ahead (warm) -- and the lists are drawn when their data arrives,
   // not when they open, so opening one only shows what is already there.
   const knownHead = new Map();
+  // What the pills showed last time, drawn at once on the next start -- they
+  // used to come up as "Sign in" and "No friends online" and change a moment
+  // later when the answers arrived. Names and ids only: nothing that signs in.
+  const LAST = 'titlePills:last';
+  const lastGet = () => { try { return JSON.parse(localStorage.getItem(LAST) || 'null') || {}; } catch { return {}; } };
+  const lastSet = (patch) => { try { localStorage.setItem(LAST, JSON.stringify(Object.assign(lastGet(), patch))); } catch { /* only costs the next start a moment */ } };
+  const slim = (p) => ({ id: p.id, type: p.type, username: p.username, uuid: p.uuid, auth: p.auth ? { name: p.auth.name, uuid: p.auth.uuid } : undefined });
+  const LAST0 = lastGet();
+  for (const [k, u] of Object.entries(LAST0.heads || {})) if (typeof u === 'string') knownHead.set(k, u);
   const headKey = (o) => [o.offline ? 'off' : 'on', o.playerId == null ? '' : String(o.playerId),
     String(o.uuid || '').replace(/-/g, '').toLowerCase(), String(o.name || '').toLowerCase()].join('|');
   const warmed = new Set();
@@ -156,7 +165,19 @@
     const k = headKey(o);
     if (knownHead.has(k)) return Promise.resolve(knownHead.get(k));
     if (!window.PlayerHead || !window.PlayerHead.url) return Promise.resolve(null);
-    return window.PlayerHead.url(o).then((r) => { const u = r && r.url; if (u) { knownHead.set(k, u); warm(u); } return u || null; }).catch(() => null);
+    return window.PlayerHead.url(o).then((r) => {
+      const u = r && r.url;
+      if (u) {
+        knownHead.set(k, u); warm(u);
+        // The faces of your own accounts are kept for the next start.
+        if (u.length < 30000 && players.some(p => p.id != null && (String(p.id) === String(o.playerId) || String((p.auth && p.auth.uuid) || p.uuid || '').replace(/-/g, '').toLowerCase() === String(o.uuid || '').replace(/-/g, '').toLowerCase()))) {
+          const heads = Object.assign({}, lastGet().heads || {}); heads[k] = u;
+          const keys = Object.keys(heads); while (keys.length > 8) delete heads[keys.shift()];
+          lastSet({ heads });
+        }
+      }
+      return u || null;
+    }).catch(() => null);
   }
   function headInto(img, o) {
     img.style.imageRendering = 'pixelated';
@@ -174,7 +195,7 @@
   // "Add account", which opens the accounts page's own dialog for adding one
   // (add-account.js) over whatever page is showing.
   const acc = pill('account-pill', 'Accounts');
-  let players = [], selected = null;
+  let players = Array.isArray(LAST0.players) ? LAST0.players : [], selected = LAST0.selected ?? null;
 
   function paintAccountPill() {
     const p = players.find(x => String(x.id) === String(selected));
@@ -301,6 +322,7 @@
     try { selected = await ipcRenderer.invoke('get-selected-player'); } catch { }
     paintAccountPill();
     paintAccounts();
+    lastSet({ players: players.map(slim), selected });
   }
   ipcRenderer.on('players-list', (_e, list) => { players = list || []; refreshAccounts(); });
   ipcRenderer.on('players-updated', (_e, list) => { players = list || []; refreshAccounts(); });
@@ -341,11 +363,13 @@
   }
 
   function paintFriendsPill() {
-    if (FR.note) smoothText(fr, 'Friends');
-    else {
-      const n = onlineCount();
-      smoothText(fr, n ? `${n} friend${n === 1 ? '' : 's'} online` : 'No friends online');
-    }
+    // Before the first answer, what it said last time.
+    if (!FR.loaded) { smoothText(fr, LAST0.friendsText || 'Friends'); return; }
+    let t;
+    if (FR.note) t = 'Friends';
+    else { const n = onlineCount(); t = n ? `${n} friend${n === 1 ? '' : 's'} online` : 'No friends online'; }
+    smoothText(fr, t);
+    lastSet({ friendsText: t });
   }
 
   function paintFriends() {
@@ -519,6 +543,7 @@
       if (pr && pr.success) FR.presence = pr.presence || {};
     } finally {
       FR.busy = false;
+      FR.loaded = true;
       paintFriendsPill();
       // Drawn whether or not it is open, so opening it shows it as it is.
       // While it is open and being typed in, the list is left be.

@@ -2638,6 +2638,25 @@
 
   let mounted = false;
   async function mount() {
+    // Held from the very start, before the layout is even asked for. The
+    // page says it is ready 400 ms after it loads unless something holds it,
+    // and on a busy start the layout came back later than that -- so the
+    // loading screen went and the page sat empty for a second or more before
+    // the segments, which hold it themselves, had been drawn at all.
+    // sidebar.js, which owns the loading screen, loads after this is called,
+    // so a hold asked for before it exists is left where it will find it.
+    let held = false;
+    if (window.pageLoading && window.pageLoading.holdIfLoading) held = window.pageLoading.holdIfLoading('home:mount');
+    else { (window.__earlyHolds = window.__earlyHolds || new Set()).add('home:mount'); held = true; }
+    try { await mountInner(); }
+    finally {
+      if (held) {
+        if (window.__earlyHolds) window.__earlyHolds.delete('home:mount');
+        if (window.pageLoading) window.pageLoading.release('home:mount');
+      }
+    }
+  }
+  async function mountInner() {
     ensureStyle();
     if (!document.getElementById('home-edit')) {
       const bar = el('div');

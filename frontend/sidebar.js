@@ -902,6 +902,13 @@ window.pageLoading = {
   },
 };
 
+// Holds asked for by a page's scripts that ran before this file did (the
+// home page mounts first), taken over now so they count.
+if (window.__earlyHolds) {
+  for (const k of window.__earlyHolds) window.pageLoading.hold(k);
+  window.__earlyHolds.clear();
+}
+
 if (document.readyState === 'complete') {
   setTimeout(hideLoadingOverlay, 400);
 } else {
@@ -1216,6 +1223,9 @@ async function createInstanceInfoBar(container) {
     caret.className = "material-icons caret";
     caret.textContent = "expand_more";
     pill.append(dot, pillText, caret);
+    // Said from the start, rather than an empty pill that fills in a moment
+    // after the window opens: a game from the last time is not running now.
+    pillText.textContent = "No running instances";
 
     const progress = document.createElement("div");
     progress.className = "ib-progress";

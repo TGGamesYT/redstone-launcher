@@ -9,6 +9,25 @@ started.
 
 ---
 
+## 0. Round 145 (tauri branch)
+
+- [x] **The launch video: white window, bars over nothing, the loading screen, then an empty page for over a second.**
+  Frame by frame (0.1 s apart): the window was white for half a second, then the bars were drawn over an empty window,
+  then the loading screen came up, and when it went the page under it was still empty for about 1.3 s before the whole
+  home page appeared at once; the title-bar pills said "Sign in" and "No friends online" until the account arrived.
+  What was wrong: the page tells the shell it is ready 400 ms after it loads unless something holds it, and the home
+  page's own hold was asked for before sidebar.js (which owns the holds) had loaded, so it was never counted -- on a
+  busy start the page said "ready" before it had drawn anything. Now:
+  - a hold asked for before sidebar.js loads is kept and taken over when it does, so the home page holds the loading
+    screen from its first line until its segments are drawn;
+  - the shell's loading screen is on in the markup, so the bars never show over an empty window;
+  - the window opens in the theme's colour (darkened), not white;
+  - the account pill, its face and the friends count show what they said last time until the answers arrive (names
+    and ids only are kept, nothing that signs in), and the running pill starts as "No running instances".
+  Checked with every backend call slowed to 0.9 s: before, "ready" at 0.54 s with the page empty until 1.1 s; after,
+  "ready" at 3.6 s with everything drawn, and nothing changing after it shows. Not checked in the real window: the
+  white-flash fix (the window colour) needs the app itself.
+
 ## 0. Round 144 (tauri branch)
 
 - [x] **Things on the home page still arrived after the launcher had opened.** Measured with the backend and the network

@@ -106,6 +106,10 @@
   // Underscored so it is plainly not part of any page's API, and so the
   // command mirroring below leaves it alone.
   window.__shellLoadingUp = loadingUp;
+  // Up from the first paint (it is "on" in the markup): the bars used to be
+  // drawn over an empty window for a moment before anything asked for it.
+  // The same cap as any other time it is up, should the page never say.
+  if (overlay && overlay.classList.contains("on")) { upAt = Date.now(); capTimer = setTimeout(() => loadingDown(true), LOADING_CAP); }
 
   /** Show a page in the frame. */
   function navigate(href) {
