@@ -272,13 +272,17 @@ fn boot_script(app: &AppHandle) -> String {
     format!("window.__launcherBoot = {};\n{SHIM}", json!({ "settings": settings, "at": at }))
 }
 
-/// The theme's main colour, darkened: what the window shows before a page has painted.
+/// What the window shows before a page has painted: the pages' own dark
+/// background, --very-dark (server.css) -- the second colour, at the theme's
+/// brightness, mixed 30% with black. Darker than that read as a black window
+/// and then a different one when the page arrived.
 #[cfg(desktop)]
 fn theme_dark(settings: &Value) -> Option<tauri::window::Color> {
-    let h = settings["baseColor"].as_str().unwrap_or("#2e7d32").trim_start_matches('#');
+    let h = settings["secondaryColor"].as_str().unwrap_or("#2f6f5a").trim_start_matches('#');
     let h = if h.len() == 3 { h.chars().flat_map(|c| [c, c]).collect::<String>() } else { h.to_string() };
     if h.len() != 6 { return None; }
-    let v = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok().map(|x| (x as f32 * 0.22) as u8);
+    let by = settings["themeBrightness"].as_f64().map(|n| 0.5 + n.clamp(0.0, 100.0) / 100.0).unwrap_or(1.0);
+    let v = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok().map(|x| ((x as f64 * by).min(255.0) * 0.3).round() as u8);
     Some(tauri::window::Color(v(0)?, v(2)?, v(4)?, 255))
 }
 

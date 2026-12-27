@@ -9,6 +9,18 @@ started.
 
 ---
 
+## 0. Round 146 (tauri branch)
+
+- [~] **"It seems to reload the page mid-load" (second launch video).** Looked at frame by frame (20 per second around
+  each change, and the change between every pair of frames measured): the window opens, is near-black for 0.45 s,
+  the loading screen comes up and runs without restarting for about 3 s, and the page fades in whole. No second load
+  of the page shows in it. What does look like two loads: the near-black window (the colour picked last round, the
+  first theme colour darkened to 22%) and then the themed loading screen in a clearly different colour. The window
+  now opens in the pages' own dark background, --very-dark (the second colour at the theme's brightness, 30% with
+  black), so it should run straight into the loading screen. Also: a hold asked for while a page is still loading no
+  longer puts the page's own loading screen up under the shell's (it only counts, and passes on its text). If the
+  reload is still there it is something this video does not show; reopen with where in the launch it happens.
+
 ## 0. Round 145 (tauri branch)
 
 - [x] **The launch video: white window, bars over nothing, the loading screen, then an empty page for over a second.**

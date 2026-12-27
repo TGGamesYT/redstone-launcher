@@ -889,8 +889,23 @@ window.pageLoading = {
   // thing is redrawn later on.
   holdIfLoading(key, text) {
     if (_pageSaidReady) return false;
-    window.pageLoading.hold(key, text);
+    window.pageLoading.keep(key, text);
     return true;
+  },
+  // Counted, and nothing more: for a page still loading, whose loading screen
+  // is already up. Going through hold() put the PAGE's own loading screen
+  // back over the shell's -- a second one, centred somewhere else, its
+  // animation from the start -- which looked like the page reloading.
+  keep(key, text) {
+    clearTimeout(_loadHolds.get(key));
+    _loadHolds.set(key, setTimeout(() => window.pageLoading.release(key), LOAD_HOLD_MAX));
+    if (text) {
+      _setLoadText(text);
+      try {
+        const up = window.parent && window.parent !== window && window.parent.__shellLoadingUp;
+        if (typeof up === 'function') up(text);
+      } catch { /* the text is only a nicety */ }
+    }
   },
   // A change WITHIN a page -- the instance list to an instance, and back --
   // which is a page change as far as anyone looking at it is concerned, and
@@ -905,7 +920,7 @@ window.pageLoading = {
 // Holds asked for by a page's scripts that ran before this file did (the
 // home page mounts first), taken over now so they count.
 if (window.__earlyHolds) {
-  for (const k of window.__earlyHolds) window.pageLoading.hold(k);
+  for (const k of window.__earlyHolds) window.pageLoading.keep(k);
   window.__earlyHolds.clear();
 }
 
