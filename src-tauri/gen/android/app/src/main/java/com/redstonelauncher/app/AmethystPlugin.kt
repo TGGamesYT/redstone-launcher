@@ -8,7 +8,9 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.Plugin
 import app.tauri.plugin.JSObject
+import android.provider.DocumentsContract
 import net.kdt.pojavlaunch.Architecture
+import net.kdt.pojavlaunch.CustomControlsActivity
 import net.kdt.pojavlaunch.JMinecraftVersionList
 import net.kdt.pojavlaunch.multirt.MultiRTUtils
 import net.kdt.pojavlaunch.MainActivity
@@ -50,6 +52,19 @@ class LaunchArgs {
 @InvokeArg
 class OpenPathArgs {
     var path: String = ""
+}
+
+@InvokeArg
+class PrefArgs {
+    var key: String = ""
+    var type: String = ""
+    var value: Any? = null
+}
+
+@InvokeArg
+class ActionArgs {
+    var name: String = ""
+    var path: String? = null
 }
 
 @InvokeArg
@@ -102,6 +117,73 @@ class AmethystPlugin(private val activity: Activity) : Plugin(activity) {
         val a = invoke.parseArgs(OpenPathArgs::class.java)
         try {
             Tools.openPath(activity, File(a.path), false)
+            invoke.resolve()
+        } catch (e: Throwable) {
+            invoke.reject(e.message ?: e.toString())
+        }
+    }
+
+    /** Amethyst's settings, for the launcher's Settings page (AmethystSettings.kt). */
+    @Command
+    fun prefs(invoke: Invoke) {
+        Thread {
+            try {
+                invoke.resolve(AmethystSettings.describe(activity))
+            } catch (e: Throwable) {
+                invoke.reject(e.message ?: e.toString())
+            }
+        }.start()
+    }
+
+    @Command
+    fun setPref(invoke: Invoke) {
+        val a = invoke.parseArgs(PrefArgs::class.java)
+        try {
+            AmethystSettings.set(activity.applicationContext, a.key, a.type, a.value)
+            invoke.resolve()
+        } catch (e: Throwable) {
+            invoke.reject(e.message ?: e.toString())
+        }
+    }
+
+    /**
+     * What Amethyst's own launcher has buttons for: editing the on-screen
+     * controls, importing a layout, sharing the game's log, and running a
+     * .jar (a mod installer) on its Java with a screen of its own.
+     */
+    @Command
+    fun action(invoke: Invoke) {
+        val a = invoke.parseArgs(ActionArgs::class.java)
+        try {
+            val ctx = activity.applicationContext
+            LauncherPreferences.loadPreferences(ctx)
+            when (a.name) {
+                "editControls" -> activity.startActivity(Intent(activity, CustomControlsActivity::class.java))
+                "importControls" -> {
+                    val src = File(a.path ?: throw IllegalArgumentException("No file"))
+                    val dir = File(Tools.CTRLMAP_PATH).also { it.mkdirs() }
+                    var name = src.nameWithoutExtension.replace(Regex("[^A-Za-z0-9 _.-]"), "_").ifBlank { "layout" }
+                    var dest = File(dir, "$name.json")
+                    var n = 2
+                    while (dest.exists()) { dest = File(dir, "$name ($n).json"); n++ }
+                    src.copyTo(dest)
+                    invoke.resolve(JSObject().put("path", dest.absolutePath))
+                    return
+                }
+                "shareLog" -> {
+                    val log = File(Tools.DIR_GAME_HOME, "latestlog.txt")
+                    if (!log.isFile) throw IllegalStateException("No game has been played yet")
+                    Tools.shareLog(activity)
+                }
+                "runJar" -> {
+                    val jar = File(a.path ?: throw IllegalArgumentException("No file"))
+                    prepare()
+                    val uri = DocumentsContract.buildDocumentUri(activity.getString(net.kdt.pojavlaunch.R.string.storageProviderAuthorities), jar.absolutePath)
+                    Tools.launchModInstaller(activity, uri)
+                }
+                "openGameFolder" -> Tools.openPath(activity, File(Tools.DIR_GAME_HOME), false)
+                else -> throw IllegalArgumentException("Unknown action ${a.name}")
+            }
             invoke.resolve()
         } catch (e: Throwable) {
             invoke.reject(e.message ?: e.toString())
@@ -219,6 +301,8 @@ class AmethystPlugin(private val activity: Activity) : Plugin(activity) {
         p.lastVersionId = a.versionId
         p.gameDir = a.gameDirRel
         if (a.javaArgs.isNotBlank()) p.javaArgs = a.javaArgs
+        // The renderer chosen in the launcher's settings; none: Amethyst picks.
+        p.pojavRendererName = LauncherPreferences.DEFAULT_PREF.getString(AmethystSettings.RENDERER, "")?.ifBlank { null }
         LauncherProfiles.mainProfileJson.profiles["redstone"] = p
         LauncherProfiles.write()
         val prefs = LauncherPreferences.DEFAULT_PREF.edit()

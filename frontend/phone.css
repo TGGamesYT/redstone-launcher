@@ -52,7 +52,7 @@ html.phone .sidebar {
   padding: 0 4px env(safe-area-inset-bottom, 0px) !important;
   box-sizing: border-box;
   flex-direction: row !important;
-  justify-content: space-around !important;
+  justify-content: space-evenly !important;
   align-items: center !important;
   gap: 0 !important;
   overflow: visible;
@@ -62,15 +62,28 @@ html.phone .sidebar .menu {
 }
 html.phone .sidebar .menu.middle,
 html.phone .sidebar #update { display: none !important; }
+/* Every place the same 44px circle, evenly spaced. Home to Servers are a
+   link around their circle, Skins and Settings a circle around their link
+   (shell.html): stretching the outer element made those two ovals. */
 html.phone .sidebar .menu > a,
 html.phone .sidebar .menu > li {
-  flex: 1 1 0;
+  flex: 0 0 44px !important;
   display: flex;
   justify-content: center;
   margin: 0 !important;
 }
 html.phone .sidebar li { margin: 0 !important; }
-html.phone .sidebar .menu li { width: 44px; height: 44px; }
+html.phone .sidebar .menu li {
+  width: 44px !important; height: 44px !important;
+  min-width: 44px; max-width: 44px; padding: 0 !important;
+  box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50% !important;
+}
+html.phone .sidebar .menu li > a {
+  width: 100%; height: 100%;
+  display: flex; align-items: center; justify-content: center;
+}
 /* The names beside the icons are tooltips on the desktop; there is no
    hovering here. (The mod browser's site logo is a span too, and stays.) */
 html.phone .sidebar li > span:not(.provider-icon) { display: none !important; }
@@ -162,3 +175,18 @@ html.phone #filterRow:not(.open) { display: none !important; }
 html.phone #filterToggle { position: relative; }
 html.phone #filterToggle.open { background: var(--accent-color, #e53935); }
 html.phone #filterToggle.set::after { content: ""; position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-color, #e53935); box-shadow: 0 0 0 2px var(--menu-bg); }
+
+/* Settings > Game: what the phone does not use (Amethyst runs the game:
+   its own window, its own Java, its own game command line). */
+html.phone #game .desktop-only { display: none !important; }
+
+/* Settings: its section tabs and undo/redo in one row that scrolls rather
+   than wraps, and the memory sliders the width of the screen. */
+html.phone .section-switcher { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; }
+html.phone .section-switcher::-webkit-scrollbar { display: none; }
+html.phone .section-switcher button { flex: 1 0 auto !important; min-width: 44px; padding-left: 8px !important; padding-right: 8px !important; }
+html.phone .section-switcher button.switcher-tool { flex: 0 0 36px !important; min-width: 36px; }
+html.phone .ram-slider { margin-right: 12px !important; margin-left: 12px !important; }
+/* The version line sits in the corner over the sections; on a phone they
+   end with room for it, so it covers nothing. */
+html.phone .section.settings-scrolly { padding-bottom: 40px !important; box-sizing: border-box; }

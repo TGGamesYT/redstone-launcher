@@ -146,8 +146,32 @@
     });
   }
 
+  // The theme to open in: this page's cache of the settings, or the copy the
+  // app hands every page as it opens (Tauri: window.__launcherBoot), whichever
+  // is newer. The cache alone was not enough: the app starts fast enough that
+  // a cache missing or not yet written showed the default theme for a moment
+  // until the real settings arrived. Every write of the cache is stamped,
+  // so a theme changed since the window opened still wins over its copy.
+  try {
+    if (!Storage.prototype.__rlStamped) {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) {
+        set.call(this, k, v);
+        if (k === 'launcherTheme') { try { set.call(this, 'launcherThemeAt', String(Date.now())); } catch { /* full */ } }
+      };
+      Storage.prototype.__rlStamped = true;
+    }
+  } catch { /* no storage */ }
   let cached = {};
-  try { cached = JSON.parse(localStorage.getItem('launcherTheme') || '{}') || {}; } catch { return; }
+  try { cached = JSON.parse(localStorage.getItem('launcherTheme') || '{}') || {}; } catch { cached = {}; }
+  try {
+    let boot = window.__launcherBoot;
+    if (!boot) { try { boot = window.top.__launcherBoot; } catch { /* another origin */ } }
+    let at = 0;
+    try { at = Number(localStorage.getItem('launcherThemeAt')) || 0; } catch { /* none */ }
+    if (boot && boot.settings && typeof boot.settings === 'object' && Number(boot.at) > at) cached = boot.settings;
+  } catch { /* the cache, then */ }
+  window.__bootTheme = cached;
   const root = document.documentElement;
   const set = (k, v) => { if (v != null) root.style.setProperty(k, v); };
 

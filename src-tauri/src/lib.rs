@@ -119,6 +119,12 @@ impl redstone_core::ui::Ui for TauriUi {
         let _ = major;
         None
     }
+    fn amethyst(&self, cmd: &str, args: &Value) -> Result<Value, String> {
+        #[cfg(target_os = "android")]
+        if let Some(h) = self.0.try_state::<android::Handle>() { return h.amethyst(cmd, args); }
+        let _ = (cmd, args);
+        Err("Not on this system".into())
+    }
     fn servers_attached(&self, count: usize) {
         #[cfg(target_os = "android")]
         if let Some(h) = self.0.try_state::<android::Handle>() { h.servers_attached(count); }
@@ -192,7 +198,7 @@ impl redstone_core::ui::Ui for TauriUi {
                 let sticky: serde_json::Map<String, Value> = spec.sticky.iter().cloned().collect();
                 w = w.decorations(false)
                     .initialization_script_for_all_frames(&format!("window.__ipcSticky = {};", Value::Object(sticky)))
-                    .initialization_script_for_all_frames(SHIM);
+                    .initialization_script_for_all_frames(&boot_script(&self.0));
             }
             return w.build().is_ok();
         }
@@ -256,11 +262,21 @@ impl redstone_core::ui::Ui for TauriUi {
 
 /// The launcher's window, showing `page` (also made again when the launcher
 /// is started while it runs with its window closed and a game still going).
+/// What each page is started with: the Electron shim, and the settings as
+/// they are now, so a page opens in the user's theme straight away
+/// (theme-boot.js). Its own cache, written by a page as the theme changes, is
+/// used instead when it is newer -- this copy is as old as the window.
+fn boot_script(app: &AppHandle) -> String {
+    let settings = app.try_state::<State>().map(|s| s.0.settings()).unwrap_or(Value::Null);
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    format!("window.__launcherBoot = {};\n{SHIM}", json!({ "settings": settings, "at": at }))
+}
+
 fn main_window(app: &AppHandle, page: &str, phone_ui: bool) -> tauri::Result<tauri::WebviewWindow> {
     let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(page.into()));
     // A phone shows the desktop's pages laid out for a phone (frontend/phone.css).
     if phone_ui { w = w.initialization_script_for_all_frames("window.__redstonePhone = true;"); }
-    w = w.initialization_script_for_all_frames(SHIM);
+    w = w.initialization_script_for_all_frames(&boot_script(app));
     #[cfg(desktop)]
     {
         // The pages draw their own title bar, as they did in Electron.
@@ -307,7 +323,7 @@ fn headless_launch(app: &AppHandle, b: Arc<Backend>, link: &str) {
         .title("Starting Minecraft").inner_size(400.0, 150.0).resizable(false).decorations(false).transparent(true)
         .always_on_top(true).center()
         .initialization_script_for_all_frames(&format!("window.__ipcSticky = {sticky};"))
-        .initialization_script_for_all_frames(SHIM)
+        .initialization_script_for_all_frames(&boot_script(app))
         .build();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -475,7 +491,7 @@ pub fn run() {
                     if args.get(i + 1).map(String::as_str) != Some(ADMIN_PASSWORD) { eprintln!("Invalid admin password"); std::process::exit(1); }
                     WebviewWindowBuilder::new(app, "admin", WebviewUrl::App("admin.html".into()))
                         .title("Redstone admin").inner_size(1100.0, 760.0).decorations(false)
-                        .initialization_script_for_all_frames(SHIM).build()?;
+                        .initialization_script_for_all_frames(&boot_script(app.handle())).build()?;
                     return Ok(());
                 }
                 // Started from an instance's desktop shortcut: the game, no window.

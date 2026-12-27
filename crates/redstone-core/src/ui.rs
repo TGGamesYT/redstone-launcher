@@ -31,6 +31,9 @@ pub trait Ui: Send + Sync {
     /// How many servers run as this app's own programs: a phone keeps the
     /// app alive (a notification) while there are any.
     fn servers_attached(&self, _count: usize) {}
+    /// Amethyst, on a phone: its settings (`prefs`, `setPref`) and what its
+    /// launcher has buttons for (`action`). See AmethystSettings.kt.
+    fn amethyst(&self, _cmd: &str, _args: &serde_json::Value) -> Result<serde_json::Value, String> { Err("Not on this system".into()) }
     fn pin_shortcut(&self, _id: &str, _label: &str, _link: &str, _png: Option<&[u8]>) -> Result<(), String> { Err("Not on this system".into()) }
     /// A folder or file in the system's file manager / default app.
     fn open_path(&self, path: &std::path::Path) -> bool;

@@ -9,6 +9,36 @@ started.
 
 ---
 
+## 0. Round 137 (tauri branch)
+
+- [x] **Phone: the bottom bar's tabs were different sizes.** Home to Servers are a link around their circle, Skins and
+  Settings a circle around their link (shell.html); the rule that spread the places out stretched the outer element,
+  which made those two ovals. Every place is now the same 44px circle, evenly spaced. Also on the phone: the settings
+  tabs and undo/redo stay on one row (it wrapped), the memory sliders span the screen (a desktop margin squeezed
+  them), and the version line no longer covers the end of a settings section.
+- [x] **Phone: laid out like Amethyst's own launcher, with every feature.** The home page has Amethyst's buttons
+  (edit the controls, run a .jar, share the game's log, the game folder, the game's settings) above its segments, and
+  at the bottom the instance to play (chosen from a sheet, remembered) with an edit button and a big Play button; the
+  rest of the launcher stays one tap away in the bottom bar.
+- [x] **Amethyst's settings on the phone: the renderer, the controls and the rest.** Settings has a Game tab. On the
+  phone it carries Amethyst's own settings, read from Amethyst's settings screens as they are (video, renderer,
+  controls, gyroscope, gamepad, miscellaneous, experimental: switches, choices, sliders with the defaults Amethyst
+  works out), saved where Amethyst reads them, so a new option in Amethyst turns up without a change here. Above
+  them the renderer (Automatic, or any Amethyst can use on this phone; given to the game at launch) and the control
+  layout, with buttons to edit the controls (Amethyst's editor) and import a layout.
+- [x] **The Game tab on the desktop too, with the window size, and the launch arguments moved there.** How every
+  instance is run, in one place: the memory sliders and "verify game files" (moved from Advanced), the game window's
+  size and starting fullscreen (new; through the version file's own option where it has one, `--width`/`--height`
+  otherwise), the Java to use (Automatic or one picked, checked to run), and Java and game arguments for every
+  instance (new; an instance's own come after). The phone shows the memory and the Java arguments there; Amethyst
+  has its own window and Java.
+- [x] **The default theme for a moment when the launcher starts.** Pages open in the theme from a copy of the
+  settings they keep themselves, and the app starts fast enough that a copy missing or not written yet (the
+  webview keeps it lazily) showed the default theme until the real settings arrived. Each window now hands its pages
+  the settings as they are when it opens, before any of their code runs, and the page's own copy is used only when
+  it is newer (the theme changed since). Checked in a browser with the backend never answering: no copy, an old
+  copy, a newer copy and no handed-over settings each open in the right colours.
+
 ## 0. Round 136 (tauri branch): the phone
 
 "Phone can skip dev stuff and auto update, but it can have shortcuts, widgets like the home page's segments, the

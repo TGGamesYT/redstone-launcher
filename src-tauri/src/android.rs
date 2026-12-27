@@ -103,6 +103,12 @@ impl Handle {
         works.then_some(cmd)
     }
 
+    /// Amethyst's settings and buttons (AmethystPlugin.kt: prefs, setPref, action).
+    pub fn amethyst(&self, cmd: &str, args: &Value) -> Result<Value, String> {
+        if !matches!(cmd, "prefs" | "setPref" | "action") { return Err(format!("unknown {cmd}")); }
+        self.0.run_mobile_plugin::<Value>(cmd, args.clone()).map_err(|e| e.to_string())
+    }
+
     /// Servers running as the app's own programs: kept alive by a notification while there are any.
     pub fn servers_attached(&self, count: usize) {
         if let Err(e) = self.0.run_mobile_plugin::<Value>("keepServers", json!({ "count": count })) { eprintln!("[servers] {e}"); }

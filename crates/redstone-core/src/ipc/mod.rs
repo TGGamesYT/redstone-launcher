@@ -500,18 +500,27 @@ impl Backend {
         let opts = Options {
             ram_min_mb: num(&profile["ramMin"]).or(num(&settings["ramInstancesMin"])).unwrap_or(2048),
             ram_max_mb: num(&profile["ramMax"]).or(num(&settings["ramInstancesMax"])).unwrap_or(4096),
-            custom_java: settings["customJavaPath"].as_str().map(String::from),
+            custom_java: settings["customJavaPath"].as_str().filter(|c| !c.is_empty()).map(String::from),
             verify: settings["verifyGameFiles"].as_bool() != Some(false),
             quick_play: quick,
             extra_jvm: {
-                // Java agents an imported Prism instance brought with it come first.
+                // Java agents an imported Prism instance brought with it come
+                // first, then Settings > Game's arguments for every instance,
+                // then the instance's own (later ones win).
                 let me = self.clone();
                 let mut v = crate::imports::java_agent_args(&p.data, &profile, move |l| me.log(id, l)).await;
+                v.extend(settings["jvmArgs"].as_str().unwrap_or("").split_whitespace().map(String::from));
                 v.extend(profile["launchArgs"].as_str().unwrap_or("").split_whitespace().map(String::from));
                 // Extra arguments a desktop shortcut carries for this launch.
                 v.extend(o["shortcutArgs"].as_str().unwrap_or("").split_whitespace().map(String::from));
                 v
             },
+            extra_game: settings["gameArgs"].as_str().unwrap_or("").split_whitespace().map(String::from).collect(),
+            window: match (num(&settings["gameWidth"]), num(&settings["gameHeight"])) {
+                (Some(w), Some(h)) if w > 0 && h > 0 => Some((w as u32, h as u32)),
+                _ => None,
+            },
+            fullscreen: settings["gameFullscreen"].as_bool() == Some(true),
             files_only: self.handoff.is_some(),
         };
         let run = self.runs.begin(id);

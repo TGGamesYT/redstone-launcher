@@ -287,6 +287,44 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
         "plugins:list" => b.plugins.list(),
         // A phone's plugin workers (shell.js): which are running, the code
         // one runs, and what one says, under the plugin its token names.
+        // Settings > Game: a Java program to run the game with, and whether it
+        // runs (its `-version`).
+        "game:pickJava" => {
+            let ui = b.ui.clone();
+            let picked = tokio::task::spawn_blocking(move || ui.pick("The Java to run Minecraft with", &[], false, false)).await.unwrap_or_default();
+            match picked.into_iter().next() {
+                None => json!({ "cancelled": true }),
+                Some(p) => {
+                    let out = tokio::process::Command::new(&p).arg("-version").output().await;
+                    match out {
+                        Ok(o) if o.status.success() => {
+                            let said = String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or("").to_string();
+                            json!({ "path": p, "version": said })
+                        }
+                        _ => json!({ "error": format!("{} is not a Java that runs", p.display()) }),
+                    }
+                }
+            }
+        }
+        // Amethyst's settings and buttons, on a phone (frontend/amethyst-settings.js).
+        "amethyst:settings" => amethyst(b, "prefs", json!({})).await,
+        "amethyst:set" => amethyst(b, "setPref", json!({ "key": o["key"], "type": o["type"], "value": o["value"] })).await,
+        "amethyst:action" => {
+            let name = s(&o["name"]);
+            // A file first, for the two that need one: picked here, so it is
+            // a path the app can read.
+            let path = match name.as_str() {
+                "importControls" | "runJar" => {
+                    let (what, ext) = if name == "runJar" { ("Run a .jar", "jar") } else { ("Import a control layout", "json") };
+                    let ui = b.ui.clone();
+                    let f = vec![crate::ui::Filter { name: what.into(), extensions: vec![ext.into()] }];
+                    let picked = tokio::task::spawn_blocking(move || ui.pick(what, &f, false, false)).await.unwrap_or_default();
+                    match picked.into_iter().next() { Some(p) => Some(p), None => return Ok(Some(json!({ "cancelled": true }))) }
+                }
+                _ => None,
+            };
+            amethyst(b, "action", json!({ "name": name, "path": path })).await
+        }
         "plugins:hosts" if b.mobile => json!(b.plugins.hosts().into_iter().map(|(_, t)| t).collect::<Vec<_>>()),
         "plugins:workerSource" if b.mobile => match b.plugins.token_owner(&s(&o["token"])).and_then(|id| b.plugins.wrapped_script(&id)) {
             Some(code) => json!({ "code": format!("{}\n{}", crate::plugins::WORKER_SHIM_JS, code) }),
@@ -334,4 +372,16 @@ pub fn send(b: &Arc<Backend>, ch: &str, a: &[Value]) -> bool {
         _ => return false,
     }
     true
+}
+
+/// A call to Amethyst (a phone only), off the async threads: Ok({...}) or
+/// {"error": why}.
+async fn amethyst(b: &Backend, cmd: &'static str, args: Value) -> Value {
+    if !b.mobile { return json!({ "error": "Only on a phone" }); }
+    let ui = b.ui.clone();
+    match tokio::task::spawn_blocking(move || ui.amethyst(cmd, &args)).await {
+        Ok(Ok(v)) => v,
+        Ok(Err(e)) => json!({ "error": e }),
+        Err(e) => json!({ "error": e.to_string() }),
+    }
 }

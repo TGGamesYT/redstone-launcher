@@ -381,7 +381,8 @@ function applyTheme(settings) {
 // Theming must never be able to take the page down with it: a corrupt cache or a
 // failed IPC should still leave the rest of the sidebar working.
 let cachedTheme = {};
-try { cachedTheme = JSON.parse(localStorage.getItem('launcherTheme') || '{}') || {}; } catch { cachedTheme = {}; }
+// What theme-boot.js chose (the newer of the cache and the app's copy).
+try { cachedTheme = window.__bootTheme || JSON.parse(localStorage.getItem('launcherTheme') || '{}') || {}; } catch { cachedTheme = {}; }
 try { applyTheme(cachedTheme); } catch (e) { console.warn('cached theme failed to apply', e); }
 
 // A theme changed somewhere else in the launcher.

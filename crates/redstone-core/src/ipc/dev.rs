@@ -255,7 +255,7 @@ async fn project_java(b: &Backend, root: &Path, label: &(dyn Fn(String) + Send +
         return Ok((java, home, major, true));
     }
     label(format!("[INFO] Getting Java {major} ready for this project…"));
-    let custom = b.settings()["customJavaPath"].as_str().map(String::from);
+    let custom = b.settings()["customJavaPath"].as_str().filter(|c| !c.is_empty()).map(String::from);
     let java = crate::java::jdk(&b.paths.runtimes(), major, custom.as_deref()).await.map_err(|e| anyhow!("Java {major} is needed for this project and could not be prepared: {e}"))?;
     let home = crate::java::home_of(&java);
     Ok((java, home, major, false))

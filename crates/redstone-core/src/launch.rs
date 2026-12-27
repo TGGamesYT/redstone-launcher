@@ -26,6 +26,11 @@ pub struct Options {
     /// `{ type: "multiplayer" | "singleplayer", identifier }`
     pub quick_play: Option<Value>,
     pub extra_jvm: Vec<String>,
+    /// Arguments added to the game's own, after them.
+    pub extra_game: Vec<String>,
+    /// The game window's size (Settings > Game); None: the game's own.
+    pub window: Option<(u32, u32)>,
+    pub fullscreen: bool,
     /// Only make the files ready: the phone hands the game to Amethyst,
     /// which brings its own Java and natives and builds its own command line.
     pub files_only: bool,
@@ -111,6 +116,11 @@ pub fn build_args(v: &Value, version_id: &str, cp: &[PathBuf], game_dir: &Path, 
     vars.insert("launcher_name", "redstone-launcher".into());
     vars.insert("launcher_version", crate::VERSION.into());
     let mut features: Vec<&str> = vec![];
+    if let Some((w, h)) = o.window {
+        features.push("has_custom_resolution");
+        vars.insert("resolution_width", w.to_string());
+        vars.insert("resolution_height", h.to_string());
+    }
     if let Some(q) = &o.quick_play {
         let id = q["identifier"].as_str().unwrap_or("").to_string();
         match q["type"].as_str() {
@@ -147,6 +157,13 @@ pub fn build_args(v: &Value, version_id: &str, cp: &[PathBuf], game_dir: &Path, 
     } else if let Some(s) = v["minecraftArguments"].as_str() {
         args.extend(s.split_whitespace().map(|a| subst(a, &vars)));
     }
+    // The window size: a version file that knows the feature has put it in
+    // already; an older one is told the way the old launcher did.
+    if let Some((w, h)) = o.window {
+        if !args.iter().any(|a| a == "--width") { args.extend(["--width".into(), w.to_string(), "--height".into(), h.to_string()]); }
+    }
+    if o.fullscreen && !args.iter().any(|a| a == "--fullscreen") { args.push("--fullscreen".into()); }
+    args.extend(o.extra_game.iter().cloned());
     // Joining a server the classic way (--server/--port), as before 1.20:
     // asked for as "legacy", or a multiplayer join on a version too old to
     // have Quick Play.
@@ -353,6 +370,19 @@ mod tests {
         let c = build_args(&modern, "1.16.5", &[], Path::new("/g"), Path::new("/as"), "1", Path::new("/n"), Path::new("/l"), &auth, &o2);
         assert_eq!(&c[c.len() - 4..], &["--server", "[::1]", "--port", "25599"]);
         assert!(!c.iter().any(|x| x == "--quickPlayMultiplayer"));
+        // Settings > Game: the window size through the version file's own
+        // feature where it has one, by hand where it has not; fullscreen and
+        // the extra game arguments last.
+        let with_res = json!({ "mainClass": "M", "arguments": { "jvm": [], "game": ["--username", "${auth_player_name}",
+            { "rules": [{ "action": "allow", "features": { "has_custom_resolution": true } }], "value": ["--width", "${resolution_width}", "--height", "${resolution_height}"] }] } });
+        let o3 = Options { window: Some((1280, 720)), fullscreen: true, extra_game: vec!["--foo".into()], ..Default::default() };
+        let d = build_args(&with_res, "1.21.4", &[], Path::new("/g"), Path::new("/as"), "1", Path::new("/n"), Path::new("/l"), &auth, &o3);
+        assert_eq!(&d[d.len() - 6..], &["--width", "1280", "--height", "720", "--fullscreen", "--foo"]);
+        assert_eq!(d.iter().filter(|x| *x == "--width").count(), 1);
+        let e = build_args(&legacy, "1.5.2", &[], Path::new("/g"), Path::new("/as"), "pre-1.6", Path::new("/n"), Path::new("/l"), &auth, &o3);
+        assert_eq!(&e[e.len() - 6..], &["--width", "1280", "--height", "720", "--fullscreen", "--foo"]);
+        let f = build_args(&with_res, "1.21.4", &[], Path::new("/g"), Path::new("/as"), "1", Path::new("/n"), Path::new("/l"), &auth, &Options::default());
+        assert!(!f.iter().any(|x| x == "--width" || x == "--fullscreen"));
     }
     #[test]
     fn xml_log_lines_read_as_text() {
