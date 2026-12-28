@@ -125,7 +125,15 @@
       /* One line, whatever the tool: a bar that wrapped to two lines for some
          tools moved the picture down under the pointer when the tool changed. */
       .pe-opts { display: flex; align-items: center; gap: 12px; padding: 8px 12px; height: 50px; flex: none; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
-        scrollbar-width: thin; border-bottom: 1px solid var(--border-dark, #111); }
+        scrollbar-width: none; border-bottom: 1px solid var(--border-dark, #111); }
+      /* Scrolls sideways when the tool has more options than fit (the wheel
+         works on it), without a bar of its own: a white one appeared under
+         the fill tool's options. */
+      .pe-opts::-webkit-scrollbar { display: none; height: 0; }
+      /* More off to the side: that edge fades, so it reads as "there is more". */
+      .pe-opts.more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
+      .pe-opts.more-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); }
+      .pe-opts.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
       .pe-opts > * { flex: none; }
       .pe-opt { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
       .pe-opt input[type=range] { width: 110px; margin: 0; }
@@ -894,6 +902,18 @@
 
       // ── the tool options bar ──
       const optsEl = $('peOpts');
+      const edges = () => {
+        optsEl.classList.toggle('more-l', optsEl.scrollLeft > 2);
+        optsEl.classList.toggle('more-r', optsEl.scrollLeft + optsEl.clientWidth < optsEl.scrollWidth - 2);
+      };
+      optsEl.addEventListener('scroll', edges);
+      new ResizeObserver(edges).observe(optsEl);
+      // The wheel scrolls it sideways when there is more than fits.
+      optsEl.addEventListener('wheel', (e) => {
+        if (optsEl.scrollWidth <= optsEl.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+        if (e.target && e.target.type === 'range') return;
+        optsEl.scrollLeft += e.deltaY; e.preventDefault();
+      }, { passive: false });
       function seg(label, items, get, set, tip) {
         const w = document.createElement('div'); w.className = 'pe-opt'; if (tip) w.title = tip;
         if (label) { const s = document.createElement('span'); s.textContent = label; w.appendChild(s); }
@@ -925,16 +945,16 @@
       function renderOpts() {
         optsEl.innerHTML = ''; sizeSlider = null;
         const t = tool;
-        if (SIZED.has(t)) sizeSlider = slider('Size', 1, t === 'pencil' || t === 'texture' || SHAPES.has(t) ? 32 : 128, () => O.sizes[t], v => { O.sizes[t] = v; }, v => v + (O.cell > 1 && (t === 'pencil' || t === 'texture') ? '×' + O.cell : 'px'), '[ and ] change it');
+        if (SIZED.has(t)) sizeSlider = slider('Size', 1, t === 'pencil' || t === 'texture' || SHAPES.has(t) ? 32 : 128, () => O.sizes[t], v => { O.sizes[t] = v; peekSize(); }, v => v + (O.cell > 1 && (t === 'pencil' || t === 'texture') ? '×' + O.cell : 'px'), '[ and ] change it');
         if (t === 'pencil' || t === 'texture' || (t === 'eraser' && !O.eraserSoft) || (t === 'line' && !O.smooth)) {
           seg('', [['round', '', 'circle', 'Round'], ['square', '', 'square', 'Square']], () => O.shape, v => { O.shape = v; });
         }
         if (t === 'pencil' || t === 'texture' || t === 'spray' || t === 'eraser' || SHAPES.has(t)) {
-          seg('Pixel', [[1, '1'], [2, '2'], [4, '4'], [8, '8'], [16, '16']], () => O.cell, v => { O.cell = v; renderOpts(); },
+          seg('Pixel', [[1, '1'], [2, '2'], [4, '4'], [8, '8'], [16, '16']], () => O.cell, v => { O.cell = v; renderOpts(); peekSize(); },
             'Paint in cells of this many pixels: blocky strokes for pixel art. The grid follows it.');
         }
         if (t === 'eraser') seg('', [[false, 'Hard'], [true, 'Soft']], () => O.eraserSoft, v => { O.eraserSoft = v; renderOpts(); });
-        if (t === 'brush' || t === 'shade' || (t === 'eraser' && O.eraserSoft)) slider('Hardness', 0, 100, () => O.hardness, v => { O.hardness = v; }, v => v + '%');
+        if (t === 'brush' || t === 'shade' || (t === 'eraser' && O.eraserSoft)) slider('Hardness', 0, 100, () => O.hardness, v => { O.hardness = v; peekSize(); }, v => v + '%');
         if (t === 'texture') slider('Noise', 0, 60, () => O.noise, v => { O.noise = v; noiseCache = null; });
         if (t === 'spray') slider('Density', 1, 100, () => O.density, v => { O.density = v; });
         if (t === 'shade') slider('Strength', 1, 100, () => O.shadeAmt, v => { O.shadeAmt = v; }, v => v + '%', 'Shift darkens instead');
@@ -972,6 +992,7 @@
           toggle('', () => O.mirrorX, v => { O.mirrorX = v; }, 'Mirror left and right', 'swap_horiz');
           toggle('', () => O.mirrorY, v => { O.mirrorY = v; }, 'Mirror top and bottom', 'swap_vert');
         }
+        requestAnimationFrame(edges);
         if (!optsEl.children.length) { const s = document.createElement('span'); s.style.opacity = '.6'; s.textContent = TOOLS.find(x => x.id === t).tip; optsEl.appendChild(s); }
       }
 
@@ -1010,7 +1031,8 @@
       // The brush under the pointer, as Paint shows it: the very pixels a
       // click would colour, filled in the colour it would put down (the
       // eraser's are shown clear), mirrored with the painting.
-      function footprint(t) {
+      function footprint(t, at) {
+        at = at || hover;
         const n = O.sizes[t] || 1;
         const hard = t === 'pencil' || t === 'texture' || (t === 'eraser' && !O.eraserSoft) || (SHAPES.has(t) && !O.smooth);
         if (!hard) return { soft: true, d: n };
@@ -1018,7 +1040,7 @@
         const round = (O.shape === 'round' && t !== 'rect' && t !== 'ellipse') && n > 2;
         const rows = round ? hardRows(n) : Array(n).fill(n);
         // The cells it covers, as a little mask, so its outline is its real shape.
-        const L = (Math.floor(hover[0] / c) - off) * c, T = (Math.floor(hover[1] / c) - off) * c;
+        const L = (Math.floor(at[0] / c) - off) * c, T = (Math.floor(at[1] / c) - off) * c;
         const cells = rows.map(w => { const a = Math.floor((n - w) / 2); return [a, a + w]; });
         return { soft: false, L, T, c, n, cells };
       }
@@ -1036,11 +1058,32 @@
         }
         return { fill: p, line: o };
       }
+      // Changing the size shows the brush in the middle of the view, at the
+      // new size, for a moment -- as Paint does -- since the pointer is on the
+      // slider and not over the picture.
+      let sizePeek = 0, sizePeekT = 0;
+      function peekSize() {
+        sizePeek = Date.now() + 900;
+        clearTimeout(sizePeekT);
+        sizePeekT = setTimeout(redraw, 950);
+        redraw();
+      }
       function drawCursor() {
-        if (!hover || pan || pinch || drag || selDraft) return;
+        if (pan || pinch || drag || selDraft) return;
         if (stroke && (stroke.shape || stroke.tool === 'gradient')) return;
         const t = altPick ? 'picker' : tool;
         if (!SIZED.has(t)) return;
+        let at = hover, peeking = false;
+        if (Date.now() < sizePeek) {
+          const r = stage.getBoundingClientRect();
+          at = [(r.width / 2 - panX) / zoom, (r.height / 2 - panY) / zoom];
+          peeking = true;
+        }
+        if (!at) return;
+        const hover0 = hover; hover = at;      // footPath and the circle read it
+        try { drawCursorAt(t, peeking); } finally { hover = hover0; }
+      }
+      function drawCursorAt(t, peeking) {
         const k = dpr(), f = footprint(t);
         const colour = t === 'eraser' ? null : t === 'shade' ? 'rgba(255,255,255,.35)' : rgb2hex(prim);
         const mirrors = [[false, false]];
@@ -1065,6 +1108,19 @@
           }
         }
         vc.restore();
+        if (peeking) {
+          // Its size, under it.
+          const n = O.sizes[t] || 1, hard = !f.soft;
+          const label = hard && O.cell > 1 ? `${n} × ${O.cell}px` : `${n}px`;
+          const ext = (hard ? n * O.cell : n) * zoom / 2;
+          const sx = panX + hover[0] * zoom, sy = panY + hover[1] * zoom + Math.max(10, ext) + 16;
+          vc.save(); vc.setTransform(k, 0, 0, k, 0, 0);
+          vc.font = 'bold 13px sans-serif'; vc.textAlign = 'center'; vc.textBaseline = 'middle';
+          const w = vc.measureText(label).width + 14;
+          vc.fillStyle = 'rgba(0,0,0,.65)'; vc.fillRect(sx - w / 2, sy - 11, w, 22);
+          vc.fillStyle = '#fff'; vc.fillText(label, sx, sy);
+          vc.restore();
+        }
       }
       // The system pointer is hidden over the picture once the brush itself is
       // big enough on screen to point with, as in Paint.
@@ -1577,7 +1633,9 @@
         if (k === '[' || k === ']') {
           if (!SIZED.has(tool)) return;
           stop(); const v = O.sizes[tool], d = v < 10 ? 1 : v < 40 ? 2 : 5;
-          O.sizes[tool] = clamp(v + (k === ']' ? d : -d), 1, sizeSlider ? +sizeSlider.max : 128); saveOpts(); renderOpts(); redraw(); return;
+          O.sizes[tool] = clamp(v + (k === ']' ? d : -d), 1, sizeSlider ? +sizeSlider.max : 128); saveOpts(); renderOpts();
+          if (hover) redraw(); else peekSize();       // over the picture the brush under the pointer already shows it
+          return;
         }
         if (k === 'x') { stop(); swap(); return; }
         if (k === '+' || k === '=') { stop(); $('peZIn').click(); return; }
