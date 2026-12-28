@@ -9,6 +9,16 @@ started.
 
 ---
 
+## 0. Round 145
+
+- [x] **Paint editor: changing the size showed nothing; a white scroll bar under the fill tool's options.** The brush
+  only showed under the pointer, and while the size slider is being dragged the pointer is on the slider. Now any
+  change of size (the slider, [ and ], the pixel cells, the hardness) shows the brush in the middle of the view at the
+  new size, with its size under it, for a moment -- as Paint does. The options bar had the browser's own scroll bar
+  for the tools with more options than fit (the fill tool's); it scrolls without one now (the wheel works on it), and
+  the edge with more beyond it fades out. Checked: dragging the size slider showed a 4 px round brush and "4px" in
+  the middle; the fill tool's bar has no scroll bar and its right edge fades.
+
 ## 0. Round 144
 
 - [x] **The argument builder's top went under the title bar.** Its overlay covered the whole window and centred the
