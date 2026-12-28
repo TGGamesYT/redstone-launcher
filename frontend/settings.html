@@ -70,7 +70,11 @@
        rise in quickly from most of the way there. */
     .section {
       display: none;
-      background: color-mix(in srgb, var(--secondary-color) 70%, black);
+      /* The page's own background shows through, as it does on every other
+         page. This was a panel of its own colour -- the second colour at 70%,
+         brighter than anything else in the launcher -- covering the theme's
+         background, so the settings looked like a different app. */
+      background: transparent;
       /* All four sides. The top used to be left off because the switcher sat
          directly on it and spanned the same width; the switcher is only as
          wide as its tabs now, so without this the panel had a gap along most
@@ -78,7 +82,6 @@
       border: 1px solid var(--border-dark);
       border-radius: var(--border-radius);
       padding: 30px 40px;
-      box-shadow: inset 0 0 15px rgba(0, 0, 0, 0.4);
     }
 
     .section.just-shown > * {

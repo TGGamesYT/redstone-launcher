@@ -2176,6 +2176,11 @@ body.app-offline [data-needs-net] {
   box-shadow: none;
 }
 .tabstrip.tabstrip > button.active { opacity: 1; font-weight: bold; background: none; }
+/* No shadow at rest either. The page's blanket button rule gives every
+   button one, and on a tab -- which has no background of its own -- that
+   showed as a dark smudge around each one that went away on hover, the only
+   state that turned it off. The strip itself has the shadow; its tabs don't. */
+.tabstrip.tabstrip > button { box-shadow: none; }
 
 /* The fallback, for before tabstrip.js has measured anything. */
 .tabstrip.tabstrip:not(.measured) > button.active { background: var(--base-color); }
