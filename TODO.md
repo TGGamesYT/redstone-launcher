@@ -9,6 +9,17 @@ started.
 
 ---
 
+## 0. Round 146
+
+- [x] **The settings page's background was its own colour, not the page's.** Its panel was painted with the second
+  theme colour at 70% (brighter than anything else in the launcher) and an inner shadow, covering the theme's
+  background that every other page shows. It is see-through now, with only its outline. Checked against the
+  instances page: the same background shows through both.
+- [x] **Dark smudges around the settings tabs, gone on hover.** The launcher's blanket button style gives every button
+  a drop shadow; a tab has no background of its own, so it showed as darkening around each one, and only the hover
+  rule turned it off. Tabs in a strip have no shadow at rest now (server.css, so every strip, not only settings).
+  Checked: box-shadow none on the settings tabs and on the instance page's tabs.
+
 ## 0. Round 145
 
 - [x] **Paint editor: changing the size showed nothing; a white scroll bar under the fill tool's options.** The brush
