@@ -20,6 +20,12 @@ started.
   rule turned it off. Tabs in a strip have no shadow at rest now (server.css, so every strip, not only settings).
   Checked: box-shadow none on the settings tabs and on the instance page's tabs.
 
+- [x] **Clicking a left-bar button while hovering it: the loading screen hid its name.** The hover label reaches past
+  the bar's edge into the content area, and the loading screen (the shell's at 9000, a page's own at 10000) is drawn
+  above the bar (8000) there. While the pointer is on the bar it now sits above both, so the label of what was just
+  clicked stays; the bar itself was never covered, so nothing else changes. Every button on the bar, not only the
+  instances. Checked: with the loading screen up, the hovered instance's label shows over it.
+
 ## 0. Round 148 (tauri branch)
 
 - [x] **Paint editor: changing the size showed nothing; a white scroll bar under the fill tool's options.** The brush
