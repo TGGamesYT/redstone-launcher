@@ -1154,6 +1154,16 @@ textarea::placeholder {
   z-index: 8000;
 }
 
+/* While the pointer is on the bar, above the loading screen too (the
+   shell's is 9000, a page's own 10000). Clicking a button starts a page
+   change, and the loading screen came up over the hover label -- which
+   reaches past the bar's edge into the content area -- and hid the name of
+   the thing just clicked. The bar itself was never under it, so this only
+   ever lifts the label. */
+.sidebar:hover {
+  z-index: 10001;
+}
+
 .sidebar .menu {
   list-style: none;
   padding: 0;
