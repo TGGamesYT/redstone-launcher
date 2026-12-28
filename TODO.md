@@ -9,6 +9,14 @@ started.
 
 ---
 
+## 0. Round 147 (tauri branch)
+
+- [x] **The argument builder's top went under the title bar.** Its overlay covered the whole window and centred the
+  card in it, but the launcher's bars are drawn over the page, so a tall card's top was under the title bar -- the
+  same thing the paint editor had. It now covers only the space between the bars (--bar-top / --bar-left /
+  --bar-bottom, as the other dialogs do). The instance chooser and the "needs an account" prompt were made the same
+  way and are fixed with it. Checked: the overlay starts at 38 px down and 70 px across, below the title bar.
+
 ## 0. Round 146 (tauri branch)
 
 - [~] **"It seems to reload the page mid-load" (second launch video).** Looked at frame by frame (20 per second around
