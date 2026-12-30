@@ -73,9 +73,9 @@
       .ob-pop button.ob-skip:hover { opacity:1; background:none; }
 
       /* ── the import window, and the welcome / finished cards ── */
-      /* Stops where the chrome starts (38px top bar, 70px sidebar), its corner
+      /* Covers the content area only (--content-inset in server.css), its corner
          rounded to follow the joint between the two bars. */
-      .imp-overlay { position:fixed; inset:38px 0 0 70px; display:flex; align-items:center; justify-content:center;
+      .imp-overlay { position:fixed; inset: var(--content-inset); display:flex; align-items:center; justify-content:center;
         background:rgba(0,0,0,0.5); backdrop-filter:blur(8px); z-index:7900;
         border-top-left-radius:var(--border-radius, 8px); animation:impFade 0.25s ease both; }
       .imp-overlay.closing { animation:impFadeOut 0.2s ease both; }

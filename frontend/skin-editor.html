@@ -204,7 +204,7 @@
     /* Inset to the CONTENT area (past the title bar and sidebar) so dialogs are
        centred on what you're looking at, not on the whole window. Nothing is
        painted here, so the inset costs no seam. */
-    .ed-modal-overlay { position: fixed; inset: 44px 0 0 70px; background: transparent; display: none; align-items: center; justify-content: center; z-index: 3000; }
+    .ed-modal-overlay { position: fixed; inset: calc(var(--bar-top) + 6px) 0 var(--bar-bottom) var(--bar-left); background: transparent; display: none; align-items: center; justify-content: center; z-index: 3000; }
     .ed-modal-overlay.active { display: flex; }
     .ed-modal { background: linear-gradient(135deg, var(--third-color), color-mix(in srgb, var(--third-color) 80%, black)); border: 2px solid var(--border-dark); border-radius: var(--border-radius); padding: 18px; width: 420px; max-width: 92%; max-height: 88vh; overflow: auto; box-shadow: 0 18px 60px rgba(0,0,0,0.7), 0 0 0 1px rgba(0,0,0,0.35); }
     /* When the image importer is opened as its own mode (from the "Convert an

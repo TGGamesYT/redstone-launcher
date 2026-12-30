@@ -11834,6 +11834,18 @@ ipcMain.handle("schematics:reveal", async (event, { profileId, rel } = {}) => {
   if (p && fs.existsSync(p)) shell.showItemInFolder(p);
 });
 
+// A file or folder of an instance or a server -- a mod, a pack, a world, a
+// screenshot -- shown selected in the system's file manager. Only something
+// inside that instance's (or server's) own folder.
+ipcMain.handle("content:reveal", async (event, { owner, id, rel } = {}) => {
+  const root = owner === "server" ? serverRoot(id) : instanceRoot(id);
+  const full = path.resolve(root, String(rel || ""));
+  const inside = full === path.resolve(root) || full.startsWith(path.resolve(root) + path.sep);
+  if (!inside || !fs.existsSync(full)) return { success: false, error: "That file is not there any more" };
+  shell.showItemInFolder(full);
+  return { success: true };
+});
+
 ipcMain.handle("check-instance-tab", async (event, { profileId, tab }) => {
   const basePath = path.join(instanceRoot(profileId), tab);
   if (!fs.existsSync(basePath)) return false;

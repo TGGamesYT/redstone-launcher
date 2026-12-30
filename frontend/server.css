@@ -12,6 +12,40 @@
   font-style: normal;
 }
 
+/* ── The launcher's layout ───────────────────────────────────────────────
+   One description of where the content area is, so nothing else has to know.
+
+   The window is a title bar along the top, a sidebar down the left (on a
+   phone: a compact bar on top and a tab bar along the bottom -- phone.css)
+   and the content area in what is left. Inside the launcher the shell owns
+   the bars and the page lives in a frame that IS the content area (shell.html
+   #view), so a framed page has no bars to allow for: all three are 0 there,
+   and the page's own (0,0) is the content area's corner.
+
+   A page opened on its own (the welcome pages, a window of its own) still
+   draws its bars, at these sizes.
+
+   Anything that should cover the content area -- a dialog's backdrop, a
+   panel over the page -- uses --content-inset, or the .content-cover class,
+   rather than spelling out the bar sizes itself. */
+:root {
+  --bar-top: 38px;
+  --bar-left: 70px;
+  --bar-bottom: 0px;
+  --content-inset: var(--bar-top) 0 var(--bar-bottom) var(--bar-left);
+}
+/* Twice the class so it outranks phone.css, which sizes the bars on
+   html.phone and loads after this sheet. */
+html.in-shell.in-shell {
+  --bar-top: 0px;
+  --bar-left: 0px;
+  --bar-bottom: 0px;
+}
+.content-cover {
+  position: fixed;
+  inset: var(--content-inset);
+}
+
 :root {
   --base-color: #b30c0c;
   --secondary-color: #ff4d4d;
@@ -410,10 +444,7 @@
   position: fixed;
   /* Only cover the content area — the toolbar (top 38px) and sidebar (left
      70px) stay sharp AND clickable while a modal is open. */
-  top: 38px;
-  left: 70px;
-  right: 0;
-  bottom: 0;
+  inset: var(--content-inset);
   background: rgba(0, 0, 0, 0.6);
   display: none;
   justify-content: center;
@@ -574,10 +605,7 @@
 .loading-overlay {
   position: fixed;
   /* Cover only the content area, not the fixed toolbar/sidebar. */
-  top: 38px;
-  left: 70px;
-  right: 0;
-  bottom: 0;
+  inset: var(--content-inset);
   background: linear-gradient(135deg, var(--very-dark) 0%, color-mix(in srgb, var(--secondary-color) 40%, black) 100%);
   display: flex;
   /* The background the launcher is actually wearing, not a stand-in for it.
@@ -726,6 +754,14 @@ html {
       var(--very-dark) 100%);
 }
 
+/* The band of the title bar's colour across the top is what showed through
+   the rounded corner a page cut out of itself, joining the two bars. In the
+   shell the frame is the content area and is rounded itself, so a framed page
+   is the page's colour all the way up. */
+html.in-shell {
+  background: var(--very-dark);
+}
+
 /* A colour, a gradient, a picture or a tiled block face -- all four arrive as
    one background-image, so one rule paints them. `fixed` keeps a picture still
    while a page scrolls, and keeps a tile grid from sliding about.
@@ -855,9 +891,9 @@ body {
   background: transparent;
   color: var(--text-color);
   overflow: hidden;
-  margin-left: 70px;
+  margin-left: var(--bar-left);
   padding-left: 20px;
-  margin-top: 38px;
+  margin-top: var(--bar-top);
   border-top: 3px var(--toolbar-bg);
   border-left: 3px var(--toolbar-bg);
   border-top-left-radius: var(--border-radius);
@@ -873,6 +909,12 @@ html:not(.custom-bg) body {
   background: var(--very-dark);
 }
 
+/* In the shell the frame is the content area and is itself rounded; the
+   page's body fills it square. */
+html.in-shell body {
+  border-top-left-radius: 0;
+}
+
 /* The notch where the top bar meets the side bar.
    With the app's own panel it is free: <html> paints its top tenth in the
    toolbar's colour, and the bit of that showing through the rounded corner
@@ -886,8 +928,8 @@ html.custom-bg::before,
 #shell-notch {
   content: "";
   position: fixed;
-  left: 70px;
-  top: 38px;
+  left: var(--bar-left);
+  top: var(--bar-top);
   width: var(--border-radius);
   height: var(--border-radius);
   background: radial-gradient(circle at 100% 100%,
@@ -975,7 +1017,7 @@ textarea::placeholder {
   top: 0;
   left: 0;
   right: 0;
-  height: 38px;
+  height: var(--bar-top);
   background: linear-gradient(90deg, var(--toolbar-bg) 0%, color-mix(in srgb, var(--toolbar-bg) 85%, black) 100%);
   display: flex;
   align-items: center;
@@ -993,7 +1035,7 @@ textarea::placeholder {
 #toolbar::after {
   content: "";
   position: absolute;
-  left: 70px;
+  left: var(--bar-left);
   right: 0;
   top: 100%;
   height: 8px;
@@ -1135,10 +1177,10 @@ textarea::placeholder {
 }
 .sidebar {
   position: fixed;
-  top: 38px;
+  top: var(--bar-top);
   left: 0;
-  width: 70px;
-  height: calc(100vh - 38px);
+  width: var(--bar-left);
+  height: calc(100vh - var(--bar-top));
   background: var(--sidebar-bg);
   display: flex;
   flex-direction: column;
@@ -1305,8 +1347,8 @@ textarea::placeholder {
 
 main,
 .content {
-  margin-top: 38px;
-  margin-left: 70px;
+  margin-top: var(--bar-top);
+  margin-left: var(--bar-left);
   padding: 20px;
 }
 
@@ -1766,6 +1808,43 @@ html.blur-settings .settings-container .theme-btn {
   color: color-mix(in srgb, var(--text-color) 75%, black);
   font-size: 0.9rem;
 }
+
+/* The item's own file or folder name (reveal.js): quiet, one line, cut with
+   an ellipsis rather than pushing the card's buttons away. */
+.profile-file {
+  display: flex; align-items: center; gap: 4px;
+  min-width: 0; max-width: 100%;
+  margin-top: 2px;
+  font-size: 0.78rem;
+  color: color-mix(in srgb, var(--text-color) 55%, transparent);
+  font-variant-ligatures: none;
+}
+.profile-file > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.profile-file > .material-icons { font-size: 14px; flex: 0 0 auto; opacity: 0.8; }
+.profile-info { min-width: 0; }
+
+/* Screenshots: a grid of tiles, each the picture with its file name under it
+   and the reveal button in its corner, shown on hover (always on touch). */
+.profile-list.ss-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
+}
+.profile-list.ss-grid > .ss-item {
+  position: relative;
+  flex-direction: column; align-items: stretch; gap: 8px;
+  max-width: none; margin: 0; padding: 8px;
+  cursor: pointer;
+}
+.ss-item > img {
+  width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover;
+  margin: 0; border-radius: calc(var(--border-radius) * 0.6);
+}
+.ss-item .ss-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; font-size: 0.85rem; padding: 0 4px; }
+.ss-item .ss-reveal { position: absolute; top: 14px; right: 14px; margin: 0; opacity: 0; transition: opacity 0.15s ease;
+  background: color-mix(in srgb, var(--very-dark) 80%, transparent); backdrop-filter: blur(4px); }
+.ss-item:hover .ss-reveal, .ss-item .ss-reveal:focus-visible { opacity: 1; }
+@media (hover: none) { .ss-item .ss-reveal { opacity: 1; } }
 
 .profile-item button {
   margin-left: 12px;

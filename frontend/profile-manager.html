@@ -518,7 +518,7 @@
   </div>
 
   <!-- Add-skin menu -->
-  <div id="addSkinModal" class="modal-overlay" style="position:fixed; inset:38px 0 0 70px; display:none; align-items:center; justify-content:center; z-index:2000;">
+  <div id="addSkinModal" class="modal-overlay" style="position:fixed; inset: var(--content-inset); display:none; align-items:center; justify-content:center; z-index:2000;">
     <div class="skin-modal-card" style="width:560px; max-width:92%;">
       <h3 style="margin-top:0; margin-bottom:14px;">Add a skin</h3>
       <div class="add-skin-grid">
@@ -536,7 +536,7 @@
   </div>
 
   <!-- Create-new sub-modal: three ways to make a new skin, each with a preview. -->
-  <div id="createNewModal" class="modal-overlay" style="position:fixed; inset:38px 0 0 70px; display:none; align-items:center; justify-content:center; z-index:2100;">
+  <div id="createNewModal" class="modal-overlay" style="position:fixed; inset: var(--content-inset); display:none; align-items:center; justify-content:center; z-index:2100;">
     <div class="skin-modal-card" style="width:640px; max-width:94%;">
       <h3 style="margin-top:0; margin-bottom:14px;">Create a new skin</h3>
       <div class="create-new-grid">
@@ -551,7 +551,7 @@
   </div>
 
   <!-- By-username modal -->
-  <div id="usernameModal" class="modal-overlay" style="position:fixed; inset:38px 0 0 70px; display:none; align-items:center; justify-content:center; z-index:2100;">
+  <div id="usernameModal" class="modal-overlay" style="position:fixed; inset: var(--content-inset); display:none; align-items:center; justify-content:center; z-index:2100;">
     <div class="skin-modal-card" style="width:420px; max-width:92%;">
       <h3 style="margin-top:0; margin-bottom:14px;">Add a skin by username</h3>
       <input id="usernameInput" type="text" placeholder="Minecraft username" style="width:100%; padding:9px; border-radius:var(--border-radius); border:2px solid var(--border-dark); background:var(--menu-bg); color:var(--text-color);" />
@@ -565,7 +565,7 @@
 
   <!-- Browse-skins modal -->
   <!-- Browse-skins mode: a full-page panel, not a floating card. -->
-  <div id="browseModal" style="position:fixed; top:38px; left:70px; right:0; bottom:0; background:var(--very-dark); display:none; flex-direction:column; z-index:2100; padding:16px 22px; border-top-left-radius:var(--border-radius);">
+  <div id="browseModal" style="position:fixed; inset: var(--content-inset); background:var(--very-dark); display:none; flex-direction:column; z-index:2100; padding:16px 22px; border-top-left-radius:var(--border-radius);">
     <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
       <button class="pm-btn" id="browseClose" style="display:flex; align-items:center; gap:6px;"><i class="material-icons" style="font-size:18px;">arrow_back</i> Back</button>
       <h3 style="margin:0;">Browse skins</h3>
@@ -576,7 +576,7 @@
   </div>
 
   <!-- Upload skin modal (choose model) -->
-  <div id="uploadModal" class="modal-overlay" style="position:fixed; inset:38px 0 0 70px; display:none; align-items:center; justify-content:center; z-index:2000;">
+  <div id="uploadModal" class="modal-overlay" style="position:fixed; inset: var(--content-inset); display:none; align-items:center; justify-content:center; z-index:2000;">
     <div class="skin-modal-card">
       <h3 style="margin-top:0; margin-bottom:14px;">Save Skin</h3>
       <div style="display:flex; gap:16px;">
@@ -602,7 +602,7 @@
   </div>
 
   <!-- Default skins picker -->
-  <div id="defaultSkinsModal" class="modal-overlay" style="position:fixed; inset:38px 0 0 70px; display:none; align-items:center; justify-content:center; z-index:2000;">
+  <div id="defaultSkinsModal" class="modal-overlay" style="position:fixed; inset: var(--content-inset); display:none; align-items:center; justify-content:center; z-index:2000;">
     <!-- Sized to hold every default skin at once: no scrolling, just a grid of
          players that spin when you point at them. -->
     <div id="defaultSkinsBox" style="background: var(--third-color); padding:18px 20px 16px; border-radius: var(--border-radius); width:min(1050px, 92%); height:min(720px, 92%); display:flex; flex-direction:column; box-sizing:border-box;">
@@ -616,7 +616,7 @@
   </div>
 
   <!-- Variant picker (wide / slim) -->
-  <div id="variantModal" class="modal-overlay" style="position:fixed; inset:38px 0 0 70px; display:none; align-items:center; justify-content:center; z-index:2001;">
+  <div id="variantModal" class="modal-overlay" style="position:fixed; inset: var(--content-inset); display:none; align-items:center; justify-content:center; z-index:2001;">
     <div style="background: var(--third-color); padding:20px; border-radius: var(--border-radius); text-align:center;">
       <h3 style="margin-top:0;" id="variantModalTitle">Choose arm style</h3>
       <!-- Each arm style gets the same 3D player as everywhere else, so you can
@@ -636,7 +636,7 @@
   </div>
 
   <!-- Rename skin modal -->
-  <div id="skinRenameModal" class="modal-overlay" style="position:fixed; inset:38px 0 0 70px; display:none; align-items:center; justify-content:center; z-index:2001;">
+  <div id="skinRenameModal" class="modal-overlay" style="position:fixed; inset: var(--content-inset); display:none; align-items:center; justify-content:center; z-index:2001;">
     <div class="skin-modal-card" style="width:320px;">
       <h3 style="margin-top:0;">Edit skin</h3>
       <input type="text" id="skinRenameInput" placeholder="Skin name" style="width:100%; margin-bottom:12px;">
@@ -660,7 +660,7 @@
   </div>
 
   <!-- Add a skin straight from a Mojang texture URL or id. -->
-  <div id="textureUrlModal" class="modal-overlay" style="position:fixed; inset:38px 0 0 70px; display:none; align-items:center; justify-content:center; z-index:2100;">
+  <div id="textureUrlModal" class="modal-overlay" style="position:fixed; inset: var(--content-inset); display:none; align-items:center; justify-content:center; z-index:2100;">
     <div class="skin-modal-card" style="width:520px; max-width:92%;">
       <h3 style="margin-top:0;">Add from a texture URL</h3>
       <p style="margin:0 0 12px; font-size:12px; opacity:0.8; line-height:1.5;">
@@ -681,7 +681,7 @@
   </div>
 
   <!-- Delete skin confirm modal -->
-  <div id="skinDeleteModal" class="modal-overlay" style="position:fixed; inset:38px 0 0 70px; display:none; align-items:center; justify-content:center; z-index:2001;">
+  <div id="skinDeleteModal" class="modal-overlay" style="position:fixed; inset: var(--content-inset); display:none; align-items:center; justify-content:center; z-index:2001;">
     <div class="skin-modal-card" style="width:320px;">
       <h3 style="margin-top:0;">Delete skin</h3>
       <p id="skinDeleteText" style="opacity:0.85; margin-top:0;">Remove this skin from your library?</p>
@@ -713,7 +713,7 @@
       return new Promise(resolve => {
         const ov = document.createElement('div');
         ov.className = 'modal-overlay';
-        ov.style.cssText = 'position:fixed; inset:38px 0 0 70px; display:flex; align-items:center; justify-content:center; z-index:4000;';
+        ov.style.cssText = 'position:fixed; inset: var(--content-inset); display:flex; align-items:center; justify-content:center; z-index:4000;';
         const card = document.createElement('div');
         card.className = 'skin-modal-card';
         card.style.cssText = 'width:420px; max-width:90%;';
