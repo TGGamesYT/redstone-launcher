@@ -129,9 +129,9 @@
   function showPeek(src, label) {
     hidePeek();
     _peek = document.createElement('div');
-    // Content area only (38px top bar, 70px sidebar), corner rounded to follow
+    // The content area only (--content-inset in server.css), corner rounded to follow
     // the joint between them, like every other dimmed layer in the launcher.
-    _peek.style.cssText = 'position:fixed; inset:var(--bar-top,38px) 0 var(--bar-bottom,0px) var(--bar-left,70px); z-index:6300; display:flex;'
+    _peek.style.cssText = 'position:fixed; inset: var(--content-inset); z-index:6300; display:flex;'
       + 'flex-direction:column; align-items:center; justify-content:center; gap:10px;'
       + 'border-top-left-radius:var(--border-radius, 8px);'
       + 'background:rgba(0,0,0,0.55); pointer-events:none;';

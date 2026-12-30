@@ -95,7 +95,7 @@
       /* The content area only: the launcher's own bars are drawn OVER the page,
          so an overlay on the whole window put the top of the card under the
          title bar. */
-      .pe-ov { position: fixed; top: var(--bar-top, 38px); left: var(--bar-left, 70px); right: 0; bottom: var(--bar-bottom, 0px);
+      .pe-ov { position: fixed; inset: var(--content-inset);
         z-index: 2147482000; background: rgba(0,0,0,.55); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center;
         padding: 12px; box-sizing: border-box; }
       .pe-card { position: relative; width: min(1280px, 100%); height: min(860px, 100%); display: flex; flex-direction: column; background: var(--menu-bg, #2a2a2a);

@@ -148,6 +148,14 @@ impl redstone_core::ui::Ui for TauriUi {
         use tauri_plugin_opener::OpenerExt;
         self.0.opener().open_path(path.to_string_lossy(), None::<&str>).is_ok()
     }
+    fn reveal_path(&self, path: &std::path::Path) -> bool {
+        #[cfg(desktop)]
+        {
+            use tauri_plugin_opener::OpenerExt;
+            if self.0.opener().reveal_item_in_dir(path).is_ok() { return true; }
+        }
+        self.open_path(path.parent().unwrap_or(path))
+    }
     fn open_url(&self, url: &str) -> bool {
         use tauri_plugin_opener::OpenerExt;
         self.0.opener().open_url(url, None::<&str>).is_ok()

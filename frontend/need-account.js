@@ -19,7 +19,7 @@
     const s = document.createElement('style');
     s.id = 'need-account-style';
     s.textContent = `
-      .na-overlay { position: fixed; inset: var(--bar-top,38px) 0 var(--bar-bottom,0px) var(--bar-left,70px); z-index: 9200; display: flex; align-items: center; justify-content: center;
+      .na-overlay { position: fixed; inset: var(--content-inset); z-index: 9200; display: flex; align-items: center; justify-content: center;
         background: rgba(0,0,0,0.55); animation: naFade 0.15s ease; }
       @keyframes naFade { from { opacity: 0 } to { opacity: 1 } }
       .na-card { width: min(440px, 90vw); padding: 22px 24px; border-radius: var(--border-radius, 16px); text-align: center;

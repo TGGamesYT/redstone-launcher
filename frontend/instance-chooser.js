@@ -25,7 +25,7 @@
     const s = document.createElement('style');
     s.id = 'ich-style';
     s.textContent = `
-      .ich-overlay { position: fixed; inset: var(--bar-top,38px) 0 var(--bar-bottom,0px) var(--bar-left,70px); z-index: 5000; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.55); animation: ichFade 0.15s ease; }
+      .ich-overlay { position: fixed; inset: var(--content-inset); z-index: 5000; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.55); animation: ichFade 0.15s ease; }
       @keyframes ichFade { from { opacity: 0 } to { opacity: 1 } }
       .ich-box { width: min(620px, 92vw); max-height: min(640px, 86vh); display: flex; flex-direction: column; gap: 12px; padding: 18px 20px;
         border-radius: var(--border-radius); background: var(--menu-bg); border: 1px solid var(--border-dark); color: var(--text-color);

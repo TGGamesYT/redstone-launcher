@@ -33,10 +33,10 @@
          and then blurred again half a second later, both going forward to the
          loader and coming back to the versions. The backdrop stays put for as
          long as any step is open and only the card inside changes. */
-      .ni-backdrop { position:fixed; inset:var(--bar-top,38px) 0 var(--bar-bottom,0px) var(--bar-left,70px); z-index:5399;
+      .ni-backdrop { position:fixed; inset: var(--content-inset); z-index:5399;
         border-top-left-radius:var(--border-radius, 8px);
         background:rgba(0,0,0,0.55); backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); }
-      .ni-overlay { position:fixed; inset:var(--bar-top,38px) 0 var(--bar-bottom,0px) var(--bar-left,70px); display:flex; align-items:center; justify-content:center;
+      .ni-overlay { position:fixed; inset: var(--content-inset); display:flex; align-items:center; justify-content:center;
         border-top-left-radius:var(--border-radius, 8px); z-index:5400; }
       .ni-card { background:linear-gradient(135deg, var(--third-color), color-mix(in srgb, var(--third-color) 80%, black));
         border:2px solid var(--border-dark); border-radius:var(--border-radius); padding:18px; width:560px; max-width:94%;
@@ -108,7 +108,7 @@
          over it -- so the browser inside lays out exactly as it does there. */
       .ni-collect { position:fixed; inset:0; z-index:100000; }
       .ni-collect iframe { position:absolute; inset:0; width:100%; height:100%; border:0; background:transparent; }
-      .ni-collect-bar { position:absolute; left:calc(var(--bar-left,70px) + 24px); right:24px; bottom:18px; display:flex; align-items:center;
+      .ni-collect-bar { position:absolute; left:calc(var(--bar-left) + 24px); right:24px; bottom:18px; display:flex; align-items:center;
         gap:10px; padding:10px 12px 10px 16px; border:2px solid var(--border-dark); border-radius:var(--border-radius);
         background:linear-gradient(135deg, var(--third-color), color-mix(in srgb, var(--third-color) 80%, black));
         box-shadow:0 10px 40px rgba(0,0,0,0.6); }

@@ -22,8 +22,8 @@ class NotificationPopup {
          every window has both bars (the splash has neither, the admin windows
          have no sidebar), so each edge follows the bar that's actually there,
          and the corner is rounded to follow the joint only when both are. */
-      body:has(#toolbar) .notification-overlay { top: var(--bar-top,38px); bottom: var(--bar-bottom,0px); }
-      body:has(.sidebar) .notification-overlay { left: var(--bar-left,70px); }
+      body:has(#toolbar) .notification-overlay { top: var(--bar-top); bottom: var(--bar-bottom); }
+      body:has(.sidebar) .notification-overlay { left: var(--bar-left); }
       body:has(#toolbar):has(.sidebar) .notification-overlay {
         border-top-left-radius: var(--border-radius, 8px);
       }

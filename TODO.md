@@ -9,6 +9,26 @@ started.
 
 ---
 
+## 0. Round 150 (tauri branch)
+
+- [x] **Show-in-folder button on what an instance holds.** Mods, resource packs, shader packs, worlds and screenshots
+  in the instance details, and a server's mods/plugins and resource packs, have a folder button that opens the file
+  manager on the folder with that item selected (new `content:reveal` channel: Electron `shell.showItemInFolder`,
+  Tauri the opener plugin's `reveal_item_in_dir`, schematics now use it too). The path is checked to stay inside the
+  instance or server folder and to exist. Checked: the buttons are on each card; a world resolves, `../` and a
+  missing file are refused.
+- [x] **Each item says its file (or folder) name.** A quiet line under the details, with a file or folder icon, cut
+  with an ellipsis when long. The screenshots tab is now a grid of tiles (picture, file name, folder button on hover)
+  instead of one stretched row per picture.
+- [x] **Proper layout CSS instead of 38px/70px everywhere.** The bar sizes are defined once (`--bar-top`,
+  `--bar-left`, `--bar-bottom` in server.css, `--content-inset` for "the content area") and inside the shell's frame
+  they are zero, because the frame itself is the content area: it is sized and placed from those variables and has
+  the rounded corner. Every overlay, dialog and modal (about 40 places across 15 files) uses the variables instead of
+  its own copy of the numbers, so a bar size changes in one place. On the phone the frame now stops at the bottom bar
+  from the same rule rather than a separate override. Side effect: page titles are no longer jammed against the top
+  edge (their margin used to collapse into the body's 38px). Checked: every shell page and a dialog photographed
+  before/after, desktop and phone; the frame is 48px down and stops at the bottom bar on the phone.
+
 ## 0. Round 149 (tauri branch)
 
 - [x] **The settings page's background was its own colour, not the page's.** Its panel was painted with the second

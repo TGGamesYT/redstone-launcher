@@ -5,6 +5,7 @@
   <title>Redstone Launcher — Server Manager</title>
   <script src="theme-boot.js"></script>
   <script src="findbar.js"></script>
+  <script src="reveal.js"></script>
   <script src="propsedit.js"></script>
   <script src="outline.js" defer></script>
   <script src="tabstrip.js" defer></script>
@@ -1504,6 +1505,7 @@
         info.innerHTML = `<div class="profile-name"></div><div class="profile-details"></div>`;
         info.querySelector('.profile-name').textContent = title;
         info.querySelector('.profile-details').textContent = details;
+        info.appendChild(window.fileNameLine(e.name));
         li.appendChild(info);
         const up = updates[e.name];
         if (up && up.url) {
@@ -1534,6 +1536,7 @@
           };
           li.appendChild(ed);
         }
+        li.appendChild(window.revealButton('server', selectedServer.name, srvDir() + '/' + e.name, ''));
         const del = document.createElement('button');
         del.innerHTML = '<i class="material-icons">delete</i>';
         del.title = 'Delete';
@@ -1597,7 +1600,9 @@
         if (!p.enabled) li.style.opacity = '0.5';
         const info = document.createElement('div');
         info.className = 'profile-info';
-        info.innerHTML = `<div class="profile-name">${p.filename}</div><div class="profile-details">priority ${i + 1}${p.enabled ? '' : ' • disabled'}</div>`;
+        info.innerHTML = `<div class="profile-name"></div><div class="profile-details">priority ${i + 1}${p.enabled ? '' : ' • disabled'}</div>`;
+        info.querySelector('.profile-name').textContent = p.filename.replace(/\.zip$/i, '');
+        info.appendChild(window.fileNameLine(p.filename));
         li.appendChild(info);
         const mkBtn = (icon, title, fn, disabled) => { const b = document.createElement('button'); b.innerHTML = `<i class="material-icons">${icon}</i>`; b.title = title; b.disabled = !!disabled; b.onclick = (ev) => { ev.stopPropagation(); fn(); }; return b; };
         const order = packs.map(x => x.filename);
@@ -1605,6 +1610,7 @@
         li.appendChild(mkBtn('keyboard_arrow_up', 'Move up (higher priority)', () => move(-1), i === 0));
         li.appendChild(mkBtn('keyboard_arrow_down', 'Move down', () => move(1), i === order.length - 1));
         li.appendChild(mkBtn(p.enabled ? 'toggle_on' : 'toggle_off', p.enabled ? 'Disable' : 'Enable', async () => { await ipcRenderer.invoke('server-rp:setEnabled', { name: selectedServer.name, filename: p.filename, enabled: !p.enabled }); loadServerPacks(); }));
+        li.appendChild(window.revealButton('server', selectedServer.name, 'resourcepacks/' + p.filename, ''));
         li.appendChild(mkBtn('delete', 'Delete', async () => { if (!await uiConfirm(`Delete pack "${p.filename}"?`, { title: 'Delete pack', ok: 'Delete', danger: true })) return; await ipcRenderer.invoke('server-rp:remove', { name: selectedServer.name, filename: p.filename }); loadServerPacks(); }));
         ul.appendChild(li);
       });

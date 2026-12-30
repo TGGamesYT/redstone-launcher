@@ -13,13 +13,14 @@
     pill restarted its poll, and the sidebar's highlight flashed. This holds
     them once, and the page you are on lives in the frame below.
 
-    The frame covers the WHOLE window rather than the space left over, and the
-    two bars are drawn over it -- both are position:fixed at 38px tall and 70px
-    wide, which is exactly what every page's layout already assumes. So no
-    page's geometry changes at all: it is still laid out for a title bar and a
-    sidebar in those places, because they are still in those places. All a
-    framed page does is not draw its own on top (see the `in-shell` class, set
-    in theme-boot.js before anything renders).
+    The frame IS the content area: it sits below the title bar and right of
+    the sidebar (above the tab bar, on a phone), and its top-left corner is
+    rounded where the two bars meet. A framed page therefore has no bars to
+    allow for -- the bar sizes are 0 inside it (server.css, `in-shell`, set
+    in theme-boot.js before anything renders) -- and a dialog that covers
+    "the page" covers exactly the content area without knowing how big the
+    bars are. The sizes themselves are said once, in server.css :root (and
+    phone.css for a phone).
 
     Each page therefore stays a complete page on its own, which is what makes
     it possible to prove that none of them changed -- see
@@ -42,13 +43,17 @@
   <style>
     html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
 
-    /* The whole window. The bars are fixed and sit over it, so the page inside
-       is laid out exactly as it was when it drew them itself. */
+    /* The content area: between the bars, rounded where they meet. */
     #view {
       position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
+      top: var(--bar-top);
+      left: var(--bar-left);
+      /* Said, not left to the insets: a frame is a replaced element and
+         would otherwise keep its default 300x150. */
+      width: calc(100% - var(--bar-left));
+      height: calc(100% - var(--bar-top) - var(--bar-bottom));
+      border-top-left-radius: var(--border-radius);
+      overflow: hidden;
       border: 0;
       margin: 0;
       padding: 0;

@@ -6,6 +6,7 @@
   <title>Redstone Launcher - Instances</title>
   <script src="theme-boot.js"></script>
   <script src="findbar.js"></script>
+  <script src="reveal.js"></script>
   <script src="propsedit.js"></script>
   <script src="outline.js" defer></script>
   <script src="tabstrip.js" defer></script>
@@ -61,10 +62,7 @@
     .modal-overlay {
       position: fixed;
       /* Content area only — the toolbar and sidebar stay sharp and functional. */
-      top: var(--bar-top,38px);
-      left: var(--bar-left,70px);
-      right: 0;
-      bottom: var(--bar-bottom,0px);
+      inset: var(--content-inset);
       background: rgba(0, 0, 0, 0.5);
       display: none;
       justify-content: center;
@@ -4973,6 +4971,8 @@
             details.textContent = p.details || "";
           }
           info.append(name, details);
+          // Which file it is: the name above is the mod's own, and two can share one.
+          if (p.filename) info.appendChild(window.fileNameLine(p.filename));
 
           // Warn when this mod declares an installed mod as incompatible.
           if (Array.isArray(p.incompatibleWith) && p.incompatibleWith.length) {
@@ -5067,6 +5067,9 @@
             };
             actions.appendChild(ed);
           }
+
+          // Show the file itself in the system's file manager.
+          if (p.filename) actions.appendChild(window.revealButton("instance", profile.id, `${tabName}/${p.filename}`));
 
           // Delete: remove the file from the instance.
           const del = document.createElement("button");
@@ -6336,8 +6339,8 @@
                   name.className = "profile-name"; name.textContent = w.name;
                   const details = document.createElement("div");
                   details.className = "profile-details";
-                  details.textContent = w.version ? `Version ${w.version}` : w.folder;
-                  info.append(name, details);
+                  details.textContent = w.version ? `Version ${w.version}` : "";
+                  info.append(name, details, window.fileNameLine(w.folder, true));
                   li.appendChild(info);
 
                   const actions = document.createElement("div");
@@ -6422,6 +6425,7 @@
                     };
                     actions.appendChild(sync);
                   }
+                  actions.appendChild(window.revealButton("instance", profile.id, `saves/${w.folder}`));
                   li.appendChild(actions);
                   ul.appendChild(li);
                 }
@@ -6726,7 +6730,7 @@
               tabContent.innerHTML = "";
 
               const ul = document.createElement("ul");
-              ul.className = "profile-list";
+              ul.className = "profile-list ss-grid";
               for (let ss of screenshots) {
                 if (!ensureStillActive()) return;
                 const li = document.createElement("li");
@@ -6736,12 +6740,15 @@
                 // not one, and the picture never appeared.
                 img.loading = "lazy"; img.decoding = "async";
                 img.src = ss.url || ss.path;
-                img.style.height = "50%";
-                img.style.width = "50%";
+                img.alt = "";
                 li.appendChild(img);
                 const name = document.createElement("div");
+                name.className = "ss-name";
                 name.textContent = ss.name;
+                name.title = ss.name;
                 li.appendChild(name);
+                li.classList.add("ss-item");
+                li.appendChild(window.revealButton("instance", profile.id, `screenshots/${ss.name}`, "card-action-btn ss-reveal"));
                 li.onclick = () => ipcRenderer.send("open-folder-path", { pather: ss.path });
                 ul.appendChild(li);
               }

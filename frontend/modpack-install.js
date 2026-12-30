@@ -11,7 +11,7 @@
     const s = document.createElement('style');
     s.id = 'mpi-style';
     s.textContent = `
-      .mpi-overlay { position:fixed; inset:var(--bar-top,38px) 0 var(--bar-bottom,0px) var(--bar-left,70px); display:flex; align-items:center; justify-content:center;
+      .mpi-overlay { position:fixed; inset: var(--content-inset); display:flex; align-items:center; justify-content:center;
         border-top-left-radius:var(--border-radius, 8px);
         background:rgba(0,0,0,0.55); backdrop-filter:blur(4px); z-index:5200; }
       .mpi-card { background:linear-gradient(135deg, var(--third-color), color-mix(in srgb, var(--third-color) 80%, black));

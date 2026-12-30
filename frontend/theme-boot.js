@@ -250,8 +250,13 @@
       const images = list.map(im => `url("${url(im)}")`);
       const sizes = list.map(im =>
         im.fit === 'stretch' ? '100% 100%' : im.fit === 'contain' ? 'contain' : 'cover');
-      images.push('linear-gradient(to bottom, var(--toolbar-bg) 0%, var(--toolbar-bg) 10%,'
-        + ' var(--very-dark) 10%, var(--very-dark) 100%)');
+      // Under the pictures, the launcher's own panel: in the shell the page's
+      // colour all the way up; on a page of its own, with the band that joins
+      // its two bars at the corner (see `html` in server.css).
+      images.push(framed
+        ? 'linear-gradient(var(--very-dark), var(--very-dark))'
+        : 'linear-gradient(to bottom, var(--toolbar-bg) 0%, var(--toolbar-bg) 10%,'
+          + ' var(--very-dark) 10%, var(--very-dark) 100%)');
       sizes.push('auto');
       image = images.join(', ');
       size = sizes.join(', ');

@@ -100,12 +100,9 @@ html.phone .sidebar .menu li.current:hover::after { height: 4px; width: 34px; }
 html.phone .sidebar .menu li:hover { transform: none; }
 html.phone #shell-notch { display: none; }
 
-/* The frame the pages are shown in stops at the bottom bar, so a page's
-   "full height" (100vh, or fitheight.js's measure to the window's bottom) is
-   the space above it, and nothing a page draws ends up under the bar. Inside
-   the frame there is therefore no bottom bar to keep clear of. */
-html.phone #view { bottom: auto; height: calc(100% - var(--bar-bottom)); }
-html.phone.in-shell { --bar-bottom: 0px; }
+/* The shell's frame already sits between the bars (shell.html sizes it from
+   --bar-top / --bar-bottom), and server.css zeroes the bars inside it. */
+html.phone #view { border-top-left-radius: 0; }
 
 /* ── Pages ────────────────────────────────────────────────────────────── */
 

@@ -207,9 +207,24 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
         }
         "schematics:reveal" => {
             if let Some(p) = profiles::get(&b.paths, &s(&o["profileId"])).and_then(|p| schematic_path(&profiles::root_of(&b.paths, &p), &s(&o["rel"]))).filter(|p| p.exists()) {
-                b.ui.open_path(p.parent().unwrap_or(&p));
+                b.ui.reveal_path(&p);
             }
             Value::Null
+        }
+        // A file or folder of an instance or a server -- a mod, a pack, a world,
+        // a screenshot -- shown selected in the system's file manager. Only
+        // something inside that instance's (or server's) own folder.
+        "content:reveal" => {
+            let rel = s(&o["rel"]);
+            let root = if o["owner"].as_str() == Some("server") {
+                Some(b.server_root(&s(&o["id"])))
+            } else {
+                profiles::get(&b.paths, &s(&o["id"])).map(|p| profiles::root_of(&b.paths, &p))
+            };
+            match root.and_then(|r| crate::paths::inside(&r, &rel)).filter(|p| p.exists()) {
+                Some(p) => json!({ "success": b.ui.reveal_path(&p) }),
+                None => json!({ "success": false, "error": "That file is not there any more" }),
+            }
         }
         _ => return Ok(None),
     }))

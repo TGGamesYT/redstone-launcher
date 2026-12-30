@@ -37,6 +37,9 @@ pub trait Ui: Send + Sync {
     fn pin_shortcut(&self, _id: &str, _label: &str, _link: &str, _png: Option<&[u8]>) -> Result<(), String> { Err("Not on this system".into()) }
     /// A folder or file in the system's file manager / default app.
     fn open_path(&self, path: &std::path::Path) -> bool;
+    /// The file manager open on the folder holding `path`, with it selected.
+    /// Where the system cannot select one, the folder is opened.
+    fn reveal_path(&self, path: &std::path::Path) -> bool { self.open_path(path.parent().unwrap_or(path)) }
     fn open_url(&self, url: &str) -> bool;
     /// Restart the whole app.
     fn relaunch(&self) {}
