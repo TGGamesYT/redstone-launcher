@@ -477,6 +477,21 @@ function attachLauncherEvents(launcher, profileId, run = null) {
 // tracker to disk and re-detect live PIDs on startup.
 function persistRunningInstances() {
   try { storage.set('runningInstances', Array.from(runningInstances.values())); } catch { /* ignore */ }
+  announceRunningInstances();
+}
+
+// Every start and stop comes through persistRunningInstances, so this is where
+// pages hear that what is running changed -- every frame, not just the shell
+// (see sendEverywhere): the instance page locks the mod toggles while its game
+// runs and has to unlock them when it stops. Several changes in one go (a
+// tracker sweep) are said once.
+let _runningAnnounce = null;
+function announceRunningInstances() {
+  if (_runningAnnounce) return;
+  _runningAnnounce = setTimeout(() => {
+    _runningAnnounce = null;
+    try { sendEverywhere('running-instances-changed', getRunningInstances()); } catch { /* window gone */ }
+  }, 50);
 }
 
 function isPidAlive(pid) {
@@ -895,9 +910,6 @@ function restoreRunningInstances() {
     if (changed) {
       persistRunningInstances();
       updateGamePresence();
-      if (mainWindow && mainWindow.webContents && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('running-instances-changed', getRunningInstances());
-      }
       quitIfHeadlessAndIdle();
     }
   }, 4000);

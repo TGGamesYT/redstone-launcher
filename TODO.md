@@ -9,6 +9,16 @@ started.
 
 ---
 
+## 0. Round 148
+
+- [x] **Stopping the game left the mod toggles locked.** The instance page asks once, when it draws a tab, whether
+  the game is running, and nothing told it when that changed: Electron sent "running instances changed" only to the
+  shell, not the page in it, and the page had no listener in either edition. Now every start and stop is announced to
+  every page (Electron: from where the running list is saved, so no path is missed), and the mods / packs / shaders,
+  worlds and servers tabs redraw when their instance's game starts or stops, so the toggles, delete and play unlock
+  (and lock again on the next launch). Checked: toggle and delete locked while running, unlocked on stop, locked
+  again on start; the same for the worlds' play button.
+
 ## 0. Round 147
 
 - [x] **Show-in-folder button on what an instance holds.** Mods, resource packs, shader packs, worlds and screenshots

@@ -1037,6 +1037,18 @@
       });
     });
     ipcRenderer.on("instance-crashed", (e, info) => showCrash(info));
+    // The tab on show locks things while its instance's game runs (the mod
+    // toggles, deleting, the server list). It registers how to redraw itself
+    // here, and is redrawn when that game starts or stops -- before, closing
+    // the game left the toggles locked until you left the tab and came back.
+    ipcRenderer.on("running-instances-changed", (_e, list) => {
+      const h = window.__runningRedraw;
+      if (!h) return;
+      const now = (list || []).some(r => String(r.id) === String(h.id));
+      if (now === h.was) return;
+      h.was = now;
+      h.fn();
+    });
     function showCrash(info) {
       if (!info) return;
       const ov = document.createElement("div");
@@ -5941,6 +5953,7 @@
                 // once, then reused by both paint passes.
                 const running = (await ipcRenderer.invoke("get-running-instances") || []).some(r => String(r.id) === String(profile.id));
                 if (!ensureStillActive()) return;
+                window.__runningRedraw = { id: profile.id, was: running, fn: () => { if (ensureStillActive()) renderContentTab(); } };
                 let devState = null;
                 if (tabName === "mods") devState = await ipcRenderer.invoke("devmod:get", { type: "instance", id: profile.id });
                 if (!ensureStillActive()) return;
@@ -6265,6 +6278,7 @@
                 // Servers tab, which already knew this.
                 const running = (await ipcRenderer.invoke("get-running-instances") || [])
                   .some(r => String(r.id) === String(profile.id));
+                if (mine === drawSeq) window.__runningRedraw = { id: profile.id, was: running, fn: () => { if (ensureStillActive()) renderWorlds(); } };
                 // A newer draw started while this one waited: it wins.
                 if (!ensureStillActive() || mine !== drawSeq) return;
                 tabContent.innerHTML = "";
@@ -6498,6 +6512,7 @@
                 // effect (the game owns servers.dat), so lock those actions.
                 const running = (await ipcRenderer.invoke("get-running-instances") || []).some(r => String(r.id) === String(profile.id));
                 if (!ensureStillActive()) return;
+                window.__runningRedraw = { id: profile.id, was: running, fn: () => { if (ensureStillActive()) renderServers(); } };
                 tabContent.innerHTML = "";
 
                 const bar = document.createElement("div");
