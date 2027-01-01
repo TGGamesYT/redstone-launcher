@@ -9,6 +9,17 @@ started.
 
 ---
 
+## 0. Round 160
+
+Reported: in the Tauri edition an icon change opens a PowerShell window; after switching, a pinned Electron icon isn't used, a new taskbar button appears.
+
+### Icon change opens a PowerShell window — done (tauri)
+What was actually wrong: after rewriting the shortcuts, the Rust edition refreshed the shell's icon cache by running `ie4uinit` and a second PowerShell without the no-window flag the first one has. That second PowerShell is the console window. Both are hidden now.
+
+### Pinned Electron icon not reused after a switch — done
+What was actually wrong: the pin is a shortcut in the taskbar's pin folder that points at the old exe with Electron's app ID (`com.redstone-launcher.app`). After the switch it pointed at a deleted program, so the Rust edition (`com.redstonelauncher.app`) got a button of its own. The switch script now notes pins of the old exe before uninstalling, then points them at the new exe with the new edition's shortcut app ID.
+Checked on a Windows runner (switch-test.yml, build=1): the pin ended up with the Rust exe, the Rust app ID and the themed icon. Not checked: the taskbar itself merging them, since a runner can't pin for real.
+
 ## 0. Round 159
 
 Reported: clicking Switch in the Electron edition doesn't start the installer, silently or at all.
