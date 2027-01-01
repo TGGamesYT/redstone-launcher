@@ -9,6 +9,13 @@ started.
 
 ---
 
+## 0. Round 155
+
+Asked: the beta options can't be found in the Electron edition, run in dev from the latest main.
+
+### Update channel missing in Electron — done
+What was actually wrong: main.js is an ES module, so it has no `__dirname`. The new `updates:channels` handler used it to find the checkout, which threw a ReferenceError on every dev run, and the settings page hid the whole Update channel row. The dev-logging agent's jar lookup, from earlier, had the same bug. Both now use `BACKEND_DIR` (from `import.meta.url`). Checked in the real Electron app under a virtual display: the row shows, and choosing the Rust beta offers "Switch to tauri".
+
 ## 0. Round 154
 
 Asked: make `npm start` and `npm run app` work on the tauri branch too.

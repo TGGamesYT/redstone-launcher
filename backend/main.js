@@ -52,7 +52,7 @@ import dns from 'dns';
 import xml2js from "xml2js";
 import unzipper from "unzipper";
 import QRCode from "qrcode";
-import { pathToFileURL } from 'url';
+import { pathToFileURL, fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import { screenSkinPixels } from './skinFilter.js';
 import * as iconModels from './icon-models.js';
@@ -70,6 +70,9 @@ import { cloud as makeCloud } from './cloud.js';
 // CurseForge file without loading the whole launcher.
 import { getFingerprint } from './cf-fingerprint.js';
 import { RENEW_MS as CLOUD_RENEW_MS } from './cloud-lock.js';
+// This file's own folder. main.js is an ES module, which has no __dirname;
+// using it threw (update channels, the dev logging agent).
+const BACKEND_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 // Everything the main process says reaches the page, not just the shell.
 //
@@ -499,7 +502,7 @@ function devlogArgs(root, log) {
   try {
     // Out of the app's own files (an asar archive Java cannot read), into
     // the data folder, whenever it differs.
-    const src = fs.readFileSync(path.join(__dirname, "assets", "devlog-agent.jar"));
+    const src = fs.readFileSync(path.join(BACKEND_DIR, "assets", "devlog-agent.jar"));
     const jar = path.join(dataDir, "devlog", "devlog-agent.jar");
     let same = false;
     try { same = fs.readFileSync(jar).equals(src); } catch { /* not there yet */ }
@@ -10936,7 +10939,7 @@ async function betaChannels() {
     if (res.ok) { const j = await res.json(); list = clean(j); stable = stableOf(j); }
   } catch { /* the shipped copy, then */ }
   if (!list) {
-    try { const j = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "betas.json"), "utf8")); list = clean(j); stable = stableOf(j); }
+    try { const j = JSON.parse(fs.readFileSync(path.join(BACKEND_DIR, "..", "betas.json"), "utf8")); list = clean(j); stable = stableOf(j); }
     catch { list = []; stable = stableOf(null); }
   }
   _betas = { at: Date.now(), list, stable };
@@ -10955,7 +10958,7 @@ function versionInTag(tag, prefix) {
 // checkout's branch instead of downloading anything (scripts/dev-switch.mjs).
 function devCheckout() {
   if (app.isPackaged) return null;
-  const git = (...a) => spawnSync("git", a, { cwd: path.resolve(__dirname, ".."), encoding: "utf8", windowsHide: true });
+  const git = (...a) => spawnSync("git", a, { cwd: path.resolve(BACKEND_DIR, ".."), encoding: "utf8", windowsHide: true });
   const top = git("rev-parse", "--show-toplevel");
   if (top.status !== 0) return null;
   const br = git("rev-parse", "--abbrev-ref", "HEAD");
