@@ -58,19 +58,6 @@ jobs:
       - name: Wait for the switch
         shell: pwsh
         run: Start-Sleep -Seconds 150
-      - name: The script, by hand
-        if: always()
-        shell: powershell
-        run: |
-          $f = Get-ChildItem $env:TEMP -Filter "redstone-switch-*.ps1" | Select-Object -First 1
-          if (-not $f) { Write-Output "no script left"; exit 0 }
-          $e = $null; $t = $null
-          [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$t, [ref]$e)
-          Write-Output "parse errors (PowerShell $($PSVersionTable.PSVersion)): $($e.Count)"; $e | % { "  line $($_.Extent.StartLineNumber): $($_.Message)" }
-          Write-Output "== first lines =="; Get-Content $f.FullName -TotalCount 12
-          Write-Output "== run =="
-          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $f.FullName 2>&1 | Select-Object -First 40
-          Write-Output "exit $LASTEXITCODE"
       - name: After
         if: always()
         shell: pwsh
