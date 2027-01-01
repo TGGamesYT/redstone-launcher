@@ -9,6 +9,17 @@ started.
 
 ---
 
+## 0. Round 159
+
+Reported: clicking Switch in the Electron edition doesn't start the installer, silently or at all.
+
+### Switch button does nothing — done
+What was actually wrong: the switch script was started as a PowerShell child of the launcher, and Windows killed it as the launcher quit, before its first line.
+Found on a Windows runner (`switch-test.yml` on main) with the installed 1.23.6:
+- Run by hand, the script installed B2.0.2 silently, uninstalled 1.23.6 and started the Rust edition.
+- Started from inside the launcher, five ways were tried and only `cmd /c start` survived.
+Both editions now start it that way.
+
 ## 0. Round 158
 
 Asked: no Microsoft Store beta at all (a package flight only takes testers by email).
