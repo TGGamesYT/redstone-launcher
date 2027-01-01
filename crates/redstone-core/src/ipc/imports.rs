@@ -1,6 +1,6 @@
 //! Bringing instances, accounts and skins in from other launchers on this
 //! computer (Prism, MultiMC, CurseForge, the Modrinth App, the vanilla
-//! launcher, Lunar Client). Looking copies nothing.
+//! launcher; Lunar Client for its accounts only). Looking copies nothing.
 
 use super::{arg, s, Backend};
 use crate::{accounts, imports, skinlib};

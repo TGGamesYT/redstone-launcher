@@ -130,8 +130,11 @@ pub async fn java_agent_args(data: &Path, profile: &Value, log: impl Fn(String))
 // ── Finding other launchers on this computer ──
 //
 // Each keeps instances in a folder of per-instance folders with a small file
-// naming the game and loader; the vanilla launcher has profiles instead, and
-// Lunar plays every version out of one folder. Nothing is copied by looking.
+// naming the game and loader; the vanilla launcher has profiles instead.
+// Lunar Client is not among them: it plays out of the ordinary .minecraft
+// folder (the Minecraft Launcher's import), so a "Lunar" instance was only
+// .minecraft with a guessed -- unknown, vanilla -- version. Only its accounts
+// are read. Nothing is copied by looking.
 
 fn exists(p: &Path) -> bool { p.exists() }
 
@@ -250,7 +253,6 @@ pub fn known_launcher_paths() -> Vec<(&'static str, Vec<PathBuf>)> {
         ("prism", vec![app_data.join("PrismLauncher/instances"), cfg.join("PrismLauncher/instances"), home.join(".local/share/PrismLauncher/instances")]),
         ("multimc", vec![home.join("MultiMC/instances"), app_data.join("MultiMC/instances"), home.join(".local/share/multimc/instances")]),
         ("vanilla", vanilla_dirs()),
-        ("lunar", lunar_roots()),
     ]
 }
 
@@ -490,51 +492,6 @@ async fn vanilla_profiles(root: &Path) -> Vec<Value> {
     out
 }
 
-fn looks_played(d: &Path) -> bool { ["saves", "servers.dat", "options.txt", "resourcepacks", "config"].iter().any(|n| d.join(n).exists()) }
-
-fn lunar_game_dirs() -> Vec<PathBuf> {
-    let mut out = vec![];
-    if let Some(root) = lunar_root() { for sub in ["minecraft", ".minecraft", "game"] { let d = root.join(sub); if d.exists() && looks_played(&d) { out.push(d); } } }
-    if let Some(v) = vanilla_dirs().into_iter().find(|p| p.exists() && looks_played(p)) { out.push(v); }
-    out
-}
-
-fn version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    let p = |s: &str| s.split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
-    p(a).cmp(&p(b))
-}
-
-fn lunar_instances() -> Vec<Value> {
-    let Some(root) = lunar_root() else { return vec![] };
-    let Some(game) = lunar_game_dirs().into_iter().next() else { return vec![] };
-    let profiles: Vec<String> = std::fs::read_to_string(game.join("config/lunar/profile_manager.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .map(|j| { let l = if j.is_array() { j } else if j["profiles"].is_array() { j["profiles"].clone() } else { j["profileList"].clone() };
-            l.as_array().into_iter().flatten().filter_map(|p| p["displayName"].as_str().or(p["name"].as_str()).map(String::from)).collect() }).unwrap_or_default();
-    let label = if profiles.len() == 1 { format!(" ({})", profiles[0]) } else { String::new() };
-    let mut versions = std::collections::BTreeSet::new();
-    let names: Vec<String> = std::fs::read_dir(root.join("offline")).into_iter().flatten().flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    let plain = regex::Regex::new(r"^(\d+\.\d+(?:\.\d+)?)$").unwrap();
-    let jar = regex::Regex::new(r"(?i)^v(1)_(\d+)(?:_(\d+))?[-_.]").unwrap();
-    for n in &names { if plain.is_match(n) { versions.insert(n.clone()); } }
-    let mut subs = vec!["multiver".to_string()];
-    subs.extend(names.iter().filter(|n| *n != "multiver").cloned());
-    for sub in subs {
-        for f in std::fs::read_dir(root.join("offline").join(&sub)).into_iter().flatten().flatten() {
-            if let Some(c) = jar.captures(&f.file_name().to_string_lossy()) { versions.insert(format!("{}.{}{}", &c[1], &c[2], c.get(3).map(|m| format!(".{}", m.as_str())).unwrap_or_default())); }
-        }
-    }
-    let mut versions: Vec<String> = versions.into_iter().collect();
-    versions.sort_by(|a, b| version_cmp(a, b));
-    let mut out: Vec<Value> = versions.iter().map(|v| json!({ "kind": "lunar", "dir": game, "gameDir": game, "icon": null, "name": format!("Lunar Client {v}{label}"),
-        "version": v, "loader": "vanilla", "loaderVersion": "", "versionFrom": "lunar" })).collect();
-    if out.is_empty() {
-        let s = sniff_version(&game).filter(|s| plain.is_match(&s.0));
-        out.push(json!({ "kind": "lunar", "dir": game, "gameDir": game, "icon": null, "name": format!("Lunar Client{label}"),
-            "version": s.as_ref().map(|x| x.0.clone()), "loader": "vanilla", "loaderVersion": "", "versionUnknown": s.is_none(), "versionFrom": s.as_ref().map(|x| x.3) }));
-    }
-    out
-}
-
 /// `import:scan`: what there is to import, by launcher.
 pub async fn scan() -> Value {
     let mut found = serde_json::Map::new();
@@ -543,11 +500,6 @@ pub async fn scan() -> Value {
             "vanilla" => {
                 let Some(root) = first_existing(&roots) else { continue };
                 let list = vanilla_profiles(&root).await;
-                if !list.is_empty() { found.insert(kind.into(), json!({ "root": root, "instances": list })); }
-            }
-            "lunar" => {
-                let Some(root) = lunar_root() else { continue };
-                let list = lunar_instances();
                 if !list.is_empty() { found.insert(kind.into(), json!({ "root": root, "instances": list })); }
             }
             _ => {

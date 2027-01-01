@@ -1016,7 +1016,7 @@
       row(list, {
         icon: 'move_to_inbox',
         title: 'From another launcher',
-        desc: 'An instance from Prism, MultiMC, the Modrinth app, CurseForge, the Minecraft Launcher or Lunar on this computer.',
+        desc: 'An instance from Prism, MultiMC, the Modrinth app, CurseForge, or the Minecraft Launcher on this computer.',
         onClick: () => fromAnotherLauncher(close, openImportKinds),
       });
     }
