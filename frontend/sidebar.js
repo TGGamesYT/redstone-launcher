@@ -1054,7 +1054,8 @@ ipcRenderer.on("window-unmaximized", () => updateMaxIcon(false));
           res = await ipcRenderer.invoke(
             "download-and-install",
             result.assetURL,
-            result.assetName
+            result.assetName,
+            result.switching === true
           );
         } finally {
           ipcRenderer.removeListener("update-progress", onProgress);

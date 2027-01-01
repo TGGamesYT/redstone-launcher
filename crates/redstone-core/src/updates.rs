@@ -242,6 +242,26 @@ pub fn install(file: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Switching editions on Windows: the other edition's installer run silently
+/// once this launcher has quit, then this edition uninstalled and the new one
+/// started (assets/switch-edition.ps1, the same script as the Electron
+/// edition's). Elsewhere, the installer as for an update.
+pub fn switch_edition(file: &Path) -> Result<()> {
+    if !cfg!(windows) { return install(file); }
+    let q = |p: &Path| p.to_string_lossy().replace('\'', "''");
+    let exe = std::env::current_exe()?;
+    let script = include_str!("../assets/switch-edition.ps1")
+        .replace("@INSTALLER@", &q(file)).replace("@OLDEXE@", &q(&exe)).replace("@PID@", &std::process::id().to_string());
+    let path = std::env::temp_dir().join(format!("redstone-switch-{}.ps1", std::process::id()));
+    std::fs::write(&path, script)?;
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"]).arg(&path);
+    #[cfg(windows)]
+    { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000 | 0x0000_0008); }
+    cmd.spawn()?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

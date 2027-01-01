@@ -307,10 +307,10 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             }
         }
         "download-and-install" => {
-            let (url, name) = (s(&arg(a, 0)), s(&arg(a, 1)));
+            let (url, name, switching) = (s(&arg(a, 0)), s(&arg(a, 1)), arg(a, 2) == true);
             let em = b.emit.clone();
             let r = updates::download(&url, &name, &std::env::temp_dir(), move |p| em.emit("update-progress", p)).await
-                .and_then(|f| updates::install(&f));
+                .and_then(|f| if switching { updates::switch_edition(&f) } else { updates::install(&f) });
             match r {
                 Ok(()) => { b.ui.quit(); json!({ "success": true }) }
                 Err(e) => json!({ "success": false, "error": e.to_string() }),

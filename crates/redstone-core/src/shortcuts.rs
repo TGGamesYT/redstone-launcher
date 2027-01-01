@@ -175,7 +175,12 @@ pub async fn set_app_shortcut_icon(dir: &Path, png: &[u8], app_name: &str, exec:
         else {
             let q = |v: &Path| v.to_string_lossy().replace('\'', "''");
             let (target, mine, icop) = (q(exec), q(dir), q(&ico));
-            let decide = if only_broken { "$do=$gone;" } else { "$do=($ours -or $gone);" };
+            // At start (only_broken), also one of this program's own that does
+            // not show one of our icons yet: what an installer just made (a
+            // new install, or a switch between editions), which points at the
+            // program's built-in icon and was otherwise left on it until the
+            // theme next changed. Once pointed into our folder it is left be.
+            let decide = if only_broken { format!("$do=($gone -or ($ours -and -not ($i -and $i.ToLower().StartsWith('{mine}'.ToLower()))));") } else { "$do=($ours -or $gone);".to_string() };
             let mut ps = String::from("$sh=New-Object -ComObject WScript.Shell;$u=@();");
             for lnk in &links {
                 let l = q(lnk);
