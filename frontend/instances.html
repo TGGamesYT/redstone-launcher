@@ -253,6 +253,17 @@
 
     .pt-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
 
+    /* A tool's on/off switch, the same toggle the list uses for a pack. */
+    .pt-switch {
+      flex: 0 0 auto; background: none; border: none; padding: 0; cursor: pointer;
+      color: inherit; opacity: 0.6; line-height: 0;
+    }
+    .pt-switch i { font-size: 38px; }
+    .pt-switch.on { opacity: 1; color: var(--accent); }
+    .pt-switch:disabled { cursor: progress; opacity: 0.35; }
+    /* The tool a pack's edit button opened this for. */
+    .pt-tool.pt-focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+
     .pt-pick {
       padding: 6px 12px;
       border: 2px solid var(--border-dark);
@@ -3440,13 +3451,22 @@
         const vtPreviewUrl = (version, name, ext) =>
           `${VT_SITE}/assets/resources/previews/resourcepacks/${version}/${name}.${ext || 'png'}?v2`;
 
-        async function openPackToolsModal(profile, onChange) {
+        // Each tool is switched on or off; there is no Generate button. On
+        // means its pack is in the instance and kept built: switching it on
+        // builds it, changing its settings rebuilds it, and a launch rebuilds
+        // whatever follows the account, the theme or the instance's version
+        // (refreshGeneratedPacks). Off switches the pack off in the game and
+        // stops rebuilding it; the file and the settings stay.
+        // `focus` ("totem" | "gui" | "vanillatweaks") is the tool a pack's
+        // edit button in the list opened this for.
+        async function openPackToolsModal(profile, onChange, focus) {
           const ov = document.createElement('div');
           ov.className = 'modal-overlay active'; ov.style.zIndex = 5200;
+          const sw = (id) => `<button type="button" class="pt-switch" id="${id}" title="Switch this tool on or off"><i class="material-icons">toggle_off</i></button>`;
           ov.innerHTML = `<div class="modal-content" style="max-width:620px;">
             <div class="modal-header"><h2>Resource pack tools</h2><button class="modal-close" id="ptX">\u2715</button></div>
 
-            <div class="pt-tool">
+            <div class="pt-tool" data-kind="totem">
               <div class="pt-head">
                 <img id="ptTotemShot" alt="">
                 <div style="flex:1;min-width:0;">
@@ -3454,6 +3474,7 @@
                   <div class="pt-sub">A totem wearing a player's skin.</div>
                   <div class="pt-state" id="ptTotemState"></div>
                 </div>
+                ${sw('ptTotemOn')}
               </div>
               <div class="pt-row">
                 <button type="button" class="pt-pick on" id="ptTotemFollow"
@@ -3462,29 +3483,25 @@
                   data-tip="Built once from a skin you choose, and left alone after that.">Pin a skin…</button>
               </div>
               <div id="ptSkins" class="pt-skins" style="display:none;"></div>
-              <div class="pt-row">
-                <button type="button" id="ptTotemMake">Generate</button>
-                <button type="button" id="ptTotemDrop" style="display:none;">Remove</button>
-              </div>
             </div>
 
-            <div class="pt-tool">
+            <div class="pt-tool" data-kind="vanillatweaks">
               <div class="pt-head">
                 <img id="ptVtShot" alt="" src="${VT_LOGO}" style="image-rendering:auto;object-fit:contain;">
                 <div style="flex:1;min-width:0;">
                   <div class="pt-name">Vanilla Tweaks</div>
-                  <div class="pt-sub">Packs from vanillatweaks.net, built by their own site for this instance's version. Not affiliated with them.</div>
+                  <div class="pt-sub">Packs from vanillatweaks.net, built by their own site for this instance's version. A pack downloaded from their site and added here is picked up as this one. Not affiliated with them.</div>
                   <div class="pt-state" id="ptVtState"></div>
                   <div class="pt-icons" id="ptVtIcons"></div>
                 </div>
+                ${sw('ptVtOn')}
               </div>
               <div class="pt-row">
                 <button type="button" id="ptVtPick">Customise\u2026</button>
-                <button type="button" id="ptVtMake">Generate</button>
               </div>
             </div>
 
-            <div class="pt-tool">
+            <div class="pt-tool" data-kind="guicolour">
               <div class="pt-head">
                 <img id="ptGuiShot" alt="" style="image-rendering:pixelated;object-fit:contain;">
                 <div style="flex:1;min-width:0;">
@@ -3492,12 +3509,12 @@
                   <div class="pt-sub">Minecraft's menus, inventories and buttons in your launcher theme's colour, with its app icon as the pack's picture. Made from this version's own files.</div>
                   <div class="pt-state" id="ptGuiState"></div>
                 </div>
+                ${sw('ptGuiOn')}
               </div>
               <div class="pt-row">
                 <input type="color" id="ptGuiColor" title="The colour the GUI is drawn in" style="width:44px;height:32px;padding:2px;">
                 <button type="button" class="pt-pick on" id="ptGuiFollow"
                   data-tip="The theme's secondary colour, and rebuilt before a launch whenever the theme has changed since.">Follow my theme</button>
-                <button type="button" id="ptGuiMake">Generate</button>
               </div>
             </div>
 
@@ -3508,32 +3525,62 @@
           ov.querySelector('#ptX').onclick = close;
           ov.querySelector('#ptDone').onclick = close;
           ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
+          const $ = (id) => ov.querySelector('#' + id);
 
-          const totemState = ov.querySelector('#ptTotemState');
-          const totemShot = ov.querySelector('#ptTotemShot');
-          const vtState = ov.querySelector('#ptVtState');
-          const skinsBox = ov.querySelector('#ptSkins');
+          // Opened from a pack's edit button: that tool, brought into view.
+          if (focus) {
+            const t = ov.querySelector(`.pt-tool[data-kind="${focus}"]`);
+            if (t) { t.classList.add('pt-focus'); requestAnimationFrame(() => t.scrollIntoView({ block: 'nearest' })); }
+          }
+
+          const totemState = $('ptTotemState');
+          const totemShot = $('ptTotemShot');
+          const vtState = $('ptVtState');
+          const guiState = $('ptGuiState');
+          const skinsBox = $('ptSkins');
           let pinned = null;                       // { base64, name } when a skin is pinned
           let vtPicks = {};
           let vtVersion = String(profile.version || '').split('.').slice(0, 2).join('.');
+          const on = { totem: false, vt: false, gui: false };
+          const busy = { totem: false, vt: false, gui: false };
+          const switches = { totem: $('ptTotemOn'), vt: $('ptVtOn'), gui: $('ptGuiOn') };
+          const paintSwitch = (k) => {
+            const b = switches[k];
+            b.classList.toggle('on', on[k]);
+            b.disabled = busy[k];
+            b.querySelector('i').textContent = on[k] ? 'toggle_on' : 'toggle_off';
+          };
+          const stateEl = { totem: totemState, vt: vtState, gui: guiState };
+          const changed = () => { onChange && onChange(); };
 
-          // The totem the tool WOULD make, drawn from whichever skin is
-          // chosen right now. It used to be blank until Generate was pressed
-          // and blank again next time the tools were opened, so the one thing
-          // worth looking at was the one thing never shown.
+          // One build at a time per tool; a change made while one runs is
+          // built once it is done, from the settings as they are then.
+          const again = { totem: false, vt: false, gui: false };
+          const run = async (k, fn) => {
+            if (busy[k]) { again[k] = true; return; }
+            busy[k] = true; paintSwitch(k);
+            stateEl[k].textContent = 'Building…';
+            let r;
+            try { r = await fn(); } catch (e) { r = { success: false, error: String(e && e.message || e) }; }
+            busy[k] = false;
+            if (!ov.isConnected) { if (r && r.success) changed(); return; }
+            if (!r || !r.success) {
+              if (window.notify) notify((r && r.error) || 'The pack could not be made', 'error');
+            }
+            await refreshState();
+            changed();
+            if (again[k]) { again[k] = false; run(k, fn); }
+          };
+
           const showTotem = async () => {
             const skin = pinned ? { kind: 'fixed', base64: pinned.base64 } : { kind: 'account' };
             const r = await ipcRenderer.invoke('pack:totemPreview', { skin });
             if (ov.isConnected && r && r.success) totemShot.src = r.png;
           };
 
-          // Their site's logo names the tool; if it cannot be reached, the
-          // launcher's own pack icon stands in rather than a broken square.
-          const vtShot = ov.querySelector('#ptVtShot');
+          const vtShot = $('ptVtShot');
           vtShot.onerror = () => { vtShot.onerror = null; vtShot.src = DEFAULT_ICON; };
-
-          // Which packs are in, as their own icons rather than only a count.
-          const vtIcons = ov.querySelector('#ptVtIcons');
+          const vtIcons = $('ptVtIcons');
           const showVtIcons = () => {
             vtIcons.innerHTML = '';
             for (const [, names] of Object.entries(vtPicks || {})) {
@@ -3547,53 +3594,71 @@
               }
             }
           };
-          showTotem();
+          const vtCount = () => Object.values(vtPicks || {}).reduce((a, l) => a + l.length, 0);
 
-          // What is already generated for this instance.
+          // What each tool has made for this instance, and whether it is on.
+          let firstRead = true;
           const refreshState = async () => {
             const r = await ipcRenderer.invoke('pack:generated', { profileId: profile.id });
+            if (!ov.isConnected) return;
             const packs = (r && r.packs) || {};
-            const t = Object.values(packs).find(x => x.kind === 'totem');
-            totemState.textContent = t
-              ? (t.follows ? 'In this instance, following your skin.' : 'In this instance, pinned to one skin.')
-              : 'Not in this instance yet.';
-            ov.querySelector('#ptTotemDrop').style.display = t ? '' : 'none';
-            const v = Object.values(packs).find(x => x.kind === 'vanillatweaks');
-            const picked = v ? Object.values(v.picks || {}).reduce((n, l) => n + l.length, 0) : 0;
-            vtState.textContent = v
-              ? `In this instance: ${picked} pack${picked === 1 ? '' : 's'} for ${v.version}.`
-              : 'Not in this instance yet.';
-            if (v && v.picks) vtPicks = v.picks;
-            const g = Object.values(packs).find(x => x.kind === 'guicolour');
-            if (g) {
-              guiState.textContent = g.follows ? 'In this instance, following your theme.' : `In this instance, in ${g.color}.`;
-              if (!g.follows && g.color) { guiFollows = false; guiFollow.classList.remove('on'); guiColor.value = g.color; guiPreview(); }
-            } else guiState.textContent = 'Not in this instance yet.';
-            if (v && v.version) vtVersion = v.version;
-            showVtIcons();
-          };
-          refreshState();
+            const find = (kind) => { for (const [file, v] of Object.entries(packs)) if (v.kind === kind) return { ...v, file }; return null; };
 
-          // ── which skin the totem wears ──
-          const follow = ov.querySelector('#ptTotemFollow');
-          const pin = ov.querySelector('#ptTotemPin');
-          const setMode = (following) => {
+            const t = find('totem');
+            on.totem = !!(t && t.on);
+            if (firstRead && t && !t.follows && t.base64) { pinned = { base64: t.base64, name: 'skin' }; setMode(false, true); }
+            if (!busy.totem) totemState.textContent = !t ? 'Off.' : !t.on ? 'Off (the pack is kept, switched off).'
+              : (t.follows ? 'On: follows your skin, rebuilt before every launch.' : 'On: pinned to one skin.');
+
+            const v = find('vanillatweaks');
+            on.vt = !!(v && v.on);
+            if (v && v.picks && !busy.vt) vtPicks = v.picks;
+            if (v && v.version) vtVersion = v.version;
+            if (!busy.vt) {
+              const n = vtCount();
+              vtState.textContent = !v ? (n ? `${n} pack${n === 1 ? '' : 's'} chosen.` : 'Off. Switch it on to choose packs.')
+                : `${v.on ? 'On' : 'Off'}: ${n} pack${n === 1 ? '' : 's'} for ${v.version}${v.imported ? `, from ${v.file}` : ''}. Rebuilt when the instance moves to another Minecraft version.`;
+            }
+            showVtIcons();
+
+            const g = find('guicolour');
+            on.gui = !!(g && g.on);
+            if (g && firstRead && !g.follows && g.color) { guiFollows = false; guiFollow.classList.remove('on'); guiColor.value = g.color; guiPreview(); }
+            if (!busy.gui) guiState.textContent = !g ? 'Off.' : !g.on ? 'Off (the pack is kept, switched off).'
+              : (g.follows ? 'On: follows your theme.' : `On: in ${g.color}.`);
+            firstRead = false;
+            for (const k of Object.keys(on)) paintSwitch(k);
+          };
+
+          // ── The totem ──
+          const buildTotem = () => run('totem', async () => {
+            const skin = pinned ? { kind: 'fixed', base64: pinned.base64 } : { kind: 'account' };
+            const r = await ipcRenderer.invoke('pack:totem', { profileId: profile.id, skin });
+            if (r && r.png && ov.isConnected) totemShot.src = r.png;
+            return r;
+          });
+          const follow = $('ptTotemFollow');
+          const pin = $('ptTotemPin');
+          function setMode(following, quiet) {
             follow.classList.toggle('on', following);
             pin.classList.toggle('on', !following);
             skinsBox.style.display = following ? 'none' : '';
-            if (following) { pinned = null; showTotem(); }
-          };
+            if (following) pinned = null;
+            showTotem();
+            if (!following && !skinsBox.dataset.loaded) loadSkins();
+            // Following is a setting of its own; a pin waits for its skin.
+            if (!quiet && following && on.totem) buildTotem();
+          }
           follow.onclick = () => setMode(true);
-          pin.onclick = async () => {
-            setMode(false);
-            if (skinsBox.dataset.loaded) return;
+          pin.onclick = () => setMode(false);
+          async function loadSkins() {
             skinsBox.dataset.loaded = '1';
             skinsBox.innerHTML = '<div class="pt-sub">Reading your skins\u2026</div>';
             const r = await ipcRenderer.invoke('pack:skinChoices');
             const skins = (r && r.skins) || [];
             if (!skins.length) {
               skinsBox.innerHTML = '<div class="pt-sub">No skins in your library to pin to — it will follow your account instead.</div>';
-              setMode(true);
+              setMode(true, true);
               return;
             }
             skinsBox.innerHTML = '';
@@ -3608,46 +3673,27 @@
               const lab = document.createElement('span');
               lab.textContent = sk.name || 'skin';
               b.append(shot, lab);
-              // Rendered, not the sheet; the flat texture stands in until the
-              // render lands so the row is never a line of empty boxes.
               if (window.SkinStill) window.SkinStill.into(shot, src, sk.variant === 'slim' ? 'slim' : 'default');
               else shot.innerHTML = `<img src="${src}" alt="" style="width:60%;image-rendering:pixelated;">`;
+              if (pinned && src.replace(/^data:[^,]*,/, '') === pinned.base64.replace(/^data:[^,]*,/, '')) b.classList.add('on');
               b.onclick = () => {
                 pinned = { base64: src, name: sk.name || 'skin' };
                 for (const other of skinsBox.querySelectorAll('.pt-skin')) other.classList.toggle('on', other === b);
-                // The preview is of the skin chosen, so choosing one redraws it.
                 showTotem();
+                if (on.totem) buildTotem();
               };
               skinsBox.appendChild(b);
             }
-          };
-
-          ov.querySelector('#ptTotemMake').onclick = async () => {
-            const btn = ov.querySelector('#ptTotemMake');
-            btn.disabled = true; btn.textContent = 'Generating…';
-            const skin = pinned ? { kind: 'fixed', base64: pinned.base64 } : { kind: 'account' };
-            const r = await ipcRenderer.invoke('pack:totem', { profileId: profile.id, skin });
-            btn.disabled = false; btn.textContent = 'Generate';
-            if (!r || !r.success) { if (window.notify) notify((r && r.error) || 'The totem pack could not be made', 'error'); return; }
-            if (r.png) totemShot.src = r.png;
-            await refreshState();
-            onChange && onChange();
-            if (window.notify) notify('The totem pack is in and switched on.', 'success');
-          };
-          ov.querySelector('#ptTotemDrop').onclick = async () => {
-            await ipcRenderer.invoke('pack:forget', { profileId: profile.id, kind: 'totem' });
-            // The file itself is left for the ordinary delete button, which is
-            // where every other pack is removed.
-            await refreshState();
-            onChange && onChange();
-            if (window.notify) notify('It will not be rebuilt again. Delete the pack itself in the list.', 'info');
+          }
+          switches.totem.onclick = async () => {
+            if (on.totem) { await ipcRenderer.invoke('pack:off', { profileId: profile.id, kind: 'totem' }); await refreshState(); changed(); }
+            else buildTotem();
           };
 
           // ── The launcher GUI colour ──
-          const guiShot = ov.querySelector('#ptGuiShot');
-          const guiColor = ov.querySelector('#ptGuiColor');
-          const guiFollow = ov.querySelector('#ptGuiFollow');
-          const guiState = ov.querySelector('#ptGuiState');
+          const guiShot = $('ptGuiShot');
+          const guiColor = $('ptGuiColor');
+          const guiFollow = $('ptGuiFollow');
           let guiFollows = true, guiTheme = null, guiTimer = null;
           const guiPreview = () => {
             clearTimeout(guiTimer);
@@ -3658,54 +3704,53 @@
               else if (r && r.needsEula) guiState.textContent = 'It is made out of the game\'s own files: accept the Minecraft EULA first.';
             }, 120);
           };
-          const setGuiFollow = (on) => {
-            guiFollows = on;
-            guiFollow.classList.toggle('on', on);
-            if (on && guiTheme) { guiColor.value = guiTheme.color; guiPreview(); }
+          const buildGui = () => run('gui', async () => {
+            const r = await ipcRenderer.invoke('pack:gui', { profileId: profile.id, color: guiFollows ? null : guiColor.value });
+            return r;
+          });
+          const setGuiFollow = (v) => {
+            guiFollows = v;
+            guiFollow.classList.toggle('on', v);
+            if (v && guiTheme) { guiColor.value = guiTheme.color; guiPreview(); }
           };
           ipcRenderer.invoke('pack:guiTheme').then((t) => {
             guiTheme = t || null;
             if (guiTheme && guiFollows) guiColor.value = guiTheme.color;
             guiPreview();
           });
+          // The preview follows every move of the picker; the pack is built
+          // once the colour is settled on.
           guiColor.oninput = () => { setGuiFollow(false); guiPreview(); };
-          guiFollow.onclick = () => setGuiFollow(true);
-          ov.querySelector('#ptGuiMake').onclick = async () => {
-            const btn = ov.querySelector('#ptGuiMake');
-            btn.disabled = true; btn.textContent = 'Generating…';
-            const r = await ipcRenderer.invoke('pack:gui', { profileId: profile.id, color: guiFollows ? null : guiColor.value });
-            btn.disabled = false; btn.textContent = 'Generate';
-            if (!r || !r.success) { if (window.notify) notify((r && r.error) || 'The GUI colour pack could not be made', 'error'); return; }
-            await refreshState();
-            onChange && onChange();
-            if (window.notify) notify(`The GUI colour pack is in and switched on (${r.count} textures).`, 'success');
+          guiColor.onchange = () => { if (on.gui) buildGui(); };
+          guiFollow.onclick = () => { setGuiFollow(true); if (on.gui) buildGui(); };
+          switches.gui.onclick = async () => {
+            if (on.gui) { await ipcRenderer.invoke('pack:off', { profileId: profile.id, kind: 'gui' }); await refreshState(); changed(); }
+            else buildGui();
           };
 
           // ── Vanilla Tweaks ──
-          ov.querySelector('#ptVtPick').onclick = async () => {
+          const buildVt = () => run('vt', () => ipcRenderer.invoke('pack:vtBuild', { profileId: profile.id, version: profile.version, picks: vtPicks }));
+          // Choosing packs is switching it on: what was picked is built.
+          const customiseVt = async () => {
             const chosen = await openVanillaTweaksPicker(profile.version, vtPicks, (line) => { vtVersion = line; });
-            if (!chosen) return;
+            if (!chosen) return false;
             vtPicks = chosen;
-            const n = Object.values(vtPicks).reduce((a, l) => a + l.length, 0);
-            vtState.textContent = `${n} pack${n === 1 ? '' : 's'} chosen — press Generate.`;
             showVtIcons();
-          };
-          ov.querySelector('#ptVtMake').onclick = async () => {
-            const btn = ov.querySelector('#ptVtMake');
-            if (!Object.values(vtPicks).reduce((a, l) => a + l.length, 0)) {
-              if (window.notify) notify('Pick some packs first with Customise', 'error');
-              return;
+            if (!vtCount()) {
+              if (on.vt) { await ipcRenderer.invoke('pack:off', { profileId: profile.id, kind: 'vt' }); await refreshState(); changed(); }
+              return false;
             }
-            btn.disabled = true; btn.textContent = 'Building…';
-            const r = await ipcRenderer.invoke('pack:vtBuild', {
-              profileId: profile.id, version: profile.version, picks: vtPicks,
-            });
-            btn.disabled = false; btn.textContent = 'Generate';
-            if (!r || !r.success) { if (window.notify) notify((r && r.error) || 'Vanilla Tweaks would not build that', 'error'); return; }
-            await refreshState();
-            onChange && onChange();
-            if (window.notify) notify(`${r.count} Vanilla Tweaks pack${r.count === 1 ? '' : 's'} are in and switched on.`, 'success');
+            buildVt();
+            return true;
           };
+          $('ptVtPick').onclick = customiseVt;
+          switches.vt.onclick = async () => {
+            if (on.vt) { await ipcRenderer.invoke('pack:off', { profileId: profile.id, kind: 'vt' }); await refreshState(); changed(); return; }
+            if (vtCount()) buildVt(); else customiseVt();
+          };
+
+          showTotem();
+          refreshState();
         }
 
         // Their own categories, as their site lists them: groups of groups of
@@ -4895,11 +4940,10 @@
           info.className = "profile-info";
           const name = document.createElement("div");
           name.className = "profile-name";
-          const genLabel = genPack
-            ? (genPack.kind === "totem"
-              ? (genPack.follows ? "  (generated · follows your skin)" : "  (generated)")
-              : "  (generated)")
-            : "";
+          const genLabel = !genPack ? ""
+            : genPack.kind === "vanillatweaks" ? "  (Vanilla Tweaks)"
+            : genPack.kind === "totem" && genPack.follows ? "  (generated · follows your skin)"
+            : "  (generated)";
           name.textContent = p.name + (devMod ? "  (devmod)" : "") + genLabel + (p.disabled ? "  (disabled)" : "");
           // The same mod twice (from both sites, say): the game will not start
           // with both, so it is said on each of them.
@@ -4998,10 +5042,25 @@
             actions.appendChild(ver);
           }
 
+          // A pack a resource-pack tool makes (or a Vanilla Tweaks zip it has
+          // taken over): edited in that tool, where a change rebuilds it.
+          if (genPack) {
+            const ed = document.createElement("button");
+            ed.className = "card-action-btn";
+            ed.innerHTML = `<i class="material-icons">edit</i>`;
+            ed.title = "Edit (Resource pack tools)";
+            ed.onclick = (e) => {
+              e.stopPropagation();
+              openPackToolsModal(profile, () => refresh(), genPack.kind);
+            };
+            actions.appendChild(ed);
+          }
+
           // Remod: edit what the file itself declares — its name, description,
           // version, icon — and its assets. Developer mode only, and only for
-          // something that is actually an archive.
-          if (devOn && /\.(jar|zip)(\.disabled)?$/i.test(p.filename || "")) {
+          // something that is actually an archive. Not for a tool's own pack,
+          // which the tool would build over.
+          if (devOn && !genPack && /\.(jar|zip)(\.disabled)?$/i.test(p.filename || "")) {
             const ed = document.createElement("button");
             ed.className = "card-action-btn";
             ed.innerHTML = `<i class="material-icons">edit</i>`;

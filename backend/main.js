@@ -7016,19 +7016,37 @@ ipcMain.handle("pack:totem", async (event, { profileId, skin, enable = true } = 
 // account. The skin may have changed since it was made, and the whole point
 // of it following the account is that nobody has to remember that.
 async function refreshGeneratedPacks(profileId) {
-  const entry = loadGenPacks()[String(profileId)];
-  // The GUI colour pack, when it follows a theme that has changed since.
-  if (entry && entry.gui && entry.gui.follows && entry.gui.sig !== themeForGuiPack().sig && eulaAccepted()) {
+  const key = String(profileId);
+  const entry = loadGenPacks()[key];
+  if (!entry) return;
+  const version = profileVersionOf(profileId);
+  // The GUI colour pack: made from this version's own textures, so made again
+  // when the instance's version changed -- and, following the theme, when the
+  // theme did.
+  const gui = entry.gui && !entry.gui.off ? entry.gui : null;
+  if (gui && eulaAccepted() && ((gui.follows && gui.sig !== themeForGuiPack().sig) || (gui.version && version && gui.version !== version))) {
     try {
-      const r = await buildGuiColourPack(profileId, null);
+      const r = await buildGuiColourPack(profileId, gui.follows ? null : gui.color);
       if (r.success) {
         const store = loadGenPacks();
-        if (store[String(profileId)] && store[String(profileId)].gui) { store[String(profileId)].gui.sig = r.sig; saveGenPacks(store); }
+        if (store[key] && store[key].gui) { store[key].gui.sig = r.sig; store[key].gui.version = version; saveGenPacks(store); }
         devtoolsLog(`[packs] rebuilt the GUI colour pack for ${profileId}`);
       }
     } catch (e) { devtoolsLog("[packs] the GUI colour pack could not be rebuilt:", e.message); }
   }
-  if (!entry || !entry.totem || entry.totem.kind !== "account") return;
+  // Vanilla Tweaks: built per Minecraft line, so a new line means a new build
+  // of the same picks.
+  const vt = entry.vt && !entry.vt.off ? entry.vt : null;
+  if (vt && version) {
+    try {
+      const line = await vtLineFor(version);
+      if (line.line && line.line !== vt.version) {
+        const r = await buildVtPack(profileId, version, vt.picks, false);
+        devtoolsLog(r.success ? `[packs] rebuilt Vanilla Tweaks for ${profileId} (${vt.version} -> ${line.line})` : `[packs] Vanilla Tweaks could not be rebuilt: ${r.error}`);
+      }
+    } catch (e) { devtoolsLog("[packs] Vanilla Tweaks could not be rebuilt:", e.message); }
+  }
+  if (!entry.totem || entry.totem.off || entry.totem.kind !== "account") return;
   const dest = contentPath("instance", profileId, "resourcepacks", TOTEM_PACK_FILE);
   if (!dest) return;
   try {
@@ -7137,7 +7155,7 @@ ipcMain.handle("pack:gui", async (event, { profileId, color = null, enable = tru
     if (!r.success) return r;
     const store = loadGenPacks();
     const key = String(profileId);
-    store[key] = { ...(store[key] || {}), gui: { follows: !color, color: color || null, sig: r.sig, at: Date.now(), file: GUI_PACK_FILE } };
+    store[key] = { ...(store[key] || {}), gui: { follows: !color, color: color || null, sig: r.sig, version: profileVersionOf(profileId), at: Date.now(), file: GUI_PACK_FILE } };
     saveGenPacks(store);
     if (enable) {
       const entry = "file/" + GUI_PACK_FILE;
@@ -7148,13 +7166,32 @@ ipcMain.handle("pack:gui", async (event, { profileId, color = null, enable = tru
   } catch (e) { return { success: false, error: String(e && e.message || e) }; }
 });
 
-ipcMain.handle("pack:generated", (event, { profileId } = {}) => {
+ipcMain.handle("pack:generated", async (event, { profileId } = {}) => {
+  // A Vanilla Tweaks zip added as an ordinary pack becomes the instance's
+  // Vanilla Tweaks pack (adoptVtPack), as if it had been made here.
+  try { await adoptVtPack(profileId); } catch { /* shown as an ordinary pack, then */ }
   const entry = loadGenPacks()[String(profileId)] || {};
   const out = {};
-  if (entry.gui) out[GUI_PACK_FILE] = { kind: "guicolour", follows: !!entry.gui.follows, color: entry.gui.color || null, at: entry.gui.at || null };
-  if (entry.totem) out[TOTEM_PACK_FILE] = { kind: "totem", follows: entry.totem.kind === "account", at: entry.totem.at || null };
-  if (entry.vt) out[VT_PACK_FILE] = { kind: "vanillatweaks", version: entry.vt.version || null, picks: entry.vt.picks || {}, at: entry.vt.at || null };
+  const on = (r) => !r.off;
+  if (entry.gui) out[entry.gui.file || GUI_PACK_FILE] = { kind: "guicolour", on: on(entry.gui), follows: !!entry.gui.follows, color: entry.gui.color || null, at: entry.gui.at || null };
+  if (entry.totem) out[entry.totem.file || TOTEM_PACK_FILE] = { kind: "totem", on: on(entry.totem), follows: entry.totem.kind === "account", base64: entry.totem.kind === "fixed" ? entry.totem.base64 || null : null, at: entry.totem.at || null };
+  if (entry.vt) out[entry.vt.file || VT_PACK_FILE] = { kind: "vanillatweaks", on: on(entry.vt), imported: !!entry.vt.imported, version: entry.vt.version || null, picks: entry.vt.picks || {}, at: entry.vt.at || null };
   return { success: true, packs: out };
+});
+
+// A tool switched off: its pack is switched off in the game and no longer
+// rebuilt. The file and the settings stay, so switching it on again is the
+// same pack, rebuilt.
+ipcMain.handle("pack:off", (event, { profileId, kind } = {}) => {
+  const store = loadGenPacks();
+  const rec = store[String(profileId)] && store[String(profileId)][kind];
+  if (!rec) return { success: true };
+  rec.off = true;
+  saveGenPacks(store);
+  const entry = "file/" + (rec.file || ({ totem: TOTEM_PACK_FILE, gui: GUI_PACK_FILE, vt: VT_PACK_FILE })[kind]);
+  const packs = readEnabledResourcePacks(profileId);
+  if (packs.includes(entry)) writeEnabledResourcePacks(profileId, packs.filter(p => p !== entry));
+  return { success: true };
 });
 
 ipcMain.handle("pack:forget", (event, { profileId, kind } = {}) => {
@@ -7257,51 +7294,142 @@ ipcMain.handle("pack:vtCategories", async (event, { version } = {}) => {
   } catch (e) { return { success: false, error: String(e && e.message || e) }; }
 });
 
-ipcMain.handle("pack:vtBuild", async (event, { profileId, version, picks, enable = true } = {}) => {
+// What a Vanilla Tweaks zip says it holds. Every zip their site builds has a
+// "Selected Packs.txt": "Vanilla Tweaks Resource Pack", "Version: 1.21",
+// "Packs:", then one pack name per indented line.
+function vtSelectedIn(file) {
   try {
-    const picked = await vtLineFor(version);
-    if (picked.error) return { success: false, error: picked.error };
-    const short = picked.line;
-    const chosen = {};
-    for (const [cat, list] of Object.entries(picks || {})) {
-      const keep = (Array.isArray(list) ? list : []).filter(Boolean);
-      if (keep.length) chosen[cat] = keep;
-    }
-    if (!Object.keys(chosen).length) return { success: false, error: "Nothing was picked" };
+    const e = new AdmZip(file).getEntry("Selected Packs.txt");
+    if (!e) return null;
+    const text = e.getData().toString("utf8");
+    if (!/^\s*Vanilla Tweaks Resource Pack/i.test(text)) return null;
+    const version = (/^\s*Version:\s*(\S+)/im.exec(text) || [])[1] || null;
+    const at = text.search(/^\s*Packs:/im);
+    if (at < 0) return null;
+    const names = text.slice(at).split(/\r?\n/).slice(1).map(l => l.trim()).filter(Boolean);
+    return names.length ? { version, names } : null;
+  } catch { return null; }
+}
 
-    const body = new URLSearchParams();
-    body.set("version", short);
-    body.set("packs", JSON.stringify(chosen));
-    const res = await fetch(`${VT_BASE}/assets/server/zipresourcepacks.php`, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
-    });
-    if (!res.ok) return { success: false, error: `Vanilla Tweaks said HTTP ${res.status}` };
-    const made = await res.json();
-    if (!made || made.status !== "success" || !made.link) {
-      return { success: false, error: (made && made.message) || "Vanilla Tweaks would not build that" };
-    }
-    const zip = await fetch(VT_BASE + made.link);
-    if (!zip.ok) return { success: false, error: `The pack could not be downloaded (HTTP ${zip.status})` };
-    const buf = Buffer.from(await zip.arrayBuffer());
-    const dest = contentPath("instance", profileId, "resourcepacks", VT_PACK_FILE);
-    if (!dest) return { success: false, error: "That instance has nowhere to put it" };
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, buf);
+// Their packs under the key the build takes: the top category's name,
+// lowercased, whether a pack sits in it or in one of its sub-categories.
+function vtPicksFor(categories, names) {
+  const keyOf = new Map();
+  const walk = (cat, key) => {
+    for (const p of cat.packs || []) if (p && p.name) keyOf.set(p.name, key);
+    for (const sub of cat.categories || []) walk(sub, key);
+  };
+  for (const top of categories || []) walk(top, String(top.category || "").toLowerCase());
+  const picks = {};
+  for (const n of names) { const k = keyOf.get(n); if (k) (picks[k] = picks[k] || []).push(n); }
+  return picks;
+}
 
+async function vtCategoriesFor(version) {
+  const picked = await vtLineFor(version);
+  if (picked.error) return null;
+  const short = picked.line;
+  let c = _vtCategories.get(short);
+  if (!c) {
+    const res = await fetch(`${VT_BASE}/assets/resources/json/${short}/rpcategories.json`);
+    if (!res.ok) return null;
+    const json = await res.json();
+    c = { success: true, version: short, categories: json.categories || [] };
+    _vtCategories.set(short, c);
+  }
+  return c;
+}
+
+// An instance with no Vanilla Tweaks pack of the launcher's own, but a zip
+// from their site in its folder: that zip is taken as its Vanilla Tweaks
+// pack -- its picks read from the zip, rebuilt in place under its own name.
+const _vtSeen = new Map();   // file -> mtime already looked at and found not to be one
+async function adoptVtPack(profileId) {
+  const key = String(profileId);
+  const rec = (loadGenPacks()[key] || {}).vt;
+  const dir = path.join(instanceRoot(profileId), "resourcepacks");
+  if (rec && fs.existsSync(path.join(dir, rec.file || VT_PACK_FILE))) return;
+  let names = [];
+  try { names = fs.readdirSync(dir).filter(n => /\.zip$/i.test(n)); } catch { return; }
+  for (const n of names) {
+    const full = path.join(dir, n);
+    let mtime = 0;
+    try { mtime = fs.statSync(full).mtimeMs; } catch { continue; }
+    if (_vtSeen.get(full) === mtime) continue;
+    const sel = vtSelectedIn(full);
+    if (!sel) { _vtSeen.set(full, mtime); continue; }
+    const cats = await vtCategoriesFor(sel.version || profileVersionOf(profileId));
+    if (!cats) return;               // offline: tried again next time
+    const picks = vtPicksFor(cats.categories, sel.names);
+    if (!Object.keys(picks).length) { _vtSeen.set(full, mtime); continue; }
     const store = loadGenPacks();
-    const key = String(profileId);
-    const count = Object.values(chosen).reduce((n, l) => n + l.length, 0);
-    store[key] = { ...(store[key] || {}), vt: { version: short, picks: chosen, at: Date.now(), file: VT_PACK_FILE } };
+    store[key] = { ...(store[key] || {}), vt: { version: sel.version || cats.version, picks, at: mtime, file: n, imported: true } };
     saveGenPacks(store);
-    if (enable) {
-      const entry = "file/" + VT_PACK_FILE;
-      const packs = readEnabledResourcePacks(profileId);
-      if (!packs.includes(entry)) writeEnabledResourcePacks(profileId, [...packs, entry]);
-    }
-    return { success: true, file: VT_PACK_FILE, count, version: short };
-  } catch (e) { return { success: false, error: String(e && e.message || e) }; }
+    return;
+  }
+}
+
+function profileVersionOf(profileId) {
+  try {
+    const p = JSON.parse(fs.readFileSync(profilesPath, "utf8")).find(x => String(x.id) === String(profileId));
+    return (p && p.version) || null;
+  } catch { return null; }
+}
+
+async function buildVtPack(profileId, version, picks, enable = true) {
+  const picked = await vtLineFor(version);
+  if (picked.error) return { success: false, error: picked.error };
+  const short = picked.line;
+  const chosen = {};
+  for (const [cat, list] of Object.entries(picks || {})) {
+    const keep = (Array.isArray(list) ? list : []).filter(Boolean);
+    if (keep.length) chosen[cat] = keep;
+  }
+  if (!Object.keys(chosen).length) return { success: false, error: "Nothing was picked" };
+
+  const body = new URLSearchParams();
+  body.set("version", short);
+  body.set("packs", JSON.stringify(chosen));
+  const res = await fetch(`${VT_BASE}/assets/server/zipresourcepacks.php`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: body.toString(),
+  });
+  if (!res.ok) return { success: false, error: `Vanilla Tweaks said HTTP ${res.status}` };
+  const made = await res.json();
+  if (!made || made.status !== "success" || !made.link) {
+    return { success: false, error: (made && made.message) || "Vanilla Tweaks would not build that" };
+  }
+  const zip = await fetch(VT_BASE + made.link);
+  if (!zip.ok) return { success: false, error: `The pack could not be downloaded (HTTP ${zip.status})` };
+  const buf = Buffer.from(await zip.arrayBuffer());
+  // Into the pack it replaces: an imported one keeps its own name, and with
+  // it its place in the game's pack order.
+  const key = String(profileId);
+  const prev = (loadGenPacks()[key] || {}).vt;
+  const file = (prev && prev.file) || VT_PACK_FILE;
+  const dest = contentPath("instance", profileId, "resourcepacks", file);
+  if (!dest) return { success: false, error: "That instance has nowhere to put it" };
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest + ".part", buf);
+  fs.renameSync(dest + ".part", dest);
+  _vtSeen.delete(dest);
+
+  const store = loadGenPacks();
+  const count = Object.values(chosen).reduce((n, l) => n + l.length, 0);
+  store[key] = { ...(store[key] || {}), vt: { version: short, picks: chosen, at: Date.now(), file, imported: !!(prev && prev.imported) } };
+  saveGenPacks(store);
+  if (enable) {
+    const entry = "file/" + file;
+    const packs = readEnabledResourcePacks(profileId);
+    if (!packs.includes(entry)) writeEnabledResourcePacks(profileId, [...packs, entry]);
+  }
+  return { success: true, file, count, version: short };
+}
+
+ipcMain.handle("pack:vtBuild", async (event, { profileId, version, picks, enable = true } = {}) => {
+  try { return await buildVtPack(profileId, version, picks, enable); }
+  catch (e) { return { success: false, error: String(e && e.message || e) }; }
 });
 
 // ── Putting a file you already have into an instance or a server ──────────

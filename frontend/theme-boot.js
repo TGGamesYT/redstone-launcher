@@ -18,7 +18,7 @@
 // (each is on by default once its section is). Before the split there was one
 // switch, devMode: whoever had it on has both sections until they choose.
 (function () {
-  const sectionOn = (s, section) => (typeof s[section] === 'boolean' ? s[section] : !!s.devMode);
+  const sectionOn = (s, section) => (typeof s[section] === 'boolean' ? s[section] : s.devMode === true);
   window.devFlagFrom = (settings, section, option) => {
     const s = settings || {};
     return sectionOn(s, section) && (!option || s[option] !== false);

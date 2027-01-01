@@ -9,6 +9,32 @@ started.
 
 ---
 
+## 0. Round 150
+
+### A Vanilla Tweaks pack added as an ordinary pack is the instance's VT pack
+
+Asked: is an existing VT pack detected and editable? It was not: the tool only
+knew the zip it built itself (redstone-vanillatweaks.zip, remembered in
+generated-packs.json). Every zip vanillatweaks.net builds carries a
+"Selected Packs.txt" (the version, then one pack name per line), so one in the
+instance's folder is now taken as its Vanilla Tweaks pack. Each name is mapped
+back to its top category through VT's own category list. The pack opens in the
+editor with those picks, and is rebuilt in place under its own file name, so
+it keeps its position in the game's pack order.
+
+### Pack tools: an on/off switch each, building by themselves, and an edit button
+
+The Generate and Remove buttons are gone; each tool has a switch.
+- On builds the pack, and any change to a tool's settings rebuilds it.
+- Off switches the pack off in the game and stops rebuilding it. The file and
+  settings stay.
+- Before a launch, Vanilla Tweaks is rebuilt when the instance moves to
+  another Minecraft line, and the GUI colour pack when the version changes
+  (it is made from that version's textures).
+- Every pack a tool made, or took over, gets an edit button in the list that
+  opens its tool. Remod's edit button is not shown on those, since the tool
+  would build over its changes.
+
 ## 0. Round 149
 
 ### Developer mode split into Launcher and Minecraft, each with its own options
