@@ -6876,7 +6876,11 @@ ipcMain.handle("home:news", async (event, { count = 3 } = {}) => {
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const list = await res.json();
-    const items = (Array.isArray(list) ? list : []).map(r => ({
+    // A beta channel's releases are news only to whoever is on that channel.
+    const channels = await betaChannels();
+    const onChannel = settings.get("updateChannel", THIS_CHANNEL);
+    const shown = (r) => !channels.some(c => c.id !== onChannel && versionInTag(r.tag_name, c.prefix));
+    const items = (Array.isArray(list) ? list : []).filter(shown).map(r => ({
       version: r.tag_name || r.name || "",
       title: r.name || r.tag_name || "",
       at: r.published_at || r.created_at || null,
@@ -10906,59 +10910,122 @@ const UPDATE_CHECK_INTERVAL = 1000 * 60 * 60; // 1 hour
 // an app updating itself. Electron says which kind of install this is.
 const FROM_THE_STORE = process.platform === "win32" && !!process.windowsStore;
 
+// ── Update channels ─────────────────────────────────────────────────────
+//
+// Stable is the releases marked latest. A beta channel is every release whose
+// tag is its prefix followed by a version ("B2.0.0"), published without being
+// marked latest so that stable updates never see it. The channels themselves
+// are betas.json on the main branch, read from there so a new one needs no
+// launcher release; the copy shipped with this build stands in when offline.
+// This edition is the stable one. Choosing a beta offers that channel's newest
+// release as a switch, and the same setting in the beta takes it back.
+const BETAS_URL = "https://raw.githubusercontent.com/TGGamesYT/redstone-launcher/main/betas.json";
+const RELEASES_URL = "https://api.github.com/repos/tggamesyt/redstone-launcher/releases";
+const THIS_CHANNEL = "stable";
+let _betas = null;
+async function betaChannels() {
+  if (_betas && Date.now() - _betas.at < 15 * 60 * 1000) return _betas.list;
+  const clean = (j) => (j && Array.isArray(j.channels) ? j.channels : [])
+    .filter(c => c && typeof c.id === "string" && c.id !== "stable" && /^[A-Za-z]+$/.test(String(c.prefix || "")))
+    .map(c => ({ id: c.id, prefix: c.prefix, name: String(c.name || c.id), description: String(c.description || ""), branch: c.branch || null,
+      store: c.store && typeof c.store === "object" ? { how: String(c.store.how || ""), leave: String(c.store.leave || "") } : null }));
+  let list = null;
+  try {
+    const res = await fetch(BETAS_URL, { headers: { "cache-control": "no-cache" } });
+    if (res.ok) list = clean(await res.json());
+  } catch { /* the shipped copy, then */ }
+  if (!list) {
+    try { list = clean(JSON.parse(fs.readFileSync(path.join(__dirname, "..", "betas.json"), "utf8"))); } catch { list = []; }
+  }
+  _betas = { at: Date.now(), list };
+  return list;
+}
+
+// "B2.0.0" -> "2.0.0" for the channel with prefix B; a stable tag is a bare
+// version ("1.23.3", or "v1.23.3").
+function versionInTag(tag, prefix) {
+  const t = String(tag || "");
+  if (!prefix) { const m = /^v?(\d[\w.+-]*)$/i.exec(t); return m ? m[1] : null; }
+  return t.startsWith(prefix) && /^\d/.test(t.slice(prefix.length)) ? t.slice(prefix.length) : null;
+}
+
+ipcMain.handle("updates:channels", async () => {
+  const channels = await betaChannels();
+  const selected = settings.get("updateChannel", THIS_CHANNEL);
+  return {
+    current: THIS_CHANNEL,
+    selected: selected === "stable" || channels.some(c => c.id === selected) ? selected : "stable",
+    channels,
+    managedBy: FROM_THE_STORE ? "Microsoft Store" : null,
+  };
+});
+
+// Settings > General > Update channel: saved and checked in one step, so the
+// answer is always for the channel just chosen.
+ipcMain.handle("updates:setChannel", async (event, { channel } = {}) => {
+  const channels = await betaChannels();
+  const id = channels.some(c => c.id === channel) ? channel : "stable";
+  settings.set("updateChannel", id);
+  cachedUpdate = null;
+  return await checkForUpdate(true);
+});
+
 async function checkForUpdate(force = false) {
   if (FROM_THE_STORE) {
     return { updateAvailable: false, current: app.getVersion(), latest: app.getVersion(), managedBy: "Microsoft Store" };
   }
+  const channels = await betaChannels();
+  let want = settings.get("updateChannel", THIS_CHANNEL);
+  const channel = channels.find(c => c.id === want) || null;
+  if (!channel) want = "stable";
   const now = Date.now();
-  if (!force && cachedUpdate && (now - lastUpdateCheck < UPDATE_CHECK_INTERVAL)) {
+  if (!force && cachedUpdate && cachedUpdate.channel === want && (now - lastUpdateCheck < UPDATE_CHECK_INTERVAL)) {
     return cachedUpdate;
   }
+  const done = (r) => { cachedUpdate = { ...r, channel: want }; lastUpdateCheck = Date.now(); return cachedUpdate; };
+  const switching = want !== THIS_CHANNEL;
 
-  const apiURL = `https://api.github.com/repos/tggamesyt/redstone-launcher/releases/latest`;
-
-  let latest;
+  // The release to compare with: stable's latest, or the channel's newest.
+  let release = null, version = null;
   try {
-    latest = await fetchJSON(apiURL);
+    if (!channel) {
+      release = await fetchJSON(`${RELEASES_URL}/latest`);
+      version = versionInTag(release.tag_name, null);
+    } else {
+      const list = await fetchJSON(`${RELEASES_URL}?per_page=100`);
+      for (const r of Array.isArray(list) ? list : []) {
+        if (r.draft) continue;
+        const v = versionInTag(r.tag_name, channel.prefix);
+        if (v && (!version || isVersionNewer(v, version))) { release = r; version = v; }
+      }
+    }
   } catch (err) {
     console.error("Failed to check for updates:", err);
     return { updateAvailable: false, error: err.message };
   }
 
   const currentVersion = app.getVersion();
-  const latestVersion = (latest.tag_name || "").replace(/^v/i, "");
-  devtoolsLog("current: " + currentVersion + ", latest: " + latestVersion)
-  if (!latestVersion || !isVersionNewer(latestVersion, currentVersion)) {
-    const result = { updateAvailable: false };
-    cachedUpdate = result;
-    lastUpdateCheck = Date.now();
-    return result;
+  devtoolsLog(`current: ${currentVersion}, ${want}: ${release ? release.tag_name : "none"}`);
+  // Within this edition's channel, only a newer one; to another channel, its
+  // newest, whatever the numbers say -- it is a different launcher.
+  if (!release || !version || (!switching && !isVersionNewer(version, currentVersion))) {
+    return done({ updateAvailable: false });
   }
-
 
   const assetName = getPlatformAssetName();
-  const asset = latest.assets?.find(a => a.name === assetName);
-  devtoolsLog(assetName)
-  devtoolsLog(latest)
-
+  const asset = release.assets?.find(a => a.name === assetName);
   if (!asset) {
     console.error("No matching asset found for this platform");
-    const result = { updateAvailable: false, error: "No asset for this platform" };
-    cachedUpdate = result;
-    lastUpdateCheck = Date.now();
-    return result;
+    return done({ updateAvailable: false, error: "No asset for this platform" });
   }
-
-  const result = {
+  return done({
     updateAvailable: true,
-    version: latestVersion,
+    version: switching ? release.tag_name : version,
+    switching,
+    channelName: channel ? channel.name : "Stable",
     assetURL: asset.browser_download_url,
-    assetName
-  };
-
-  cachedUpdate = result;
-  lastUpdateCheck = Date.now();
-  return result;
+    assetName,
+  });
 }
 
 /* ---------- Download the update ---------- */
@@ -11047,7 +11114,8 @@ async function maybeApplyStagedUpdate() {
   const pending = getPendingUpdate();
   if (!pending || !pending.path) return false;
 
-  const stillNewer = pending.version && isVersionNewer(pending.version, app.getVersion());
+  const stillNewer = pending.version && isVersionNewer(pending.version, app.getVersion())
+    && (pending.channel || THIS_CHANNEL) === settings.get("updateChannel", THIS_CHANNEL);
   if (!stillNewer || !fs.existsSync(pending.path)) {
     // Already up to date, or the staged file vanished — clear it.
     settings.delete("pendingUpdate");
@@ -11073,7 +11141,8 @@ async function stageUpdateInBackground() {
   try {
     if (!settings.get("autoUpdates", true)) return;
     const result = await checkForUpdate(true);
-    if (!result || !result.updateAvailable) return;
+    // Switching to another edition is asked for each time, never done quietly.
+    if (!result || !result.updateAvailable || result.switching) return;
 
     const pending = getPendingUpdate();
     if (pending && pending.version === result.version && pending.path && fs.existsSync(pending.path)) {
@@ -11081,7 +11150,7 @@ async function stageUpdateInBackground() {
     }
 
     const stagedPath = await downloadUpdate(result.assetURL, result.assetName, UPDATES_DIR);
-    settings.set("pendingUpdate", { version: result.version, path: stagedPath, assetName: result.assetName });
+    settings.set("pendingUpdate", { version: result.version, path: stagedPath, assetName: result.assetName, channel: result.channel });
     devtoolsLog("Update " + result.version + " staged; it will install on next launch.");
   } catch (err) {
     devtoolsLog("Background update staging failed:", err);

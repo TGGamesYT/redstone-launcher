@@ -136,6 +136,74 @@ After that, every release that bumps the version submits itself.
 
 ---
 
+---
+
+## The Rust beta in the Store (a package flight)
+
+The Rust (Tauri) edition is never submitted to the Store automatically. The
+Store's way to offer a beta is a **package flight**: an extra package on the
+*same* product, given only to the testers you list. Everyone else keeps
+getting the normal (Electron) package.
+
+Because it's the same product and the same package identity, a tester's copy
+keeps its files: both editions keep them in the package's LocalState folder
+(`backend/store-paths.js`, and `crates/redstone-core/src/paths.rs` on the
+tauri branch).
+
+**Before you start:** the normal Electron package has to be published in the
+Store first (section 5). A flight can only be added to an app that's already
+live.
+
+1. **Build the package.** On GitHub, go to **Actions → Build the MSIX (by hand,
+   Tauri beta) → Run workflow**, and pick the **tauri** branch. When it
+   finishes, download the `redstone-launcher-msix` artifact. Inside is
+   `Redstone-Launcher.msix`.
+   - It uses the same Store identity variables as the Electron package
+     (section 4).
+   - The app inside knows it is the `rust` channel (from betas.json), so its
+     Settings → Update channel shows it as "this edition".
+2. **Make the testers' list.** In Partner Center, open the app, then
+   **Package flights → New package flight**. Give it a name (e.g. *Rust
+   beta*). Under **Flight groups**, create a **known user group**: the
+   Microsoft account email addresses of the testers. Only people on that list
+   ever get the flight. Save.
+3. **Upload the package.** In the flight's submission, open **Packages** and
+   upload `Redstone-Launcher.msix`, then **Submit to the Store**. It goes
+   through certification like any submission.
+4. **Versions.** A tester gets whichever package has the highest version
+   they're allowed: the flight's or the normal one.
+   - The Rust edition is 2.x and the Electron edition 1.x, so testers get the
+     beta.
+   - If the Electron edition ever passes the Rust edition's number, testers
+     would move back to it.
+5. **Letting people in.** Someone who wants the beta asks you; you add their
+   email to the known user group. Their copy then updates itself to the flight
+   package. This is the text under **Settings → General → Update channel** in
+   a Store copy, taken from `betas.json` → `channels[].store.how`, so you can
+   reword it there (for example, to name where to ask).
+6. **Going back to Stable.** Remove them from the group.
+   - The Store doesn't move an installed copy to a *lower* version by itself,
+     so they then uninstall Redstone Launcher and install it from the Store
+     again. Their files stay in LocalState only if the uninstall keeps them,
+     which Windows normally doesn't, so a Cloud sync or export first is wise.
+   - This text comes from `betas.json` → `channels[].store.leave`. Adjust it
+     if you'd rather put it differently.
+7. **Each new beta version:** run step 1 again, open the flight, **Update**
+   its submission with the new package, and submit. There's no automatic
+   submission on this branch: `tauri-build.yml` only makes the GitHub beta
+   release, and `msix.yml` here has no submit option.
+
+Things to know:
+- **The Rust edition needs Microsoft Edge WebView2.** Windows 11 always has
+  it, and up-to-date Windows 10 almost always does. An MSIX can't install it
+  for you, so a PC without it can't open the beta.
+- **A Store copy never updates or switches itself**, in either edition. Its
+  Update channel setting only explains how to get each channel.
+- The Partner Center page names above are from Microsoft's documentation as I
+  know it, and may be worded slightly differently now.
+
+---
+
 ## Does MSIX break anything in the launcher?
 
 Not after the changes that went in with this. Each of the points below would

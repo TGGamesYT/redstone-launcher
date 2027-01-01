@@ -341,6 +341,10 @@
     .dev-sub.on { display: block; }
     .dev-key { font-size: 0.78em; opacity: 0.6; margin-left: 4px; }
     .dev-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 8px 0; }
+    .update-channel { margin: 10px 0 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+    .update-channel select { width: auto; min-width: 220px; max-width: 360px; flex: 0 1 auto; }
+    .update-channel .uc-about { flex-basis: 100%; font-size: 12px; opacity: 0.75; }
+    .update-channel .uc-offer { flex-basis: 100%; display: flex; align-items: center; gap: 10px; font-size: 13px; }
     .dev-row .setting-toggle { margin: 0; }
 
     /* ── Custom CSS, with Launcher developer mode's Custom CSS on ── */
@@ -764,6 +768,16 @@
       <h3 style="margin-top: 30px;">General</h3>
       <div style="margin-bottom: 30px;">
         <label class="setting-toggle" data-tip="Downloads and installs a new version of the launcher itself when one is out."><input type="checkbox" id="auto-updates"> Auto launcher updates</label>
+        <!-- Stable, or a beta channel from betas.json (see updates:channels). -->
+        <div id="update-channel-row" class="update-channel" style="display:none;">
+          <label for="update-channel">Update channel</label>
+          <select id="update-channel"></select>
+          <div class="uc-about" id="update-channel-about"></div>
+          <div class="uc-offer" id="update-channel-offer" style="display:none;">
+            <span id="update-channel-text"></span>
+            <button type="button" id="update-channel-go">Install</button>
+          </div>
+        </div>
         <label class="setting-toggle" data-tip="Shows what you are playing on your Discord profile."><input type="checkbox" id="discord-presence"> Discord presence</label>
         <label class="setting-toggle" data-tip="Lays the instances out as tiles instead of a list."><input type="checkbox" id="grid-view"> Grid view</label>
         <details style="margin:12px 0 0 24px;font-size:12px;opacity:0.85;">
@@ -4112,6 +4126,92 @@
         const row = autoUpdates.closest('label');
         if (row) row.style.display = 'none';
       }).catch(() => { });
+
+      // ── Update channel ──
+      // Stable, or one of the beta channels (betas.json on the main branch).
+      // The edition running is one of them; choosing another offers that
+      // channel's newest release as a switch, installed in place of this one.
+      (async () => {
+        const row = document.getElementById('update-channel-row');
+        const sel = document.getElementById('update-channel');
+        const about = document.getElementById('update-channel-about');
+        const offer = document.getElementById('update-channel-offer');
+        const offerText = document.getElementById('update-channel-text');
+        const go = document.getElementById('update-channel-go');
+        let info = null;
+        try { info = await ipcRenderer.invoke('updates:channels'); } catch { /* no channels here */ }
+        if (!info || window.__redstonePhone || (info.managedBy && info.managedBy !== 'Microsoft Store')) return;
+        // A Store copy cannot switch itself: the Store decides what it gets.
+        // Each channel says how to get it there (betas.json's "store").
+        const inStore = info.managedBy === 'Microsoft Store';
+        const all = [{ id: 'stable', name: 'Stable', description: 'The regular releases.' }, ...(info.channels || [])];
+        sel.innerHTML = '';
+        for (const c of all) {
+          const o = document.createElement('option');
+          o.value = c.id;
+          o.textContent = c.name + (c.prefix ? ` (${c.prefix} versions)` : '') + (c.id === info.current ? ' — this edition' : '');
+          sel.appendChild(o);
+        }
+        sel.value = info.selected;
+        row.style.display = '';
+        const describe = () => {
+          const c = all.find(x => x.id === sel.value);
+          let text = (c && c.description) || '';
+          if (inStore && sel.value !== info.current) {
+            const here = all.find(x => x.id === info.current);
+            const how = sel.value === 'stable'
+              ? (here && here.store && here.store.leave)
+              : (c && c.store && c.store.how);
+            // The channel's own description speaks of installers: not so here.
+            text = how || 'This channel is not offered in the Microsoft Store copy; it is on the GitHub releases.';
+          }
+          about.textContent = text;
+        };
+        const showOffer = (r) => {
+          if (!r || !r.updateAvailable) {
+            offer.style.display = sel.value !== info.current && r && !r.error ? '' : 'none';
+            offerText.textContent = r && r.error ? '' : 'Nothing released on this channel yet.';
+            go.style.display = 'none';
+            return;
+          }
+          offer.style.display = '';
+          go.style.display = '';
+          go.disabled = false;
+          offerText.textContent = r.switching
+            ? `${r.channelName}: ${r.version} is out. Switching downloads it and runs its installer.`
+            : `Update ${r.version} is out.`;
+          go.textContent = r.switching ? `Switch to ${r.version}` : 'Install';
+          go.onclick = async () => {
+            go.disabled = true;
+            const onProgress = (_e, p) => {
+              if (p) go.textContent = p.pct != null ? `Downloading… ${p.pct}%` : `Downloading… ${(p.got / 1048576).toFixed(1)} MB`;
+            };
+            ipcRenderer.on('update-progress', onProgress);
+            let res;
+            try { res = await ipcRenderer.invoke('download-and-install', r.assetURL, r.assetName); }
+            finally { ipcRenderer.removeListener('update-progress', onProgress); }
+            if (!res || !res.success) { go.disabled = false; go.textContent = 'Try again'; if (window.notify) notify((res && res.error) || 'The download failed', 'error'); }
+          };
+        };
+        if (inStore) {
+          // Only the explanation; nothing is downloaded or saved.
+          sel.value = info.current;
+          describe();
+          sel.addEventListener('change', describe);
+          return;
+        }
+        describe();
+        if (sel.value !== info.current) ipcRenderer.invoke('check-for-updates').then(showOffer).catch(() => { });
+        sel.addEventListener('change', async () => {
+          describe();
+          offer.style.display = '';
+          go.style.display = 'none';
+          offerText.textContent = 'Checking…';
+          let r = null;
+          try { r = await ipcRenderer.invoke('updates:setChannel', { channel: sel.value }); } catch { /* shown as nothing */ }
+          showOffer(r);
+        });
+      })();
 
       const discordPresence = document.getElementById('discord-presence');
       discordPresence.checked = getSetting('discordPresence');

@@ -18,6 +18,11 @@
 //   MS_STORE_PUBLISHER_DISPLAY_NAME    Package/Properties/PublisherDisplayName
 //
 // Usage: node scripts/build-msix.mjs [--out dist/Redstone-Launcher.msix]
+//          [--from <folder>] [--exe <file name>]
+//
+// --from packs another folder than dist/win-unpacked: the Tauri edition's is
+// target/release, with --exe redstone-launcher.exe (its pages are inside the
+// exe, so the exe is all it needs).
 import fs from "fs";
 import path from "path";
 import { execFileSync } from "child_process";
@@ -29,6 +34,9 @@ const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"))
 const args = process.argv.slice(2);
 const outAt = args.indexOf("--out");
 const OUT = path.resolve(ROOT, outAt >= 0 ? args[outAt + 1] : "dist/Redstone-Launcher.msix");
+const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; };
+const FROM = path.resolve(ROOT, opt("--from") || path.join("dist", "win-unpacked"));
+const EXE = opt("--exe");
 
 const need = (name) => {
   const v = String(process.env[name] || "").trim();
@@ -118,15 +126,21 @@ async function main() {
   const publisher = need("MS_STORE_PUBLISHER");
   const publisherDisplayName = need("MS_STORE_PUBLISHER_DISPLAY_NAME");
 
-  const unpacked = path.join(ROOT, "dist", "win-unpacked");
-  if (!fs.existsSync(unpacked)) { console.error("dist/win-unpacked is not there: run npm run buildWin first."); process.exit(1); }
-  const exe = fs.readdirSync(unpacked).find(n => n.toLowerCase() === `${String(pkg.productName || pkg.name).toLowerCase()}.exe`)
+  const unpacked = FROM;
+  if (!fs.existsSync(unpacked)) { console.error(`${path.relative(ROOT, unpacked)} is not there: build the app first (npm run buildWin).`); process.exit(1); }
+  const exe = (EXE && fs.existsSync(path.join(unpacked, EXE)) ? EXE : null) || fs.readdirSync(unpacked).find(n => n.toLowerCase() === `${String(pkg.productName || pkg.name).toLowerCase()}.exe`)
     || fs.readdirSync(unpacked).find(n => /\.exe$/i.test(n) && !/uninst|elevate|crashpad/i.test(n));
   if (!exe) { console.error("No launcher .exe in dist/win-unpacked."); process.exit(1); }
 
   const stage = path.join(ROOT, "dist", "msix-stage");
   fs.rmSync(stage, { recursive: true, force: true });
-  fs.cpSync(unpacked, stage, { recursive: true });
+  if (EXE) {
+    // Only the app itself, not a build folder's leftovers.
+    fs.mkdirSync(stage, { recursive: true });
+    fs.copyFileSync(path.join(unpacked, exe), path.join(stage, exe));
+  } else {
+    fs.cpSync(unpacked, stage, { recursive: true });
+  }
 
   // The tiles, out of the launcher's own logo.
   const logo = path.join(ROOT, "frontend", "assets", "icon", "redstone_logo.png");

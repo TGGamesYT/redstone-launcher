@@ -1,0 +1,16 @@
+{
+  "_readme": "Beta channels. Each is built from its own branch (\"branch\") and released as <prefix><version>, e.g. B2.0.0: a prerelease, never marked latest, so the stable edition's updates never see it. Launchers read this file from the main branch, so a channel added here shows up under Settings > General > Update channel without a release. A branch not listed here is never released by the Tauri workflow. Prefixes are letters only. \"store\" (optional) is what a Microsoft Store copy shows for the channel, which cannot switch itself: \"how\" says how to get the channel from the Store (a package flight), \"leave\" how to go back to Stable. Without it, a Store copy says the channel is not offered in the Store.",
+  "channels": [
+    {
+      "id": "rust",
+      "prefix": "B",
+      "branch": "tauri",
+      "name": "Rust edition beta",
+      "description": "The launcher rebuilt on a Rust backend (Tauri), with an Android app. Switching downloads that edition and runs its installer; choosing Stable there does the same the other way.",
+      "store": {
+        "how": "In the Microsoft Store this beta comes as a package flight for testers. Ask to be added as a tester; once added, the Store updates this copy to the beta by itself.",
+        "leave": "Ask to be taken off the testers' list, then uninstall Redstone Launcher and install it from the Store again: the Store does not move a copy back to an older version number by itself. Your instances and settings stay."
+      }
+    }
+  ]
+}

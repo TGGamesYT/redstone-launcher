@@ -54,6 +54,16 @@ jobs:
         run: |
           set -euo pipefail
 
+          # A beta channel's release (betas.json: a prefix and a version, as
+          # B2.0.0) is built and released by its own branch's workflow. This
+          # one, the stable edition's, leaves it alone -- no build, no files
+          # uploaded onto it, no Store submission.
+          if [ "${{ github.event_name }}" = "release" ] && ! echo "${{ github.event.release.tag_name }}" | grep -Eq '^v?[0-9]'; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::${{ github.event.release.tag_name }} is a beta release; the stable workflow skips it."
+            exit 0
+          fi
+
           # Publishing a release by hand IS the instruction to build it: the
           # release exists because somebody made it, and its artifacts are
           # what this run is for. So that path never asks.
