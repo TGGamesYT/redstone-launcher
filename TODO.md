@@ -9,6 +9,16 @@ started.
 
 ---
 
+## 0. Round 162 (tauri branch)
+
+Asked: no Microsoft Store beta at all (a package flight only takes testers by email).
+
+### Store beta removed — done
+- The flight upload job and the Rust edition's manual MSIX workflow are gone.
+- The flight setup docs are gone.
+- `betas.json` has no `flightId`, and the Store text now says to install from GitHub to try a beta.
+- The stable Store submission is unchanged.
+
 ## 0. Round 161 (tauri branch)
 
 Reported: after changing the cape, the home page's player render still shows the old one (maybe the skin too).

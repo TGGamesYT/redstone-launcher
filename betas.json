@@ -1,5 +1,5 @@
 {
-  "_readme": "Update channels. \"stable\" is the regular edition: the releases marked latest, built from its branch. Each entry in \"channels\" is a beta, built from its own \"branch\" and released as <prefix><version> (e.g. B2.0.0): a prerelease, never marked latest, so the stable edition's updates never see it. Prefixes are letters only. Launchers read this file from the main branch, so a channel added here shows up under Settings > General > Update channel without a release. A branch not listed here is never released by the Tauri workflow. \"dev\" is the command that runs that branch from a checkout: a launcher run from source switches its checkout's branch instead of downloading (scripts/dev-switch.mjs). \"store\" (optional): \"how\" and \"leave\" are what a Microsoft Store copy shows for the channel, which cannot switch itself; \"flightId\" is the channel's package flight in Partner Center: when set, each beta release is also submitted to that flight (see docs/microsoft-store.md).",
+  "_readme": "Update channels. \"stable\" is the regular edition: the releases marked latest, built from its branch. Each entry in \"channels\" is a beta, built from its own \"branch\" and released as <prefix><version> (e.g. B2.0.0): a prerelease, never marked latest, so the stable edition's updates never see it. Prefixes are letters only. Launchers read this file from the main branch, so a channel added here shows up under Settings > General > Update channel without a release. A branch not listed here is never released by the Tauri workflow. \"dev\" is the command that runs that branch from a checkout: a launcher run from source switches its checkout's branch instead of downloading (scripts/dev-switch.mjs). \"store\" (optional): \"how\" is what a Microsoft Store copy shows for the channel: it cannot switch itself, and betas are not in the Store.",
   "stable": {
     "branch": "main",
     "dev": "npm start"
@@ -12,9 +12,7 @@
       "name": "Rust edition beta",
       "description": "The launcher rebuilt on a Rust backend (Tauri), with an Android app. Switching downloads that edition and runs its installer; choosing Stable there does the same the other way.",
       "store": {
-        "how": "In the Microsoft Store this beta comes as a package flight for testers. Ask to be added as a tester; once added, the Store updates this copy to the beta by itself.",
-        "leave": "Ask to be taken off the testers' list, then uninstall Redstone Launcher and install it from the Store again: the Store does not move a copy back to an older version number by itself. Uninstalling deletes this copy's files, so back up or cloud-sync your instances first.",
-        "flightId": ""
+        "how": "Betas aren't offered in the Microsoft Store. To try this one, uninstall this copy and install Redstone Launcher from GitHub (github.com/TGGamesYT/redstone-launcher/releases); switch the channel there. Uninstalling deletes this copy's files, so back up or cloud-sync your instances first."
       },
       "dev": "npm start"
     }
