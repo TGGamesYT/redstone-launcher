@@ -11259,8 +11259,12 @@ function switchEditionWindows(installer) {
     .replace("@PID@", String(process.pid));
   const file = path.join(app.getPath("temp"), `redstone-switch-${Date.now()}.ps1`);
   fs.writeFileSync(file, script);
-  spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", file],
-    { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  // Through `cmd /c start`: a PowerShell spawned from here directly (detached
+  // or not, hidden or not, or handing on with Start-Process) was killed as
+  // the launcher quit, before it wrote a line. Only this one survived
+  // (switch-test.yml, on Windows, against the installed launcher).
+  spawn("cmd.exe", ["/d", "/c", `start "" /min powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${file}"`],
+    { detached: true, stdio: "ignore", windowsHide: true, windowsVerbatimArguments: true }).unref();
   setTimeout(() => app.quit(), 200);
 }
 
