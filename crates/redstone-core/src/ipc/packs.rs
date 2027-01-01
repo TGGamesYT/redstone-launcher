@@ -20,7 +20,12 @@ const GUI_PACK_FILE: &str = "redstone-gui-colour.zip";
 const VT_BASE: &str = "https://vanillatweaks.net";
 
 #[derive(Default)]
-pub struct State { vt_categories: Mutex<HashMap<String, Value>>, vt_has: Mutex<HashMap<String, bool>> }
+pub struct State {
+    vt_categories: Mutex<HashMap<String, Value>>,
+    vt_has: Mutex<HashMap<String, bool>>,
+    /// Zips already looked at (by modified time) and found not to be Vanilla Tweaks.
+    vt_seen: Mutex<HashMap<PathBuf, std::time::SystemTime>>,
+}
 
 fn b64() -> base64::engine::GeneralPurpose { base64::engine::general_purpose::STANDARD }
 fn data_url(png: &[u8]) -> String { format!("data:image/png;base64,{}", b64().encode(png)) }
@@ -140,18 +145,44 @@ async fn build_gui(b: &Arc<Backend>, pid: &str, color: Option<&str>) -> Value {
     match r { Ok(()) => json!({ "success": true, "file": GUI_PACK_FILE, "count": n, "sig": th.sig }), Err(e) => json!({ "success": false, "error": e.to_string() }) }
 }
 
-/// Before a launch: the packs that follow the theme or the account, made again.
+fn version_of(b: &Backend, pid: &str) -> Option<String> {
+    crate::profiles::get(&b.paths, pid).and_then(|p| p["version"].as_str().filter(|v| !v.is_empty()).map(String::from))
+}
+
+/// Before a launch: the packs that follow the theme, the account or the
+/// instance's version, made again. A tool switched off is left alone.
 pub async fn refresh(b: &Arc<Backend>, pid: &str) {
     let entry = load(b).get(pid).cloned().unwrap_or(Value::Null);
-    if entry["gui"]["follows"] == true && s(&entry["gui"]["sig"]) != theme_for_gui(b).sig && eula(b) {
-        let r = build_gui(b, pid, None).await;
+    let version = version_of(b, pid);
+    let on = |k: &str| entry[k].is_object() && entry[k]["off"] != true;
+    // The GUI colour pack is made from this version's own textures, so it is
+    // made again when the version changed -- and, following the theme, when
+    // the theme did.
+    let g = &entry["gui"];
+    let version_moved = g["version"].as_str().zip(version.as_deref()).map(|(a, v)| a != v).unwrap_or(false);
+    if on("gui") && eula(b) && ((g["follows"] == true && s(&g["sig"]) != theme_for_gui(b).sig) || version_moved) {
+        let color = if g["follows"] == true { None } else { g["color"].as_str().map(String::from) };
+        let r = build_gui(b, pid, color.as_deref()).await;
         if r["success"] == true {
             let mut m = load(b);
-            if let Some(g) = m.get_mut(pid).and_then(|e| e.get_mut("gui")) { g["sig"] = r["sig"].clone(); save(b, &m); }
+            if let Some(g) = m.get_mut(pid).and_then(|e| e.get_mut("gui")) { g["sig"] = r["sig"].clone(); g["version"] = json!(version); save(b, &m); }
             eprintln!("[packs] rebuilt the GUI colour pack for {pid}");
         }
     }
-    if entry["totem"]["kind"] != "account" || packs_dir(b, pid).is_none() { return; }
+    // Vanilla Tweaks is built per Minecraft line: a new line, a new build of
+    // the same picks.
+    if on("vt") {
+        if let Some(v) = &version {
+            let line = vt_line_for(b, v).await;
+            if let Some(l) = line["line"].as_str() {
+                if l != s(&entry["vt"]["version"]) {
+                    let r = build_vt(b, pid, v, &entry["vt"]["picks"], false).await;
+                    eprintln!("[packs] Vanilla Tweaks for {pid}: {}", if r["success"] == true { format!("rebuilt for {l}") } else { s(&r["error"]) });
+                }
+            }
+        }
+    }
+    if !on("totem") || entry["totem"]["kind"] != "account" || packs_dir(b, pid).is_none() { return; }
     if build_totem(b, pid, &json!({ "kind": "account" })).await["success"] == true { eprintln!("[packs] rebuilt the totem pack for {pid}"); }
 }
 
@@ -189,6 +220,125 @@ async fn vt_line_for(b: &Backend, version: &str) -> Value {
         if tried.len() >= 8 { break; }
     }
     json!({ "error": format!("Vanilla Tweaks has nothing for {raw}") })
+}
+
+async fn vt_categories(b: &Backend, version: &str) -> Value {
+    let picked = vt_line_for(b, version).await;
+    if picked["error"].is_string() { return json!({ "success": false, "error": picked["error"] }); }
+    let short = s(&picked["line"]);
+    let extra = |mut v: Value| { v["exact"] = picked["exact"].clone(); v["because"] = if picked["because"].is_null() { Value::Null } else { picked["because"].clone() }; v };
+    if let Some(c) = b.packs.vt_categories.lock().get(&short).cloned() { return extra(c); }
+    match crate::http::CLIENT.get(format!("{VT_BASE}/assets/resources/json/{short}/rpcategories.json")).send().await {
+        Ok(r) if r.status().is_success() => {
+            let j: Value = r.json().await.unwrap_or(Value::Null);
+            let out = json!({ "success": true, "version": short, "categories": if j["categories"].is_array() { j["categories"].clone() } else { json!([]) } });
+            b.packs.vt_categories.lock().insert(short.clone(), out.clone());
+            extra(out)
+        }
+        Ok(r) => json!({ "success": false, "error": format!("Vanilla Tweaks has nothing for {short} (HTTP {})", r.status().as_u16()) }),
+        Err(e) => json!({ "success": false, "error": e.to_string() }),
+    }
+}
+
+/// What a Vanilla Tweaks zip says it holds. Every zip their site builds has a
+/// "Selected Packs.txt": "Vanilla Tweaks Resource Pack", "Version: 1.21",
+/// "Packs:", then one pack name per indented line.
+pub fn vt_selected_in(file: &std::path::Path) -> Option<(Option<String>, Vec<String>)> {
+    use std::io::Read;
+    let mut z = zip::ZipArchive::new(std::fs::File::open(file).ok()?).ok()?;
+    let mut e = z.by_name("Selected Packs.txt").ok()?;
+    let mut text = String::new();
+    e.read_to_string(&mut text).ok()?;
+    if !text.trim_start().to_lowercase().starts_with("vanilla tweaks resource pack") { return None; }
+    let version = text.lines().find_map(|l| l.trim().strip_prefix("Version:").map(|v| v.trim().to_string())).filter(|v| !v.is_empty());
+    let mut lines = text.lines().skip_while(|l| !l.trim().eq_ignore_ascii_case("packs:"));
+    lines.next()?;
+    let names: Vec<String> = lines.map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+    (!names.is_empty()).then_some((version, names))
+}
+
+/// Their packs under the key the build takes: the top category's name,
+/// lowercased, whether a pack sits in it or in one of its sub-categories.
+pub fn vt_picks_for(categories: &Value, names: &[String]) -> Map<String, Value> {
+    fn walk(cat: &Value, key: &str, into: &mut HashMap<String, String>) {
+        for p in cat["packs"].as_array().into_iter().flatten() { if let Some(n) = p["name"].as_str() { into.insert(n.to_string(), key.to_string()); } }
+        for sub in cat["categories"].as_array().into_iter().flatten() { walk(sub, key, into); }
+    }
+    let mut key_of = HashMap::new();
+    for top in categories.as_array().into_iter().flatten() { walk(top, &s(&top["category"]).to_lowercase(), &mut key_of); }
+    let mut picks = Map::new();
+    for n in names {
+        if let Some(k) = key_of.get(n) {
+            let e = picks.entry(k.clone()).or_insert_with(|| json!([]));
+            if let Some(a) = e.as_array_mut() { a.push(json!(n)); }
+        }
+    }
+    picks
+}
+
+/// An instance with no Vanilla Tweaks pack of the launcher's own, but a zip
+/// from their site in its folder: that zip is taken as its Vanilla Tweaks
+/// pack -- its picks read from the zip, rebuilt in place under its own name.
+async fn adopt_vt(b: &Arc<Backend>, pid: &str) {
+    let Some(dir) = packs_dir(b, pid) else { return };
+    let rec = load(b).get(pid).map(|e| e["vt"].clone()).unwrap_or(Value::Null);
+    if rec.is_object() && dir.join(rec["file"].as_str().unwrap_or(VT_PACK_FILE)).exists() { return; }
+    let Ok(rd) = std::fs::read_dir(&dir) else { return };
+    let mut zips: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x.eq_ignore_ascii_case("zip")).unwrap_or(false)).collect();
+    zips.sort();
+    for full in zips {
+        let Ok(mtime) = std::fs::metadata(&full).and_then(|m| m.modified()) else { continue };
+        if b.packs.vt_seen.lock().get(&full) == Some(&mtime) { continue; }
+        let f2 = full.clone();
+        let sel = tokio::task::spawn_blocking(move || vt_selected_in(&f2)).await.ok().flatten();
+        let Some((version, names)) = sel else { b.packs.vt_seen.lock().insert(full, mtime); continue };
+        let v = version.clone().or_else(|| version_of(b, pid)).unwrap_or_default();
+        let cats = vt_categories(b, &v).await;
+        if cats["success"] != true { return; }   // offline: tried again next time
+        let picks = vt_picks_for(&cats["categories"], &names);
+        if picks.is_empty() { b.packs.vt_seen.lock().insert(full, mtime); continue; }
+        let at = mtime.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+        let file = full.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        note(b, pid, "vt", json!({ "version": version.unwrap_or_else(|| s(&cats["version"])), "picks": picks, "at": at, "file": file, "imported": true }));
+        return;
+    }
+}
+
+async fn build_vt(b: &Arc<Backend>, pid: &str, version: &str, picks: &Value, enable: bool) -> Value {
+    let picked = vt_line_for(b, version).await;
+    if picked["error"].is_string() { return json!({ "success": false, "error": picked["error"] }); }
+    let short = s(&picked["line"]);
+    let mut chosen = Map::new();
+    for (cat, list) in picks.as_object().into_iter().flatten() {
+        let keep: Vec<Value> = list.as_array().into_iter().flatten().filter(|v| crate::model_assets::truthy(v)).cloned().collect();
+        if !keep.is_empty() { chosen.insert(cat.clone(), json!(keep)); }
+    }
+    if chosen.is_empty() { return json!({ "success": false, "error": "Nothing was picked" }); }
+    let Ok(packs) = serde_json::to_string(&chosen) else { return json!({ "success": false, "error": "Nothing was picked" }) };
+    let r: Result<Value> = async {
+        let res = crate::http::CLIENT.post(format!("{VT_BASE}/assets/server/zipresourcepacks.php")).form(&[("version", short.as_str()), ("packs", packs.as_str())]).send().await?;
+        if !res.status().is_success() { return Ok(json!({ "success": false, "error": format!("Vanilla Tweaks said HTTP {}", res.status().as_u16()) })); }
+        let made: Value = res.json().await?;
+        if made["status"] != "success" || !made["link"].is_string() { return Ok(json!({ "success": false, "error": made["message"].as_str().filter(|m| !m.is_empty()).unwrap_or("Vanilla Tweaks would not build that") })); }
+        let z = crate::http::CLIENT.get(format!("{VT_BASE}{}", s(&made["link"]))).send().await?;
+        if !z.status().is_success() { return Ok(json!({ "success": false, "error": format!("The pack could not be downloaded (HTTP {})", z.status().as_u16()) })); }
+        let buf = z.bytes().await?;
+        let Some(dir) = packs_dir(b, pid) else { return Ok(json!({ "success": false, "error": "That instance has nowhere to put it" })) };
+        // Into the pack it replaces: an imported one keeps its own name, and
+        // with it its place in the game's pack order.
+        let prev = load(b).get(pid).map(|e| e["vt"].clone()).unwrap_or(Value::Null);
+        let file = prev["file"].as_str().filter(|f| !f.is_empty() && !f.contains(['/', '\\'])).unwrap_or(VT_PACK_FILE).to_string();
+        std::fs::create_dir_all(&dir)?;
+        let part = dir.join(format!("{file}.part"));
+        std::fs::write(&part, &buf)?;
+        std::fs::rename(&part, dir.join(&file))?;
+        b.packs.vt_seen.lock().remove(&dir.join(&file));
+        let count: usize = chosen.values().map(|l| l.as_array().map(|a| a.len()).unwrap_or(0)).sum();
+        note(b, pid, "vt", json!({ "version": short, "picks": chosen, "at": crate::profiles::now_ms(), "file": file, "imported": prev["imported"] == true }));
+        if enable { switch_on(b, pid, &file); }
+        Ok(json!({ "success": true, "file": file, "count": count, "version": short }))
+    }.await;
+    r.unwrap_or_else(|e| json!({ "success": false, "error": e.to_string() }))
 }
 
 pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Value>> {
@@ -243,70 +393,71 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             let color = o["color"].as_str().filter(|c| !c.is_empty()).map(String::from);
             let r = build_gui(b, &pid, color.as_deref()).await;
             if r["success"] != true { return Ok(Some(r)); }
-            note(b, &pid, "gui", json!({ "follows": color.is_none(), "color": color, "sig": r["sig"], "at": crate::profiles::now_ms(), "file": GUI_PACK_FILE }));
+            note(b, &pid, "gui", json!({ "follows": color.is_none(), "color": color, "sig": r["sig"], "version": version_of(b, &pid), "at": crate::profiles::now_ms(), "file": GUI_PACK_FILE }));
             if enable { switch_on(b, &pid, GUI_PACK_FILE); }
             r
         }
         "pack:generated" => {
+            // A Vanilla Tweaks zip added as an ordinary pack becomes the
+            // instance's Vanilla Tweaks pack, as if it had been made here.
+            adopt_vt(b, &pid).await;
             let e = load(b).get(&pid).cloned().unwrap_or(json!({}));
             let mut out = Map::new();
-            if e["gui"].is_object() { out.insert(GUI_PACK_FILE.into(), json!({ "kind": "guicolour", "follows": e["gui"]["follows"] == true, "color": e["gui"]["color"], "at": e["gui"]["at"] })); }
-            if e["totem"].is_object() { out.insert(TOTEM_PACK_FILE.into(), json!({ "kind": "totem", "follows": e["totem"]["kind"] == "account", "at": e["totem"]["at"] })); }
-            if e["vt"].is_object() { out.insert(VT_PACK_FILE.into(), json!({ "kind": "vanillatweaks", "version": e["vt"]["version"], "picks": if e["vt"]["picks"].is_object() { e["vt"]["picks"].clone() } else { json!({}) }, "at": e["vt"]["at"] })); }
+            let file = |r: &Value, d: &str| r["file"].as_str().filter(|f| !f.is_empty()).unwrap_or(d).to_string();
+            let on = |r: &Value| r["off"] != true;
+            if e["gui"].is_object() { out.insert(file(&e["gui"], GUI_PACK_FILE), json!({ "kind": "guicolour", "on": on(&e["gui"]), "follows": e["gui"]["follows"] == true, "color": e["gui"]["color"], "at": e["gui"]["at"] })); }
+            if e["totem"].is_object() { out.insert(file(&e["totem"], TOTEM_PACK_FILE), json!({ "kind": "totem", "on": on(&e["totem"]), "follows": e["totem"]["kind"] == "account", "base64": if e["totem"]["kind"] == "fixed" { e["totem"]["base64"].clone() } else { Value::Null }, "at": e["totem"]["at"] })); }
+            if e["vt"].is_object() { out.insert(file(&e["vt"], VT_PACK_FILE), json!({ "kind": "vanillatweaks", "on": on(&e["vt"]), "imported": e["vt"]["imported"] == true, "version": e["vt"]["version"], "picks": if e["vt"]["picks"].is_object() { e["vt"]["picks"].clone() } else { json!({}) }, "at": e["vt"]["at"] })); }
             json!({ "success": true, "packs": out })
+        }
+        // A tool switched off: its pack is switched off in the game and no
+        // longer rebuilt. The file and the settings stay, so switching it on
+        // again is the same pack, rebuilt.
+        "pack:off" => {
+            let kind = s(&o["kind"]);
+            let mut m = load(b);
+            let Some(rec) = m.get_mut(&pid).and_then(|e| e.get_mut(kind.as_str())).filter(|r| r.is_object()) else { return Ok(Some(json!({ "success": true }))) };
+            rec["off"] = json!(true);
+            let default = match kind.as_str() { "totem" => TOTEM_PACK_FILE, "gui" => GUI_PACK_FILE, _ => VT_PACK_FILE };
+            let entry = format!("file/{}", rec["file"].as_str().filter(|f| !f.is_empty()).unwrap_or(default));
+            save(b, &m);
+            let root = instance_root(b, &pid);
+            let packs = crate::content::enabled_packs(&root);
+            if packs.contains(&entry) { let _ = crate::content::set_enabled_packs(&root, &packs.into_iter().filter(|p| *p != entry).collect::<Vec<_>>()); }
+            json!({ "success": true })
         }
         "pack:forget" => {
             let mut m = load(b);
             if let Some(e) = m.get_mut(&pid).and_then(|e| e.as_object_mut()) { e.remove(&s(&o["kind"])); save(b, &m); }
             json!({ "success": true })
         }
-        "pack:vtCategories" => {
-            let picked = vt_line_for(b, &s(&o["version"])).await;
-            if picked["error"].is_string() { return Ok(Some(json!({ "success": false, "error": picked["error"] }))); }
-            let short = s(&picked["line"]);
-            let extra = |mut v: Value| { v["exact"] = picked["exact"].clone(); v["because"] = if picked["because"].is_null() { Value::Null } else { picked["because"].clone() }; v };
-            if let Some(c) = b.packs.vt_categories.lock().get(&short).cloned() { return Ok(Some(extra(c))); }
-            let r = crate::http::CLIENT.get(format!("{VT_BASE}/assets/resources/json/{short}/rpcategories.json")).send().await;
-            match r {
-                Ok(r) if r.status().is_success() => {
-                    let j: Value = r.json().await.unwrap_or(Value::Null);
-                    let out = json!({ "success": true, "version": short, "categories": if j["categories"].is_array() { j["categories"].clone() } else { json!([]) } });
-                    b.packs.vt_categories.lock().insert(short.clone(), out.clone());
-                    extra(out)
-                }
-                Ok(r) => json!({ "success": false, "error": format!("Vanilla Tweaks has nothing for {short} (HTTP {})", r.status().as_u16()) }),
-                Err(e) => json!({ "success": false, "error": e.to_string() }),
-            }
-        }
-        "pack:vtBuild" => {
-            let picked = vt_line_for(b, &s(&o["version"])).await;
-            if picked["error"].is_string() { return Ok(Some(json!({ "success": false, "error": picked["error"] }))); }
-            let short = s(&picked["line"]);
-            let mut chosen = Map::new();
-            for (cat, list) in o["picks"].as_object().into_iter().flatten() {
-                let keep: Vec<Value> = list.as_array().into_iter().flatten().filter(|v| crate::model_assets::truthy(v)).cloned().collect();
-                if !keep.is_empty() { chosen.insert(cat.clone(), json!(keep)); }
-            }
-            if chosen.is_empty() { return Ok(Some(json!({ "success": false, "error": "Nothing was picked" }))); }
-            let packs = serde_json::to_string(&chosen)?;
-            let r: Result<Value> = async {
-                let res = crate::http::CLIENT.post(format!("{VT_BASE}/assets/server/zipresourcepacks.php")).form(&[("version", short.as_str()), ("packs", packs.as_str())]).send().await?;
-                if !res.status().is_success() { return Ok(json!({ "success": false, "error": format!("Vanilla Tweaks said HTTP {}", res.status().as_u16()) })); }
-                let made: Value = res.json().await?;
-                if made["status"] != "success" || !made["link"].is_string() { return Ok(json!({ "success": false, "error": made["message"].as_str().filter(|m| !m.is_empty()).unwrap_or("Vanilla Tweaks would not build that") })); }
-                let z = crate::http::CLIENT.get(format!("{VT_BASE}{}", s(&made["link"]))).send().await?;
-                if !z.status().is_success() { return Ok(json!({ "success": false, "error": format!("The pack could not be downloaded (HTTP {})", z.status().as_u16()) })); }
-                let buf = z.bytes().await?;
-                let Some(dir) = packs_dir(b, &pid) else { return Ok(json!({ "success": false, "error": "That instance has nowhere to put it" })) };
-                std::fs::create_dir_all(&dir)?;
-                std::fs::write(dir.join(VT_PACK_FILE), &buf)?;
-                let count: usize = chosen.values().map(|l| l.as_array().map(|a| a.len()).unwrap_or(0)).sum();
-                note(b, &pid, "vt", json!({ "version": short, "picks": chosen, "at": crate::profiles::now_ms(), "file": VT_PACK_FILE }));
-                if enable { switch_on(b, &pid, VT_PACK_FILE); }
-                Ok(json!({ "success": true, "file": VT_PACK_FILE, "count": count, "version": short }))
-            }.await;
-            r.unwrap_or_else(|e| json!({ "success": false, "error": e.to_string() }))
-        }
+        "pack:vtCategories" => vt_categories(b, &s(&o["version"])).await,
+        "pack:vtBuild" => build_vt(b, &pid, &s(&o["version"]), &o["picks"], enable).await,
         _ => return Ok(None),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_an_imported_vanilla_tweaks_zip() {
+        let dir = std::env::temp_dir().join(format!("rl-vt-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("VanillaTweaks_r1_MC1.21.x.zip");
+        let txt = "Vanilla Tweaks Resource Pack\r\nVersion: 1.21\r\nPacks:\r\n\tBlackNetherBricks\r\n\tMoreZombies\r\n";
+        std::fs::write(&f, pt::zip(&[("Selected Packs.txt".into(), txt.as_bytes().to_vec()), ("pack.mcmeta".into(), b"{}".to_vec())]).unwrap()).unwrap();
+        let (v, names) = vt_selected_in(&f).unwrap();
+        assert_eq!(v.as_deref(), Some("1.21"));
+        assert_eq!(names, vec!["BlackNetherBricks", "MoreZombies"]);
+        // A pack in a sub-category goes under its top category's key.
+        let cats = json!([{ "category": "Aesthetic", "packs": [{ "name": "BlackNetherBricks" }], "categories": [{ "category": "More Zombies", "packs": [{ "name": "MoreZombies" }] }] }]);
+        assert_eq!(Value::Object(vt_picks_for(&cats, &names)), json!({ "aesthetic": ["BlackNetherBricks", "MoreZombies"] }));
+        // An ordinary pack is not one.
+        let g = dir.join("other.zip");
+        std::fs::write(&g, pt::zip(&[("pack.mcmeta".into(), b"{}".to_vec())]).unwrap()).unwrap();
+        assert!(vt_selected_in(&g).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
