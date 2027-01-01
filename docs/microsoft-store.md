@@ -136,61 +136,11 @@ After that, every release that bumps the version submits itself.
 
 ---
 
-## The Rust beta in the Store (a package flight)
+## Betas are not in the Store
 
-The Store's way to offer a beta is a **package flight**: an extra package on the
-*same* product, given only to the testers you list. Everyone else keeps getting
-the normal (Electron) package.
-
-Because it's the same product and the same package identity, a tester's copy
-keeps its files: both editions keep them in the package's LocalState folder
-(`backend/store-paths.js`, and `crates/redstone-core/src/paths.rs` on the
-tauri branch).
-
-**Once set up, it's automatic.** Every beta release the tauri branch makes
-(`tauri-build.yml`, on a version bump) is also packed as an MSIX and submitted
-to the flight. This needs the same GitHub secrets and variables as the normal
-Store submission (sections 3 and 4), plus the flight's ID in `betas.json`.
-
-One-time setup:
-
-1. **Publish the normal Electron package first** (section 5). A flight can
-   only be added to an app that is already live.
-2. **Make the flight.** In Partner Center, open the app, then **Package flights
-   → New package flight**. Name it (e.g. *Rust beta*). Under **Flight
-   groups**, create a **known user group**: the Microsoft account email
-   addresses of the testers. Only people on that list ever get the flight.
-3. **If Partner Center wants a package to finish creating the flight,** make
-   one by hand: **Actions → Build the MSIX (by hand, Tauri beta) → Run
-   workflow**, on the **tauri** branch. Download the `redstone-launcher-msix`
-   artifact and upload the `Redstone-Launcher.msix` inside it.
-4. **Copy the flight's ID** (Partner Center shows it on the flight's page and
-   in its URL). Put it in `betas.json` on **main**, under the channel:
-   `"store": { ..., "flightId": "<the ID>" }`. From then on, each beta
-   release's `store-flight` job submits to that flight. With no ID, the job is
-   skipped. If a Store secret is missing, it warns and skips.
-
-Good to know:
-- **Versions.** A tester gets whichever package has the highest version they
-  are allowed. The Rust edition is 2.x and the Electron edition 1.x, so testers
-  get the beta. If the Electron edition ever passed the Rust edition's number,
-  testers would move back to it. Each flight submission also needs a higher
-  version than the last one, which a version bump gives.
-- **Letting people in:** add their email to the known user group. Their copy
-  then updates to the flight package by itself. This is the text under
-  **Settings → General → Update channel** in a Store copy, from `betas.json`
-  → `channels[].store.how`, so you can reword it (e.g. to say where to ask).
-- **Going back to Stable:** remove them from the group. The Store doesn't move
-  an installed copy to a *lower* version, so they then uninstall and reinstall
-  from the Store. Uninstalling deletes the copy's files, so they should back up
-  or cloud-sync first. This text is `channels[].store.leave`.
-- **The Rust edition needs Microsoft Edge WebView2.** Windows 11 always has it,
-  and up-to-date Windows 10 almost always does. An MSIX can't install it, so a
-  PC without it can't open the beta.
-- **A Store copy never updates or switches itself**, in either edition.
-- The Partner Center page names and the `msstore publish --flightId` option
-  are from Microsoft's documentation as I know it. Check the first automatic
-  run's log.
+Only the stable (Electron) edition is submitted. A Store copy's
+**Settings → General → Update channel** shows `betas.json` →
+`channels[].store.how` for a beta: install from GitHub to try it.
 
 ---
 
