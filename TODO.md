@@ -9,6 +9,13 @@ started.
 
 ---
 
+## 0. Round 157 (tauri branch)
+
+Asked: make `npm start` and `npm run app` work on the tauri branch too.
+
+### npm start / npm run app on tauri — done
+What was actually wrong: the tauri branch's package.json had only `dev`, not `start` or `app`. All three now run scripts/dev-run.mjs (tauri dev in this terminal, with the edition switch), and betas.json's dev command for the Rust channel is `npm start`, the same as stable's.
+
 ## 0. Round 156 (tauri branch)
 
 Asked: in the tour, the Friends and Accounts steps cover their pills and don't point at them. The accounts step sits in the middle of the tour and should be at the start. The Friends step isn't needed. The 26.1 instance icon should be the item, not the block. Lunar Client import says unknown version and vanilla; don't hardcode a fallback. Lunar just uses .minecraft, so there's no need for it.

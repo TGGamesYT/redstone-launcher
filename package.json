@@ -9,6 +9,8 @@
   "scripts": {
     "ui": "node scripts/tauri-ui.mjs",
     "tauri": "tauri",
+    "start": "node scripts/dev-run.mjs",
+    "app": "node scripts/dev-run.mjs",
     "dev": "node scripts/dev-run.mjs",
     "build": "tauri build",
     "android:init": "tauri android init",

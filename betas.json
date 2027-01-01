@@ -16,7 +16,7 @@
         "leave": "Ask to be taken off the testers' list, then uninstall Redstone Launcher and install it from the Store again: the Store does not move a copy back to an older version number by itself. Uninstalling deletes this copy's files, so back up or cloud-sync your instances first.",
         "flightId": ""
       },
-      "dev": "npm run dev"
+      "dev": "npm start"
     }
   ]
 }

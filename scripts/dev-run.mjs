@@ -1,4 +1,4 @@
-// `npm run dev`: tauri dev, attached to this terminal, with one addition:
+// `npm start` / `npm run app` / `npm run dev`: tauri dev, attached to this terminal, with one addition:
 // when the launcher is asked (Settings > Update channel) to switch this
 // checkout to another edition's branch, it leaves a request and quits, and
 // this does the switch -- checkout, npm install, that edition's dev command
