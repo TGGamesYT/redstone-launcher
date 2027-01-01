@@ -897,7 +897,7 @@
       }
     };
     draw();
-    ipcRenderer.invoke('get-setting', 'devMode').then((devOn) => {
+    window.devFlag('mcDev', 'mcDevProjects').then((devOn) => {
       if (!devOn || !list.isConnected) return;
       kinds.push({
         name: 'Dev', sub: 'A server with your mod in it, built from its sources and swapped in again whenever it is rebuilt.',
@@ -1030,9 +1030,9 @@
       }
     };
     draw();
-    // Developer mode only. Added when the setting comes back rather than
+    // Minecraft developer mode's mod projects only. Added when the setting comes back rather than
     // making the page wait on it.
-    ipcRenderer.invoke('get-setting', 'devMode').then((devOn) => {
+    window.devFlag('mcDev', 'mcDevProjects').then((devOn) => {
       if (!devOn || !list.isConnected) return;
       kinds.push({
         name: 'Dev', sub: 'A mod project as an instance, or an instance with your mod in it.',

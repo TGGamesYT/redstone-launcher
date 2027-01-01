@@ -871,10 +871,13 @@ async function runLaunch(cfg) {
   // NOTE: minecraft-launcher-core already forwards the child's stdout AND stderr
   // through its own "data" event (wired above), so capturing child.stdout/stderr
   // here as well would emit every game line twice. Don't re-capture them.
-  child.on("exit", (code) => {
+  child.on("exit", (code, signal) => {
     // This launch is no longer using the shared folders, so the next one may
     // rebuild them.
     releaseInUse();
+    // Ended by a signal (Linux, macOS): no code of its own, so the shell's
+    // 128 + signal -- a kill still reads as a crash, not as nothing.
+    if (code == null && signal) code = 128 + (({ SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGILL: 4, SIGTRAP: 5, SIGABRT: 6, SIGBUS: 7, SIGFPE: 8, SIGKILL: 9, SIGSEGV: 11, SIGTERM: 15 })[signal] || 0);
     post({ type: "exit", pid: child.pid, code });
   });
   child.on("error", (e) => post({ type: "log", line: "ERROR: " + (e?.message || e) }));

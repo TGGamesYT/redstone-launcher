@@ -18,6 +18,7 @@ import { getLaunchConfig, resolveNeoForgeVersion, resolveForgeVersion, neoPrefix
 import { Client } from 'minecraft-launcher-core';
 import { Auth } from 'msmc';
 import serverManager from './serverManager.js';
+import { diagnose } from './crashdiag.js';
 import eventServers from './event-server.js';
 import appIconParts from './app-icon.js';
 import serverJoin from './server-join.js';
@@ -475,6 +476,65 @@ function attachLauncherEvents(launcher, profileId, run = null) {
 
 // Running games are detached and survive launcher restarts, so we persist the
 // tracker to disk and re-detect live PIDs on startup.
+// ── Developer options ───────────────────────────────────────────────────────
+//
+// Two sections, each with options that count only while it is on:
+//   launcherDev -> launcherDevtools, launcherCustomCss
+//   mcDev       -> mcDevProjects, mcRemod, mcDevLogging
+// An option is on unless turned off. Before the split there was one switch,
+// devMode: a section not yet set follows it. (The pages: window.devFlag in
+// theme-boot.js; the Rust core: Backend::dev_on.)
+function devOn(section, option) {
+  const sec = settings.get(section);
+  const on = typeof sec === "boolean" ? sec : settings.get("devMode", false) === true;
+  return on && (!option || settings.get(option) !== false);
+}
+
+// Dev logging: Java's crash file (hs_err) where the crash window looks for
+// it, and the agent that records the game's last moments (tools/devlog-agent),
+// writing into a new folder for this launch. Nothing when the agent cannot be
+// put in place: the game starts as it would have.
+function devlogRoot(root) { return path.join(root, "logs", "redstone-dev"); }
+function devlogArgs(root, log) {
+  try {
+    // Out of the app's own files (an asar archive Java cannot read), into
+    // the data folder, whenever it differs.
+    const src = fs.readFileSync(path.join(__dirname, "assets", "devlog-agent.jar"));
+    const jar = path.join(dataDir, "devlog", "devlog-agent.jar");
+    let same = false;
+    try { same = fs.readFileSync(jar).equals(src); } catch { /* not there yet */ }
+    if (!same) { fs.mkdirSync(path.dirname(jar), { recursive: true }); fs.writeFileSync(jar, src); }
+    const sessions = devlogRoot(root);
+    let old = [];
+    try { old = fs.readdirSync(sessions).filter(n => fs.statSync(path.join(sessions, n)).isDirectory()).sort(); } catch { /* none yet */ }
+    // The newest five sessions are plenty to compare; older ones go.
+    while (old.length >= 5) { try { fs.rmSync(path.join(sessions, old.shift()), { recursive: true, force: true }); } catch { /* in use */ } }
+    const dir = path.join(sessions, String(Date.now()));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(path.join(root, "crash-reports"), { recursive: true });
+    log(`[INFO] Dev logging: recording into ${dir}`);
+    return [`-XX:ErrorFile=${path.join(root, "crash-reports", "hs_err_pid%p.log")}`, `-javaagent:${jar}=${dir}`];
+  } catch (e) {
+    log(`[WARN] Dev logging is off for this launch: couldn't write its agent (${e.message})`);
+    return [];
+  }
+}
+
+// The newest dev-logging session written during this game.
+function devlogSession(root, withinMs) {
+  try {
+    const sessions = devlogRoot(root);
+    const d = fs.readdirSync(sessions).sort().pop();
+    if (!d) return {};
+    const dir = path.join(sessions, d);
+    const t = path.join(dir, "timeline.log");
+    if (Date.now() - fs.statSync(t).mtimeMs > withinMs) return {};
+    let moments = null;
+    try { moments = fs.readFileSync(path.join(dir, "last-moments.txt"), "utf8").slice(0, 200000); } catch { /* none yet */ }
+    return { dir, timeline: fs.readFileSync(t, "utf8").slice(-200000), moments };
+  } catch { return {}; }
+}
+
 function persistRunningInstances() {
   try { storage.set('runningInstances', Array.from(runningInstances.values())); } catch { /* ignore */ }
   announceRunningInstances();
@@ -775,25 +835,26 @@ async function reportInstanceCrash(profileId, cfg, code) {
       }
     } catch { /* no report is fine */ }
 
+    const crashFile = report;
+
     // No Minecraft report. A JVM that died on a bad memory access never got
     // the chance to write one -- but it wrote its OWN, which names the
-    // library that fell over.
-    if (!report) {
-      const jvm = findJvmCrash(dir, 10 * 60 * 1000);
-      if (jvm) {
-        try {
-          report = trimJvmCrash(fs.readFileSync(jvm.full, "utf8"));
-          reportKind = "jvm";
-          reportPath = jvm.full;
-        } catch { /* unreadable; fall through to the log */ }
-      }
+    // library that fell over. Read either way: the diagnosis wants the module.
+    let hsErr = null;
+    const jvm = findJvmCrash(dir, 10 * 60 * 1000);
+    if (jvm) { try { hsErr = fs.readFileSync(jvm.full, "utf8"); } catch { /* unreadable */ } }
+    if (!report && hsErr) {
+      report = trimJvmCrash(hsErr);
+      reportKind = "jvm";
+      reportPath = jvm.full;
     }
 
     // No file from the JVM, and it died on a bad memory access: then it was
     // not one of the JVM's threads, and Windows' event log says which module.
-    if (!report && (code === 3221225477 || code === -1073741819)) {
-      const ev = await windowsFaultFor(cfg && cfg._gamePid);
-      if (ev) { report = ev; reportKind = "windows-event"; }
+    let winEvent = null;
+    if (!hsErr && (code === 3221225477 || code === -1073741819)) {
+      winEvent = await windowsFaultFor(cfg && cfg._gamePid);
+      if (!report && winEvent) { report = winEvent; reportKind = "windows-event"; }
     }
 
     // Still nothing — most loader crashes never get that far. Dig the failure
@@ -827,6 +888,13 @@ async function reportInstanceCrash(profileId, cfg, code) {
     // and wrong often enough -- a server's packs blamed in a single-player
     // world -- to be worse than saying nothing. What is shown is what the
     // game and Java actually wrote.
+    // What it adds up to: evidence only (crashdiag.js), with the
+    // dev-logging record when there is one.
+    const dev = devlogSession(dir, 10 * 60 * 1000);
+    let diagnosis = null;
+    try {
+      diagnosis = diagnose({ code, hsErr, winEvent, crashReport: crashFile, log: lines.join("\n"), timeline: dev.timeline, moments: dev.moments });
+    } catch (e) { devtoolsLog("crash diagnosis failed:", e); }
     const payload = {
       profileId: String(profileId),
       name: (cfg && cfg.name) || String(profileId),
@@ -836,6 +904,9 @@ async function reportInstanceCrash(profileId, cfg, code) {
       reportKind,
       reportPath,
       at: Date.now(),
+      diagnosis,
+      devlogPath: dev.dir || null,
+      moments: dev.moments || null,
     };
     for (const w of BrowserWindow.getAllWindows()) {
       try { if (!w.isDestroyed()) w.webContents.send("instance-crashed", payload); } catch { /* gone */ }
@@ -1589,13 +1660,13 @@ function createWindow() {
     const combo = input.control && input.shift && key.toLowerCase() === "i";
     if (combo || key === "F12") {
       event.preventDefault();
-      if (settings.get("devMode", false)) win.webContents.toggleDevTools();
+      if (devOn("launcherDev", "launcherDevtools")) win.webContents.toggleDevTools();
     }
   });
   // Belt-and-suspenders: if devtools get opened some other way while dev mode is
   // off, close them again.
   win.webContents.on("devtools-opened", () => {
-    if (!settings.get("devMode", false)) { try { win.webContents.closeDevTools(); } catch { /* ignore */ } }
+    if (!devOn("launcherDev", "launcherDevtools")) { try { win.webContents.closeDevTools(); } catch { /* ignore */ } }
   });
   // The shell, not a page. It holds the bars and frames whichever page is
   // open, so navigating stops throwing the bars away and building them again.
@@ -1657,6 +1728,12 @@ ipcMain.handle('eula:status', () => ({ accepted: eulaAccepted(), at: settings.ge
 ipcMain.on('welcome:done', () => {
   settings.set('welcomeDone', true);
   try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.loadFile('frontend/shell.html'); } catch { /* next start, then */ }
+});
+// Launcher developer mode: the first-start welcome again, as if new.
+ipcMain.on('welcome:again', () => {
+  if (!devOn("launcherDev")) return;
+  settings.set('welcomeDone', false);
+  try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.loadFile('frontend/welcome.html'); } catch { /* ignore */ }
 });
 
 const ADMIN_PASSWORD = 'redstone2026@admin';
@@ -4913,6 +4990,8 @@ async function launchProfileCore({ profileId, playerId, quickplaybool, quickplay
     const extraArgs = [settings.get("jvmArgs", ""), (profileForRam.launchArgs || ""), (shortcutArgs || "")]
       .join(" ").trim();
     const customArgs = extraArgs ? extraArgs.split(/\s+/).filter(Boolean) : [];
+    // Dev logging (Minecraft developer mode).
+    if (devOn("mcDev", "mcDevLogging")) customArgs.push(...devlogArgs(instanceRoot(profileId), (m) => broadcastLog(profileId, m, run)));
     // Java agents the instance came with (a Prism instance's "+agents" --
     // unsup, which installs and updates the pack's mods as the game starts).
     if (profile.agents && profile.agents.length) {

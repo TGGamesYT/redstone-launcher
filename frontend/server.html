@@ -828,7 +828,7 @@
       $('dMenu').classList.remove('open');
       // The Developer tab, as an instance's settings have it.
       const extraTabs = [];
-      const devOn = !!(await ipcRenderer.invoke('get-setting', 'devMode').catch(() => false));
+      const devOn = await window.devFlag('mcDev', 'mcDevProjects');
       if (devOn && srvContentDir(srv)) {
         let dm = null;
         try { dm = await ipcRenderer.invoke('devmod:get', { type: 'server', id: srv.name }); } catch { }
@@ -1412,7 +1412,7 @@
     // said yes.
     async function refreshDevMods() {
       if (!selectedServer) return;
-      const devOn = !!(await ipcRenderer.invoke('get-setting', 'devMode'));
+      const [devOn, remodOn] = await Promise.all([window.devFlag('mcDev', 'mcDevProjects'), window.devFlag('mcDev', 'mcRemod')]);
       const manageBtn = $('srvDevMods');
       if (!manageBtn) return;
       manageBtn.innerHTML = `<i class="material-icons" style="font-size:16px;vertical-align:middle;">construction</i> Manage dev ${srvWord()}s`;
@@ -1521,9 +1521,9 @@
           };
           li.appendChild(upBtn);
         }
-        // Remod: edit what the jar itself declares, and its assets. Developer
-        // mode only — `dev` was read at the top of this function.
-        if (devOn) {
+        // Remod: edit what the jar itself declares, and its assets. With
+        // Minecraft developer mode's Remod on (read at the top of this function).
+        if (remodOn) {
           const ed = document.createElement('button');
           ed.innerHTML = '<i class="material-icons">edit</i>';
           ed.title = 'Edit this file (Remod)';

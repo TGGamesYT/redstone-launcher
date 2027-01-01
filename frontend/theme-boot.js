@@ -9,6 +9,44 @@
 // some checked the wrong setting, some set the class on <html> only and some
 // on <body> as well, so a page could open with no background over a
 // transparent body — a white window until the next navigation. One file now.
+// ── Developer options ───────────────────────────────────────────────────────
+//
+// Settings > Developer has two sections, each with its own options:
+//   launcherDev  -> launcherDevtools, launcherCustomCss
+//   mcDev        -> mcDevProjects (mod projects + dev mods), mcRemod, mcDevLogging
+// An option counts when its section is on and the option is not turned off
+// (each is on by default once its section is). Before the split there was one
+// switch, devMode: whoever had it on has both sections until they choose.
+(function () {
+  const sectionOn = (s, section) => (typeof s[section] === 'boolean' ? s[section] : !!s.devMode);
+  window.devFlagFrom = (settings, section, option) => {
+    const s = settings || {};
+    return sectionOn(s, section) && (!option || s[option] !== false);
+  };
+  window.devFlag = async (section, option) => {
+    try {
+      const ipc = window.require('electron').ipcRenderer;
+      const get = (k) => ipc.invoke('get-setting', k).catch(() => undefined);
+      const keys = [section, 'devMode'].concat(option ? [option] : []);
+      const vals = await Promise.all(keys.map(get));
+      const s = {};
+      keys.forEach((k, i) => { if (vals[i] !== undefined && vals[i] !== null) s[k] = vals[i]; });
+      return window.devFlagFrom(s, section, option);
+    } catch { return false; }
+  };
+  // F12 / Ctrl+Shift+I on the Tauri edition (Electron catches the keys in
+  // its main process before a page sees them). The backend decides whether
+  // developer tools are allowed.
+  if (window.__TAURI_INTERNALS__) {
+    window.addEventListener('keydown', (e) => {
+      const combo = e.key === 'F12' || (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'i'));
+      if (!combo) return;
+      e.preventDefault();
+      try { window.require('electron').ipcRenderer.invoke('devtools:toggle'); } catch { }
+    }, true);
+  }
+})();
+
 (function () {
   // ── Inside the shell ──────────────────────────────────────────────────────
   //
@@ -295,7 +333,7 @@
     if (style.parentNode !== host) host.appendChild(style);
   };
   window.LauncherCustomCss = { apply, element: style };
-  if (cached.devMode && cached.customCss) {
+  if (window.devFlagFrom(cached, 'launcherDev', 'launcherCustomCss') && cached.customCss) {
     if (document.body) apply(cached.customCss);
     else document.addEventListener('DOMContentLoaded', () => apply(cached.customCss), { once: true });
   }

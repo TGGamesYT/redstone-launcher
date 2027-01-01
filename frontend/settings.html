@@ -330,7 +330,20 @@
       transform: translateY(0) scale(1);
     }
 
-    /* ── Custom CSS, with developer mode on ── */
+    /* ── Developer: two modes, each with its options under it ── */
+    .dev-group { margin: 4px 0 10px; }
+    .dev-group .dev-head { font-weight: bold; }
+    .dev-sub {
+      display: none;
+      margin: 0 0 0 9px; padding: 2px 0 2px 18px;
+      border-left: 2px solid color-mix(in srgb, var(--text-color) 22%, transparent);
+    }
+    .dev-sub.on { display: block; }
+    .dev-key { font-size: 0.78em; opacity: 0.6; margin-left: 4px; }
+    .dev-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 8px 0; }
+    .dev-row .setting-toggle { margin: 0; }
+
+    /* ── Custom CSS, with Launcher developer mode's Custom CSS on ── */
     #custom-css-wrap { display: none; }
 
     #custom-css {
@@ -838,7 +851,6 @@
 
       <h3>Getting started</h3>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:50px;">
-        <button id="runTourBtn" data-tip="The tour that runs the first time you open the launcher.">Run the tour again</button>
         <button id="runImportBtn" data-tip="Brings in instances, accounts and skins from other launchers on this computer.">Import instances, accounts &amp; skins…</button>
       </div>
 
@@ -1192,12 +1204,35 @@
 
       </div>
 
+      <!-- Two developer modes, each a switch with its own options under it,
+           shown while it is on. What reads them: window.devFlag (theme-boot.js)
+           in the pages, Backend::dev_on in the Rust core, devOn() in main.js. -->
+      <div id="dev-settings">
       <h3>Developer</h3>
-      <label class="setting-toggle" data-tip="Opens DevTools with F12 or Ctrl+Shift+I, and turns on the dev-mod tools and custom CSS."><input type="checkbox" id="dev-mode"> Developer mode</label>
+      <div class="dev-group">
+        <label class="setting-toggle dev-head" data-tip="Tools for working on the launcher itself: its developer tools and a style sheet of your own."><input type="checkbox" id="dev-launcher" data-dev="launcherDev"> Launcher developer mode</label>
+        <div class="dev-sub" data-for="dev-launcher">
+          <label class="setting-toggle" data-tip="F12 or Ctrl+Shift+I opens the launcher's developer tools: console, elements, network."><input type="checkbox" id="dev-devtools" data-dev="launcherDevtools"> DevTools <span class="dev-key">F12 · Ctrl+Shift+I</span></label>
+          <label class="setting-toggle" data-tip="A style sheet of your own, applied to every page after its own styles."><input type="checkbox" id="dev-customcss" data-dev="launcherCustomCss"> Custom CSS</label>
+          <div class="dev-row">
+            <button type="button" id="runTourBtn" data-tip="The tour that runs the first time you open the launcher.">Run the tour again</button>
+            <label class="setting-toggle" data-tip="Run the whole first start instead: the welcome (EULA and account) first, then the tour, as a new install sees it."><input type="checkbox" id="dev-tour-welcome"> Start from the first setup screen</label>
+          </div>
+        </div>
+      </div>
+      <div class="dev-group">
+        <label class="setting-toggle dev-head" data-tip="Tools for making mods and finding out why the game fails."><input type="checkbox" id="dev-mc" data-dev="mcDev"> Minecraft developer mode</label>
+        <div class="dev-sub" data-for="dev-mc">
+          <label class="setting-toggle" data-tip="Dev instances and servers made from a mod project (run through its own Gradle), and dev mods: a locally built mod hot-swapped into an instance whenever it is rebuilt."><input type="checkbox" id="dev-projects" data-dev="mcDevProjects"> Mod projects and dev mods</label>
+          <label class="setting-toggle" data-tip="An edit button on every mod and pack file: change what it declares (name, version, icon) and its assets."><input type="checkbox" id="dev-remod" data-dev="mcRemod"> Remod</label>
+          <label class="setting-toggle" data-tip="Records what the game is doing as it runs (a small Java agent, plus Java's own crash file kept where the launcher looks), so when it crashes -- even a native crash that leaves no crash report -- the crash window shows what the game was running and what Java and the system wrote about it."><input type="checkbox" id="dev-logging" data-dev="mcDevLogging"> Dev logging</label>
+        </div>
+      </div>
+      </div>
 
-      <!-- Only with developer mode on: style sheet of your own, applied to
-           every page, so anything the theme settings do not reach can be
-           moved or restyled by hand. -->
+      <!-- Only with Launcher developer mode's Custom CSS on: style sheet of
+           your own, applied to every page, so anything the theme settings do
+           not reach can be moved or restyled by hand. -->
       <div id="custom-css-wrap">
         <h4 style="margin-top:22px;">Custom CSS</h4>
         <textarea id="custom-css" spellcheck="false"
@@ -1434,7 +1469,7 @@
     const THEME_KEYS = [
       'baseColor', 'secondaryColor', 'thirdColor', 'autoThird', 'textColor',
       'font', 'systemFont', 'customFontFile', 'customFontName', 'gameFontFile', 'gameFontVersion', 'borderRadius', 'themeBrightness', 'background',
-      'customCss', 'devMode',
+      'customCss', 'devMode', 'launcherDev', 'launcherCustomCss',
     ];
     let _barsSoon = null;
     function paintTheBarsNow() {
@@ -3937,7 +3972,6 @@
           ['auto-updates', 'autoUpdates'],
           ['discord-presence', 'discordPresence'],
           ['grid-view', 'gridView'],
-          ['dev-mode', 'devMode'],
           ['verify-game-files', 'verifyGameFiles'],
           ['servers-outlive', 'serversOutliveLauncher'],
           ['predefined-theme-sync', 'predefinedThemeSync'],
@@ -3946,6 +3980,7 @@
           const el = document.getElementById(id);
           if (el) el.checked = !!got(key);
         }
+        try { window.paintDevSettings && window.paintDevSettings(got); } catch { /* not built yet */ }
         for (const [id, keyMin, keyMax] of [
           ['ram-instances-slider', 'ramInstancesMin', 'ramInstancesMax'],
           ['ram-servers-slider', 'ramServersMin', 'ramServersMax'],
@@ -4289,8 +4324,23 @@
       // replayed right here without navigating anywhere.
       const creditsBtn = document.getElementById('creditsBtn');
       if (creditsBtn) creditsBtn.onclick = () => window.Credits && window.Credits.open();
+      // Launcher developer mode: the tour, or the whole first start (the
+      // welcome, then the tour) when its switch says so.
       const tourBtn = document.getElementById('runTourBtn');
-      if (tourBtn) tourBtn.onclick = () => window.Onboarding && window.Onboarding.openTour();
+      const tourFromStart = document.getElementById('dev-tour-welcome');
+      if (tourFromStart) {
+        tourFromStart.checked = getSetting('launcherTourFromWelcome') === true;
+        tourFromStart.addEventListener('change', () => ipcRenderer.send('save-settings', { launcherTourFromWelcome: tourFromStart.checked }));
+      }
+      if (tourBtn) tourBtn.onclick = () => {
+        if (tourFromStart && tourFromStart.checked) {
+          // Unseen again, so the home page starts it once the welcome is done.
+          try { localStorage.removeItem('onboardingDone'); } catch { }
+          ipcRenderer.send('welcome:again');
+          return;
+        }
+        if (window.Onboarding) window.Onboarding.openTour();
+      };
       const importBtn = document.getElementById('runImportBtn');
       if (importBtn) {
         importBtn.onclick = () => {
@@ -4311,21 +4361,44 @@
         });
       }
 
-      const devMode = document.getElementById('dev-mode');
-      if (devMode) {
-        devMode.checked = !!getSetting('devMode');
-        showCssPanel(devMode.checked);
-        devMode.addEventListener('change', () => {
-          ipcRenderer.send('save-settings', { devMode: devMode.checked });
-          // Custom CSS is a developer-mode thing, so the panel comes and goes
-          // with it. What was written stays written; it is only applied while
-          // developer mode is on.
-          showCssPanel(devMode.checked);
+      // Developer: two modes, each with options that show while it is on.
+      // A section's switch reads the old single "devMode" until it has been
+      // set itself; an option is on unless turned off (window.devFlagFrom).
+      const devBoxes = [...document.querySelectorAll('#dev-settings input[data-dev]')];
+      const devNow = {};
+      const paintDev = (read) => {
+        for (const k of ['devMode', ...devBoxes.map(b => b.dataset.dev)]) {
+          const v = read(k);
+          if (v === undefined || v === null) delete devNow[k]; else devNow[k] = v;
+        }
+        for (const b of devBoxes) {
+          const k = b.dataset.dev;
+          b.checked = (k === 'launcherDev' || k === 'mcDev') ? window.devFlagFrom(devNow, k) : devNow[k] !== false;
+        }
+        for (const sub of document.querySelectorAll('#dev-settings .dev-sub')) {
+          sub.classList.toggle('on', !!document.getElementById(sub.dataset.for).checked);
+        }
+        const cssOn = window.devFlagFrom(devNow, 'launcherDev', 'launcherCustomCss');
+        showCssPanel(cssOn);
+        return cssOn;
+      };
+      window.paintDevSettings = paintDev;
+      paintDev((k) => getSetting(k));
+      // A phone has no developer tools: the backend keeps both modes off there.
+      if (window.__redstonePhone) document.getElementById('dev-settings').style.display = 'none';
+      for (const b of devBoxes) {
+        b.addEventListener('change', () => {
+          const k = b.dataset.dev;
+          const update = { [k]: b.checked };
+          ipcRenderer.send('save-settings', update);
+          try { settings[k] = b.checked; } catch { /* read-only copy */ }
+          devNow[k] = b.checked;
+          const cssOn = paintDev((key) => devNow[key]);
+          // Custom CSS: what was written stays written; it is only applied
+          // while its option is on. The boot script reads the same cache.
           const cachedNow = JSON.parse(localStorage.getItem('launcherTheme') || '{}');
-          localStorage.setItem('launcherTheme', JSON.stringify({ ...cachedNow, devMode: devMode.checked }));
-          if (window.LauncherCustomCss) {
-            window.LauncherCustomCss.apply(devMode.checked ? (cssBox.value || '') : '');
-          }
+          localStorage.setItem('launcherTheme', JSON.stringify({ ...cachedNow, ...update }));
+          if (window.LauncherCustomCss) window.LauncherCustomCss.apply(cssOn ? (cssBox.value || '') : '');
         });
       }
 
