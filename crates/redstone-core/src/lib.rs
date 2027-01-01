@@ -9,6 +9,7 @@
 //! The UI talks to it by the same channel names the Electron pages already
 //! use (see `ipc`), so the pages carry over unchanged.
 
+pub mod crashdiag;
 pub mod paths;
 pub mod store;
 pub mod events;

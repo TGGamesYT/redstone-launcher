@@ -40,6 +40,9 @@ pub trait Ui: Send + Sync {
     /// The file manager open on the folder holding `path`, with it selected.
     /// Where the system cannot select one, the folder is opened.
     fn reveal_path(&self, path: &std::path::Path) -> bool { self.open_path(path.parent().unwrap_or(path)) }
+    /// The developer tools of the main window, opened or closed. False where
+    /// there are none.
+    fn toggle_devtools(&self) -> bool { false }
     fn open_url(&self, url: &str) -> bool;
     /// Restart the whole app.
     fn relaunch(&self) {}

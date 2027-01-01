@@ -89,6 +89,10 @@ pub fn send(b: &Arc<Backend>, ch: &str, a: &[Value]) -> bool {
     let o = arg(a, 0);
     match ch {
         "welcome:done" => { let _ = b.store.set("welcomeDone", json!(true)); b.ui.navigate("shell.html"); }
+        // Launcher developer mode: the first-start welcome again, as if new.
+        "welcome:again" => {
+            if b.dev_on("launcherDev", "") { let _ = b.store.set("welcomeDone", json!(false)); b.ui.navigate("welcome.html"); }
+        }
         "save-settings" => {
             let before = b.settings();
             if let Some(m) = o.as_object() { for (k, v) in m { let _ = b.store.set(k, v.clone()); } }

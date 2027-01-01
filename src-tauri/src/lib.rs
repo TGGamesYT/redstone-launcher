@@ -156,6 +156,17 @@ impl redstone_core::ui::Ui for TauriUi {
         }
         self.open_path(path.parent().unwrap_or(path))
     }
+    fn toggle_devtools(&self) -> bool {
+        #[cfg(desktop)]
+        {
+            use tauri::Manager;
+            if let Some(w) = self.0.get_webview_window("main") {
+                if w.is_devtools_open() { w.close_devtools(); } else { w.open_devtools(); }
+                return true;
+            }
+        }
+        false
+    }
     fn open_url(&self, url: &str) -> bool {
         use tauri_plugin_opener::OpenerExt;
         self.0.opener().open_url(url, None::<&str>).is_ok()

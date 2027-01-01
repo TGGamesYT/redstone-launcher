@@ -312,6 +312,56 @@ pub async fn after_exit(b: &Arc<Backend>, id: &str, name: &str, pid: u32, code: 
     report_crash(b, id, name, pid, code).await;
 }
 
+// ── Dev logging ───────────────────────────────────────────────────────────
+
+/// The Java agent that records the game's last moments (tools/devlog-agent),
+/// carried in the binary and written out beside the launcher's data.
+const DEVLOG_AGENT: &[u8] = include_bytes!("../../assets/devlog-agent.jar");
+
+/// Where an instance's dev-logging sessions are kept: one folder per launch,
+/// the newest few.
+pub fn devlog_root(root: &Path) -> PathBuf { root.join("logs").join("redstone-dev") }
+
+/// The JVM arguments dev logging adds: Java's own crash file (hs_err) where
+/// the crash window looks for it, and the agent, writing into a new folder
+/// for this launch. Nothing at all when the agent cannot be put in place:
+/// the game starts as it would have.
+pub fn devlog_args(p: &crate::paths::Paths, root: &Path, log: &dyn Fn(String)) -> Vec<String> {
+    let jar = p.data.join("devlog").join("devlog-agent.jar");
+    let current = std::fs::metadata(&jar).map(|m| m.len() == DEVLOG_AGENT.len() as u64).unwrap_or(false)
+        && std::fs::read(&jar).map(|b| b == DEVLOG_AGENT).unwrap_or(false);
+    if !current {
+        if let Err(e) = std::fs::create_dir_all(jar.parent().unwrap()).and_then(|_| std::fs::write(&jar, DEVLOG_AGENT)) {
+            log(format!("[WARN] Dev logging is off for this launch: couldn't write its agent ({e})"));
+            return vec![];
+        }
+    }
+    let sessions = devlog_root(root);
+    // The newest five sessions are plenty to compare; older ones go.
+    let mut old: Vec<PathBuf> = std::fs::read_dir(&sessions).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    old.sort();
+    while old.len() >= 5 { let _ = std::fs::remove_dir_all(old.remove(0)); }
+    let dir = sessions.join(profiles::now_ms().to_string());
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::create_dir_all(root.join("crash-reports"));
+    log(format!("[INFO] Dev logging: recording into {}", dir.display()));
+    vec![
+        format!("-XX:ErrorFile={}", root.join("crash-reports").join("hs_err_pid%p.log").display()),
+        format!("-javaagent:{}={}", jar.display(), dir.display()),
+    ]
+}
+
+/// The newest dev-logging session's two files, when it was written during
+/// this game (its timeline touched in the last `within_ms`).
+fn devlog_session(root: &Path, within_ms: u128) -> (Option<String>, Option<String>) {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(devlog_root(root)).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    dirs.sort();
+    let Some(d) = dirs.pop() else { return (None, None) };
+    let t = d.join("timeline.log");
+    if !t.exists() || !recent(&t, within_ms) { return (None, None); }
+    (std::fs::read_to_string(&t).ok().map(|x| cut(&x, 200_000)), std::fs::read_to_string(d.join("last-moments.txt")).ok().map(|x| head(&x, 200_000)))
+}
+
 /// The part of a log that shows the failure: the report the game printed, or
 /// the last stack trace with a little context above it.
 pub fn crash_from_log(lines: &[String]) -> Option<(String, &'static str)> {
@@ -381,18 +431,22 @@ pub async fn report_crash(b: &Arc<Backend>, id: &str, name: &str, pid: u32, code
     if let Some(f) = newest_matching(&[dir.join("crash-reports")], |n| n.ends_with(".txt"), TEN_MIN) {
         if let Ok(t) = std::fs::read_to_string(&f) { report = Some(head(&t, 60000)); kind = Some("file"); path = Some(f); }
     }
+    let crash_file = report.clone();
+    // Java's own crash file, read whether or not the game wrote a report too:
+    // the diagnosis wants the module it names.
+    let hs = regex::Regex::new(r"(?i)^hs_err_pid\d+\.log$").unwrap();
+    let hs_err = newest_matching(&[dir.clone(), dir.join("crash-reports")], |n| hs.is_match(n), TEN_MIN)
+        .and_then(|f| std::fs::read_to_string(&f).ok().map(|t| (f, t)));
     if report.is_none() {
-        let hs = regex::Regex::new(r"(?i)^hs_err_pid\d+\.log$").unwrap();
-        if let Some(f) = newest_matching(&[dir.clone(), dir.join("crash-reports")], |n| hs.is_match(n), TEN_MIN) {
-            if let Ok(t) = std::fs::read_to_string(&f) {
-                let lines: Vec<&str> = t.lines().collect();
-                let stop = lines.iter().position(|l| l.starts_with("---------------  P R O C E S S  ---------------")).filter(|&i| i > 0).unwrap_or(lines.len().min(120));
-                report = Some(head(&lines[..stop].join("\n"), 60000)); kind = Some("jvm"); path = Some(f);
-            }
+        if let Some((f, t)) = &hs_err {
+            let lines: Vec<&str> = t.lines().collect();
+            let stop = lines.iter().position(|l| l.starts_with("---------------  P R O C E S S  ---------------")).filter(|&i| i > 0).unwrap_or(lines.len().min(120));
+            report = Some(head(&lines[..stop].join("\n"), 60000)); kind = Some("jvm"); path = Some(f.clone());
         }
     }
-    if report.is_none() && (code == -1073741819 || code as u32 == 3221225477) {
-        if let Some(ev) = windows_fault_for(pid).await { report = Some(ev); kind = Some("windows-event"); }
+    let win_event = if hs_err.is_none() && (code == -1073741819 || code as u32 == 3221225477) { windows_fault_for(pid).await } else { None };
+    if report.is_none() {
+        if let Some(ev) = &win_event { report = Some(ev.clone()); kind = Some("windows-event"); }
     }
     if report.is_none() {
         let all = b.runs.live_tail(id, 2000);
@@ -414,8 +468,20 @@ pub async fn report_crash(b: &Arc<Backend>, id: &str, name: &str, pid: u32, code
             break;
         }
     }
+    // What it all adds up to, with the dev-logging record when there is one.
+    let (timeline, moments) = devlog_session(&dir, TEN_MIN);
+    let log_text = b.runs.live_tail(id, 2000).join("\n");
+    let diagnosis = crate::crashdiag::diagnose(&crate::crashdiag::Inputs {
+        code, hs_err: hs_err.as_ref().map(|x| x.1.as_str()), win_event: win_event.as_deref(), crash_report: crash_file.as_deref(),
+        log: &log_text, timeline: timeline.as_deref(), moments: moments.as_deref(),
+    });
+    let dev_dir = timeline.is_some().then(|| {
+        let mut d: Vec<PathBuf> = std::fs::read_dir(devlog_root(&dir)).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        d.sort(); d.pop()
+    }).flatten();
     b.emit.emit("instance-crashed", json!({ "profileId": id, "name": if name.is_empty() { id } else { name }, "code": code, "tail": tail,
-        "report": report, "reportKind": kind, "reportPath": path, "at": profiles::now_ms() }));
+        "report": report, "reportKind": kind, "reportPath": path, "at": profiles::now_ms(),
+        "diagnosis": diagnosis, "devlogPath": dev_dir, "moments": moments }));
 }
 
 // ── By itself ─────────────────────────────────────────────────────────────

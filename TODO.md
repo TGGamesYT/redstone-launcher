@@ -9,6 +9,52 @@ started.
 
 ---
 
+## 0. Round 152 (tauri branch)
+
+### Developer mode split into Launcher and Minecraft, each with its own options
+
+One switch (devMode) did everything. Now two sections: **Launcher** (DevTools,
+Custom CSS, Run the tour again) and **Minecraft** (Mod projects and dev mods,
+Remod, Dev logging). An option's switch shows, and counts, only while its
+section is on. An unset section follows the old devMode, so nobody loses what
+they had. The phone forces both sections off. Tauri got DevTools (F12 or
+Ctrl+Shift+I, the `devtools` feature); Electron's F12 now reads the Launcher
+section.
+
+### Dev logging: why the game crashed, including the rare 0xC0000005 on big packs
+
+The common "crash code starting with 3" is 3221225477 = 0xC0000005
+(STATUS_ACCESS_VIOLATION): native code crashed, which leaves no Minecraft
+report. With Dev logging on, the launch adds:
+- `-XX:ErrorFile` into crash-reports/, where the crash window looks;
+- a small Java agent (tools/devlog-agent, bundled as devlog-agent.jar) that
+  writes logs/redstone-dev/<launch>/timeline.log (what the main thread is
+  running, memory, GC stalls, low memory, uncaught errors) and, every second,
+  last-moments.txt (every thread's stack).
+
+The crash window states only what those files, Java's hs_err and Windows' own
+error record say: the module named as where it crashed, a logged
+OutOfMemoryError, and what the main thread was running. An exit code gets
+only its documented name (STATUS_ACCESS_VIOLATION, SIGKILL). It never guesses
+a cause from a number: the first version did ("almost always a graphics
+driver", "usually the OOM killer"), and those sentences are gone.
+crashdiag.rs and crashdiag.js hold the same logic.
+
+### The crash window moved to the shell
+
+It was drawn by the instances page: in Electron it never showed (the crash
+event reached only the shell), and in Tauri it showed only while that page was
+open. It is now crash-window.js in the shell, on every page, with Last moments
+and Full log views. Linux and macOS exits by signal now read as 128 + signal,
+so a killed game is reported; the Stop button (SIGTERM) still is not.
+
+### Run the tour again from the first setup screen, and the fade into the launcher
+
+"Run the tour again" moved into Launcher developer mode, next to a switch that
+starts from the welcome (EULA and account) instead, then the tour. Finishing
+the welcome cut straight to the launcher: the shell now fades in from the
+welcome's colour.
+
 ## 0. Round 151 (tauri branch)
 
 - [x] **Stopping the game left the mod toggles locked.** The instance page asks once, when it draws a tab, whether

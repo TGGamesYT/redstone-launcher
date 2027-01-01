@@ -286,12 +286,21 @@ pub async fn spawn(prepared: Prepared, profile_id: String, running: Arc<Running>
         let status = child.wait().await;
         running.list.lock().retain(|(_, p)| *p != pid);
         running.started.lock().remove(&pid);
-        let code = status.ok().and_then(|s| s.code());
+        let code = status.ok().and_then(|s| exit_code(&s));
         emit.emit("launcher-log", json!({ "profileId": profile_id, "run": Value::Null, "msg": format!("[Redstone] The game exited (code {})", code.map(|c| c.to_string()).unwrap_or("?".into())) }));
         emit.emit("running-instances-changed", running.snapshot());
         on_exit(pid, code, crate::profiles::now_ms() - started);
     });
     Ok(pid)
+}
+
+/// The exit code, or for a process ended by a signal (no code of its own on
+/// Linux and macOS) the shell's 128 + signal, so a kill still reads as a crash.
+pub fn exit_code(s: &std::process::ExitStatus) -> Option<i32> {
+    if let Some(c) = s.code() { return Some(c); }
+    #[cfg(unix)]
+    { use std::os::unix::process::ExitStatusExt; if let Some(sig) = s.signal() { return Some(128 + sig); } }
+    None
 }
 
 /// Mojang's logging config (which the game is given, as it carries their

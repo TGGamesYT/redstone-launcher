@@ -27,6 +27,17 @@
     tests/pages-baseline.mjs, which photographs all of them.
   -->
   <script src="theme-boot.js"></script>
+  <script>
+    // Coming from the first-start welcome (welcome.html fades itself out and
+    // says so): the shell fades in from the same dark, rather than the bars
+    // and the loading screen appearing all at once.
+    try {
+      if (sessionStorage.getItem('fromWelcome')) {
+        sessionStorage.removeItem('fromWelcome');
+        document.documentElement.classList.add('shell-arrive');
+      }
+    } catch { /* no storage: no fade */ }
+  </script>
   <script src="outline.js" defer></script>
   <link rel="stylesheet" href="server.css" />
   <link rel="stylesheet" href="material-icons.css">
@@ -42,6 +53,16 @@
   <script src="uimodal.js"></script>
   <style>
     html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+
+    /* The arrival from the welcome: a cover of the welcome's own colour over
+       everything (bars, loading screen, the html band), fading away. */
+    html.shell-arrive::after {
+      content: ""; position: fixed; inset: 0; z-index: 99999; pointer-events: none;
+      background: var(--very-dark);
+      animation: shell-arrive 0.7s ease 0.08s forwards;
+    }
+    @keyframes shell-arrive { to { opacity: 0; visibility: hidden; } }
+    @media (prefers-reduced-motion: reduce) { html.shell-arrive::after { animation-duration: 0.01s; } }
 
     /* The content area: between the bars, rounded where they meet. */
     #view {
@@ -198,6 +219,7 @@
   <script src="friend-detail.js"></script>
   <script src="curse-manual.js"></script>
   <script src="notifications.js"></script>
+  <script src="crash-window.js"></script>
 </body>
 
 </html>

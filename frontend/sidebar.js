@@ -399,7 +399,7 @@ ipcRenderer.on('settings-updated', (_e, settings) => {
   try { localStorage.setItem('launcherTheme', JSON.stringify(settings)); } catch { /* ignore */ }
   try {
     if (window.LauncherCustomCss) {
-      window.LauncherCustomCss.apply(settings.devMode ? (settings.customCss || '') : '');
+      window.LauncherCustomCss.apply(window.devFlagFrom(settings, 'launcherDev', 'launcherCustomCss') ? (settings.customCss || '') : '');
     }
   } catch { /* ignore */ }
 });
@@ -418,7 +418,7 @@ ipcRenderer.invoke('get-settings').then(settings => {
   // custom style sheet edited in another window, say.
   try {
     if (window.LauncherCustomCss) {
-      window.LauncherCustomCss.apply(settings.devMode ? (settings.customCss || '') : '');
+      window.LauncherCustomCss.apply(window.devFlagFrom(settings, 'launcherDev', 'launcherCustomCss') ? (settings.customCss || '') : '');
     }
   } catch (e) { console.warn('custom css failed to apply', e); }
   try { localStorage.setItem('launcherTheme', JSON.stringify(settings)); } catch { /* ignore */ }

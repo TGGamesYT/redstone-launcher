@@ -143,14 +143,29 @@ impl Backend {
     pub fn settings(&self) -> Value {
         let mut m = default_settings();
         for (k, v) in self.store.all() { m.insert(k, v); }
+        // Developer mode used to be one switch. It is two now -- the
+        // launcher's (devtools, custom CSS) and Minecraft's (mod projects and
+        // dev mods, Remod, dev logging) -- and whoever had the old one on has
+        // both until they say otherwise.
+        let legacy = m.get("devMode").and_then(|v| v.as_bool()).unwrap_or(false);
+        for k in ["launcherDev", "mcDev"] {
+            if !m.get(k).map(|v| v.is_boolean()).unwrap_or(false) { m.insert(k.into(), Value::Bool(legacy)); }
+        }
         // A phone has no developer tools (no Gradle, no Java of its own to
         // build with) and updates through its store, so both are off there
         // whatever a synced settings file says.
         if self.mobile {
-            m.insert("devMode".into(), Value::Bool(false));
-            m.insert("autoUpdates".into(), Value::Bool(false));
+            for k in ["devMode", "launcherDev", "mcDev", "autoUpdates"] { m.insert(k.into(), Value::Bool(false)); }
         }
         Value::Object(m)
+    }
+
+    /// One developer option: its section ("launcherDev" or "mcDev") on, and
+    /// the option itself not turned off (each is on by default once its
+    /// section is).
+    pub fn dev_on(&self, section: &str, option: &str) -> bool {
+        let s = self.settings();
+        s[section].as_bool() == Some(true) && s[option].as_bool() != Some(false)
     }
 
     /// Discord shows the newest running game, one being started, or what the
@@ -523,9 +538,13 @@ impl Backend {
                 // first, then Settings > Game's arguments for every instance,
                 // then the instance's own (later ones win).
                 let me = self.clone();
+                let me2 = self.clone();
                 let mut v = crate::imports::java_agent_args(&p.data, &profile, move |l| me.log(id, l)).await;
                 v.extend(settings["jvmArgs"].as_str().unwrap_or("").split_whitespace().map(String::from));
                 v.extend(profile["launchArgs"].as_str().unwrap_or("").split_whitespace().map(String::from));
+                // Dev logging: Java's crash file where the crash window looks,
+                // and the agent that keeps a record of the game's last moments.
+                if self.dev_on("mcDev", "mcDevLogging") { v.extend(gamelife::devlog_args(p, &profiles::root_of(p, &profile), &|l| me2.log(id, l))); }
                 // Extra arguments a desktop shortcut carries for this launch.
                 v.extend(o["shortcutArgs"].as_str().unwrap_or("").split_whitespace().map(String::from));
                 v

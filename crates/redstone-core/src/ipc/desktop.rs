@@ -214,6 +214,9 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
         // A file or folder of an instance or a server -- a mod, a pack, a world,
         // a screenshot -- shown selected in the system's file manager. Only
         // something inside that instance's (or server's) own folder.
+        // F12 / Ctrl+Shift+I, from any page: only with Launcher developer mode
+        // and its DevTools option on.
+        "devtools:toggle" => json!({ "ok": b.dev_on("launcherDev", "launcherDevtools") && b.ui.toggle_devtools() }),
         "content:reveal" => {
             let rel = s(&o["rel"]);
             let root = if o["owner"].as_str() == Some("server") {
