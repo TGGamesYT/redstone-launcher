@@ -214,9 +214,16 @@ pub async fn set_app_shortcut_icon(dir: &Path, png: &[u8], app_name: &str, exec:
         if !updated.is_empty() && !desktop_only {
             sweep_old_icons(dir, ".ico", &ico, &refs);
             let ie4 = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into())).join("System32").join("ie4uinit.exe");
-            let mut said = match tokio::process::Command::new(ie4).arg("-show").output().await { Ok(_) => "ie4uinit ok".to_string(), Err(e) => format!("ie4uinit failed: {e}") };
+            // Both without a window: the PowerShell here, started plainly, was
+            // a console window popping up at every icon change.
+            let hidden = |c: &mut tokio::process::Command| { #[cfg(windows)] { c.creation_flags(0x0800_0000); } let _ = &c; };
+            let mut ie = tokio::process::Command::new(ie4);
+            ie.arg("-show"); hidden(&mut ie);
+            let mut said = match ie.output().await { Ok(_) => "ie4uinit ok".to_string(), Err(e) => format!("ie4uinit failed: {e}") };
             let assoc = "$sig='[DllImport(\"shell32.dll\")]public static extern void SHChangeNotify(int e,uint f,IntPtr a,IntPtr b);';$t=Add-Type -MemberDefinition $sig -Name ShA -Namespace W -PassThru;$t::SHChangeNotify(0x08000000,0x0000,[IntPtr]::Zero,[IntPtr]::Zero)";
-            said += &match tokio::process::Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", assoc]).output().await { Ok(_) => ", associations-changed sent".to_string(), Err(e) => format!(", associations-changed failed: {e}") };
+            let mut na = tokio::process::Command::new("powershell.exe");
+            na.args(["-NoProfile", "-NonInteractive", "-Command", assoc]); hidden(&mut na);
+            said += &match na.output().await { Ok(_) => ", associations-changed sent".to_string(), Err(e) => format!(", associations-changed failed: {e}") };
             refreshed = Value::String(said);
         }
         return serde_json::json!({ "updated": updated, "skipped": skipped, "icon": ico, "refreshed": refreshed });
