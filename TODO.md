@@ -9,6 +9,16 @@ started.
 
 ---
 
+## 0. Round 165 (tauri branch)
+
+Asked: give the Rust edition the Electron edition's app ID (`com.redstone-launcher.app`), so both share one taskbar identity.
+
+### Same Windows app ID as Electron — done
+`src-tauri/tauri.windows.conf.json` sets `identifier` to `com.redstone-launcher.app` for Windows builds only. It's the ID the Electron installer stamps on its shortcuts (measured with taskbar-id-test.yml). The Tauri installer stamps its shortcuts with the identifier, so pins of either edition now carry the same ID.
+- Android and Mac keep `com.redstonelauncher.app`: an Android package name can't contain a hyphen, and the Android code lives under that package.
+- On Windows the WebView's own storage (under %LOCALAPPDATA%\<identifier>) starts empty once. The launcher's data folder doesn't depend on it.
+- The switch script still re-points old pins: the old edition's exe is deleted either way.
+
 ## 0. Round 164 (tauri branch)
 
 Reported: in the Tauri edition an icon change opens a PowerShell window; after switching, a pinned Electron icon isn't used, a new taskbar button appears.
