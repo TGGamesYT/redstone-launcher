@@ -36,6 +36,14 @@ jobs:
         shell: pwsh
         run: |
           'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | % { Get-ChildItem $_ -EA SilentlyContinue } | % { Get-ItemProperty $_.PSPath } | ? DisplayName -like 'Redstone*' | Format-List DisplayName,InstallLocation,UninstallString,QuietUninstallString
+      - name: Which way of starting the script survives the quit
+        shell: pwsh
+        run: |
+          npm i --no-save --ignore-scripts playwright@1
+          $d = "$env:RUNNER_TEMP\markers"; New-Item -ItemType Directory -Force $d | Out-Null
+          node scripts/switch-spawn-test.mjs "$env:EXE" $d
+          Start-Sleep -Seconds 15
+          foreach ($n in 'A','B','C','D','E') { Write-Output "$n survived: $(Test-Path "$d\$n.txt")" }
       - name: Click Switch
         shell: pwsh
         run: |
