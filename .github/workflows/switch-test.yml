@@ -1,0 +1,57 @@
+name: Edition switch test (Windows)
+
+# By hand only. Installs a stable release, then drives its Settings > Update
+# channel switch (scripts/switch-test.mjs) to a beta release, and reports
+# what the switch script did: its log, what is installed, what is running.
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: "Stable release tag to install first"
+        default: "1.23.6"
+      to:
+        description: "Release tag to switch to"
+        default: "B2.0.2"
+
+jobs:
+  switch:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the stable release
+        shell: pwsh
+        run: |
+          $u = "https://github.com/${{ github.repository }}/releases/download/${{ inputs.from }}/Redstone-Launcher.exe"
+          Invoke-WebRequest $u -OutFile "$env:RUNNER_TEMP\stable.exe"
+          Start-Process "$env:RUNNER_TEMP\stable.exe" -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter "Redstone Launcher.exe" | Select-Object -First 1
+          if (-not $exe) { Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter *.exe | Select-Object FullName; throw "not installed" }
+          "EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+          Write-Output "installed: $($exe.FullName)"
+      - name: Before
+        shell: pwsh
+        run: |
+          'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | % { Get-ChildItem $_ -EA SilentlyContinue } | % { Get-ItemProperty $_.PSPath } | ? DisplayName -like 'Redstone*' | Format-List DisplayName,InstallLocation,UninstallString,QuietUninstallString
+      - name: Click Switch
+        shell: pwsh
+        run: |
+          npm i --no-save --ignore-scripts playwright@1
+          node scripts/switch-test.mjs "$env:EXE" "https://github.com/${{ github.repository }}/releases/download/${{ inputs.to }}/Redstone-Launcher.exe"
+      - name: Wait for the switch
+        shell: pwsh
+        run: Start-Sleep -Seconds 150
+      - name: After
+        if: always()
+        shell: pwsh
+        run: |
+          Write-Output "== switch log =="; Get-Content "$env:TEMP\redstone-launcher-install.log" -EA SilentlyContinue
+          Write-Output "== switch scripts left in TEMP =="; Get-ChildItem $env:TEMP -Filter "redstone-switch-*" -EA SilentlyContinue | Select-Object FullName
+          Write-Output "== uninstall entries =="
+          'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | % { Get-ChildItem $_ -EA SilentlyContinue } | % { Get-ItemProperty $_.PSPath } | ? DisplayName -like 'Redstone*' | Format-List DisplayName,InstallLocation,UninstallString
+          Write-Output "== old exe still there: $(Test-Path $env:EXE) =="
+          Write-Output "== processes =="; Get-Process | ? { $_.Name -match 'redstone|powershell' } | Format-Table Id,Name,Path -AutoSize
+          Write-Output "== shortcuts =="; Get-ChildItem "$env:USERPROFILE\Desktop","$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter *.lnk -EA SilentlyContinue | ? Name -like 'Redstone*' | Select-Object FullName
