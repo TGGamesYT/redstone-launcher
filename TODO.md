@@ -9,6 +9,22 @@ started.
 
 ---
 
+## 0. Round 152
+
+Asked: when run from source (either edition), switching channel in the app should switch the checkout to the right branch (only with no uncommitted changes), run npm install and start the app again. Also: why no automatic Microsoft Store upload for betas, as releases have?
+
+### Switching a checkout's edition — done
+- In a dev run, Settings → Update channel offers "Switch to <branch>" instead of a download. The sidebar never offers a download switch in a dev run.
+- The app first checks that `git status` shows no uncommitted changes to tracked files, fetches the branch, and leaves `.git/redstone-switch.json`. Then it quits.
+- `npm start` (main, scripts/dev-run.cjs) and `npm run dev` (tauri, the new scripts/dev-run.mjs) then check out the branch, fast-forward it, run `npm install` and start that edition's dev command, all in the same terminal (scripts/dev-switch.mjs).
+- Started any other way, a helper does the same once the app has gone: in a console window of its own on Windows, or logging to `.git/redstone-switch.log` elsewhere.
+- If the checkout fails, the edition that was running starts again.
+- betas.json gained `stable` (branch and dev command) and a `dev` command per channel.
+- A Tauri dev build now knows its channel from the checkout's branch (build.rs).
+
+### Store flight upload — done
+What was actually wrong: nothing technical. The Tauri edition was left out because the earlier request said not to auto-release it to the Store. Now each beta release also submits to the channel's package flight (tauri-build.yml `store-flight`, `msstore publish --flightId`) once `betas.json` has `store.flightId`. Only the flight's testers get it. The flight itself is made once in Partner Center.
+
 ## 0. Round 151
 
 Asked: a beta system. betas.json defines each beta's tag prefix (the Rust/Tauri beta is "B"). The Electron edition gets a setting to see betas and switch to one; the Tauri edition knows it is that beta and can switch back to the main release. The tauri branch builds and releases every version bump like Electron does, as <prefix><version>, not marked latest, with the same file names plus the APK. Then: the Tauri edition never goes to the Microsoft Store automatically; explain how to make a Store beta, and make the Store part of the beta system.

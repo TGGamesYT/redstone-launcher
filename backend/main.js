@@ -42,7 +42,7 @@ import modResolution from './mod-resolution.js';
 import totem from './totem.js';
 import AdmZip from 'adm-zip';
 import Store from 'electron-store';
-import { exec, execFile, execSync, spawn } from "child_process";
+import { exec, execFile, execSync, spawn, spawnSync } from "child_process";
 import crypto from "crypto";
 import nbt from "prismarine-nbt";
 import RPC from "discord-rpc";
@@ -10927,17 +10927,19 @@ async function betaChannels() {
   if (_betas && Date.now() - _betas.at < 15 * 60 * 1000) return _betas.list;
   const clean = (j) => (j && Array.isArray(j.channels) ? j.channels : [])
     .filter(c => c && typeof c.id === "string" && c.id !== "stable" && /^[A-Za-z]+$/.test(String(c.prefix || "")))
-    .map(c => ({ id: c.id, prefix: c.prefix, name: String(c.name || c.id), description: String(c.description || ""), branch: c.branch || null,
+    .map(c => ({ id: c.id, prefix: c.prefix, name: String(c.name || c.id), description: String(c.description || ""), branch: c.branch || null, dev: c.dev ? String(c.dev) : null,
       store: c.store && typeof c.store === "object" ? { how: String(c.store.how || ""), leave: String(c.store.leave || "") } : null }));
-  let list = null;
+  const stableOf = (j) => ({ branch: String(j?.stable?.branch || "main"), dev: String(j?.stable?.dev || "npm start") });
+  let list = null, stable = null;
   try {
     const res = await fetch(BETAS_URL, { headers: { "cache-control": "no-cache" } });
-    if (res.ok) list = clean(await res.json());
+    if (res.ok) { const j = await res.json(); list = clean(j); stable = stableOf(j); }
   } catch { /* the shipped copy, then */ }
   if (!list) {
-    try { list = clean(JSON.parse(fs.readFileSync(path.join(__dirname, "..", "betas.json"), "utf8"))); } catch { list = []; }
+    try { const j = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "betas.json"), "utf8")); list = clean(j); stable = stableOf(j); }
+    catch { list = []; stable = stableOf(null); }
   }
-  _betas = { at: Date.now(), list };
+  _betas = { at: Date.now(), list, stable };
   return list;
 }
 
@@ -10949,14 +10951,68 @@ function versionInTag(tag, prefix) {
   return t.startsWith(prefix) && /^\d/.test(t.slice(prefix.length)) ? t.slice(prefix.length) : null;
 }
 
+// Run from a checkout (npm start)? Then switching channels switches the
+// checkout's branch instead of downloading anything (scripts/dev-switch.mjs).
+function devCheckout() {
+  if (app.isPackaged) return null;
+  const git = (...a) => spawnSync("git", a, { cwd: path.resolve(__dirname, ".."), encoding: "utf8", windowsHide: true });
+  const top = git("rev-parse", "--show-toplevel");
+  if (top.status !== 0) return null;
+  const br = git("rev-parse", "--abbrev-ref", "HEAD");
+  return { repo: top.stdout.trim(), branch: br.status === 0 ? br.stdout.trim() : null };
+}
+
+ipcMain.handle("updates:devSwitch", async (event, { channel } = {}) => {
+  const dev = devCheckout();
+  if (!dev) return { success: false, error: "Not running from a checkout." };
+  await betaChannels();
+  const target = channel === "stable" ? { ..._betas.stable, id: "stable" } : (_betas.list.find(c => c.id === channel) || null);
+  if (!target || !target.branch) return { success: false, error: "That channel names no branch in betas.json." };
+  const here = _betas.list.find(c => c.branch === dev.branch) || (dev.branch === _betas.stable.branch ? _betas.stable : null);
+  if (target.branch === dev.branch) return { success: false, error: `This checkout is already on ${dev.branch}.` };
+  const git = (...a) => spawnSync("git", a, { cwd: dev.repo, encoding: "utf8", windowsHide: true });
+  const changed = git("status", "--porcelain", "--untracked-files=no");
+  if (changed.status !== 0) return { success: false, error: "git status failed: " + (changed.stderr || "").trim() };
+  const lines = changed.stdout.split("\n").filter(Boolean);
+  if (lines.length) return { success: false, error: `This checkout has ${lines.length} uncommitted change${lines.length === 1 ? "" : "s"}. Commit or stash ${lines.length === 1 ? "it" : "them"} first.`, files: lines.slice(0, 20) };
+  const fetched = git("fetch", "origin", target.branch);
+  if (fetched.status !== 0) return { success: false, error: `git fetch origin ${target.branch} failed: ` + (fetched.stderr || "").trim() };
+  const gitDir = path.resolve(dev.repo, git("rev-parse", "--git-dir").stdout.trim());
+  fs.writeFileSync(path.join(gitDir, "redstone-switch.json"), JSON.stringify({
+    branch: target.branch, dev: target.dev || (target.id === "stable" ? "npm start" : "npm run dev"),
+    back: { branch: dev.branch, dev: (here && here.dev) || "npm start" },
+  }));
+  settings.set("updateChannel", target.id);
+  if (process.env.RL_DEV_RUNNER !== "1") {
+    // Not started by npm start: a helper of its own waits for this one to
+    // go and does the switch, in a console window of its own on Windows.
+    const tmp = path.join(os.tmpdir(), `redstone-dev-switch-${Date.now()}.mjs`);
+    fs.copyFileSync(path.join(dev.repo, "scripts", "dev-switch.mjs"), tmp);
+    const args = [tmp, "--wait", String(process.pid), dev.repo];
+    if (process.platform === "win32") {
+      // Verbatim: start's first quoted argument is the window title.
+      spawn("cmd.exe", ["/d", "/c", `start "Redstone Launcher - switching edition" cmd /k node "${tmp}" --wait ${process.pid} "${dev.repo}"`],
+        { detached: true, stdio: "ignore", cwd: dev.repo, windowsHide: false, windowsVerbatimArguments: true }).unref();
+    } else {
+      const log = fs.openSync(path.join(gitDir, "redstone-switch.log"), "a");
+      spawn("node", args, { detached: true, stdio: ["ignore", log, log], cwd: dev.repo }).unref();
+    }
+  }
+  setTimeout(() => app.quit(), 300);
+  return { success: true, branch: target.branch };
+});
+
 ipcMain.handle("updates:channels", async () => {
   const channels = await betaChannels();
+  const dev = devCheckout();
   const selected = settings.get("updateChannel", THIS_CHANNEL);
   return {
     current: THIS_CHANNEL,
     selected: selected === "stable" || channels.some(c => c.id === selected) ? selected : "stable",
     channels,
     managedBy: FROM_THE_STORE ? "Microsoft Store" : null,
+    dev: dev ? { branch: dev.branch } : null,
+    stableBranch: _betas?.stable?.branch || "main",
   };
 });
 
@@ -11008,6 +11064,8 @@ async function checkForUpdate(force = false) {
   devtoolsLog(`current: ${currentVersion}, ${want}: ${release ? release.tag_name : "none"}`);
   // Within this edition's channel, only a newer one; to another channel, its
   // newest, whatever the numbers say -- it is a different launcher.
+  // From a checkout, another channel is a branch switch (Settings), not a download.
+  if (switching && !app.isPackaged) return done({ updateAvailable: false, devSwitch: true });
   if (!release || !version || (!switching && !isVersionNewer(version, currentVersion))) {
     return done({ updateAvailable: false });
   }

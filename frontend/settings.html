@@ -4193,6 +4193,39 @@
             if (!res || !res.success) { go.disabled = false; go.textContent = 'Try again'; if (window.notify) notify((res && res.error) || 'The download failed', 'error'); }
           };
         };
+        if (info.dev) {
+          // Run from a checkout: switching is checking out the channel's
+          // branch, npm install, and running that edition from source
+          // (scripts/dev-switch.mjs), never a download -- so not the
+          // channel's description, which speaks of installers.
+          about.textContent = '';
+          const devOffer = () => {
+            const c = all.find(x => x.id === sel.value);
+            offer.style.display = sel.value === info.current ? 'none' : '';
+            if (sel.value === info.current) return;
+            const branch = c && (c.branch || (c.id === 'stable' && info.stableBranch)) || null;
+            offerText.textContent = branch
+              ? `This launcher runs from a checkout (${info.dev.branch}). Switching checks out ${branch} (only with no uncommitted changes), runs npm install and starts it from source.`
+              : 'This channel names no branch, so a checkout cannot switch to it.';
+            go.style.display = branch ? '' : 'none';
+            go.disabled = false;
+            go.textContent = branch ? `Switch to ${branch}` : '';
+            go.onclick = async () => {
+              go.disabled = true;
+              go.textContent = 'Checking…';
+              let r = null;
+              try { r = await ipcRenderer.invoke('updates:devSwitch', { channel: sel.value }); } catch (e) { r = { success: false, error: e.message }; }
+              if (r && r.success) { go.textContent = `Switching to ${r.branch}…`; return; }
+              go.disabled = false;
+              go.textContent = `Switch to ${branch}`;
+              offerText.textContent = (r && r.error) || 'The switch failed.';
+              if (r && r.files && r.files.length) offerText.textContent += ' ' + r.files.map(l => l.trim()).join(', ');
+            };
+          };
+          devOffer();
+          sel.addEventListener('change', devOffer);
+          return;
+        }
         if (inStore) {
           // Only the explanation; nothing is downloaded or saved.
           sel.value = info.current;

@@ -36,13 +36,25 @@ function freshSidecar() {
 freshSidecar();
 
 const RESTART = 75;
+const repo = path.resolve(__dirname, "..");
+// Loaded now, while this branch's copy is the one on disk.
+const switcher = import(require("url").pathToFileURL(path.join(__dirname, "dev-switch.mjs")).href).catch(() => null);
 function run() {
   const child = spawn(electron, [path.resolve(__dirname, ".."), ...process.argv.slice(2)], {
     stdio: "inherit",
     env: { ...process.env, RL_DEV_RUNNER: "1" },
   });
-  child.on("exit", (code, signal) => {
+  child.on("exit", async (code, signal) => {
     if (code === RESTART) { console.log("\n[dev-run] restarting the launcher...\n"); return run(); }
+    // Settings > Update channel, from a checkout: the launcher left a
+    // request to switch this checkout to another edition's branch and quit.
+    // Done here, in the same terminal (scripts/dev-switch.mjs).
+    const sw = await switcher;
+    const req = sw && sw.takeRequest(repo);
+    if (req) {
+      const command = sw.perform(repo, req);
+      if (command) return process.exit(await sw.start(repo, command));
+    }
     process.exit(signal ? 1 : (code ?? 0));
   });
   for (const sig of ["SIGINT", "SIGTERM"]) process.once(sig, () => { try { child.kill(sig); } catch { } });
