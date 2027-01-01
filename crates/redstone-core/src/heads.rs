@@ -485,10 +485,12 @@ impl Heads {
 
     /// What a skin change from this launcher left the account wearing (or
     /// None when that could not be found out, so the old answer is dropped).
-    pub fn learned(self: &Arc<Self>, uuid: &str, now_is: Option<(String, bool)>) {
+    /// `cape`: the one worn now when known (`Some(None)` for none), else the
+    /// one remembered is kept.
+    pub fn learned(self: &Arc<Self>, uuid: &str, now_is: Option<(String, bool)>, cape: Option<Option<String>>) {
         let key = strip(uuid).to_lowercase();
         match now_is {
-            Some((hash, slim)) => { let cape = self.profiles.lock().get(&key).and_then(|p| p.cape.clone()); self.profiles.lock().insert(key.clone(), Profile { hash: Some(hash), slim, cape, name: None, at: now() }); }
+            Some((hash, slim)) => { let cape = cape.unwrap_or_else(|| self.profiles.lock().get(&key).and_then(|p| p.cape.clone())); self.profiles.lock().insert(key.clone(), Profile { hash: Some(hash), slim, cape, name: None, at: now() }); }
             None => { self.profiles.lock().remove(&key); }
         }
         self.fail.lock().remove(&format!("p:{key}"));

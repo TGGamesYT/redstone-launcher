@@ -98,21 +98,25 @@ async fn http_error(r: reqwest::Response) -> String {
     format!("Minecraft returned HTTP {st}{}", if body.is_empty() { String::new() } else { format!(": {body}") })
 }
 
-/// After a skin change from here: the heads learn the new texture from the
-/// account itself, and every page redraws them.
+/// After a skin or cape change from here: the heads learn the new texture
+/// (and cape) from the account itself, and every page redraws them -- the
+/// home page's player render included, which reads the same memory.
 async fn heads_follow(b: &Arc<Backend>, said: Option<(String, bool)>) {
     let id = b.store.get("selectedPlayerId").unwrap_or(Value::Null);
     if let Some(p) = accounts::load(&b.paths).into_iter().find(|p| accounts::same_id(&p["id"], &id)) {
         let uuid = p.pointer("/auth/uuid").and_then(|v| v.as_str()).unwrap_or("").replace('-', "").to_lowercase();
         if uuid.len() == 32 {
-            let now_is = match said {
-                Some(x) => Some(x),
+            let (now_is, cape) = match said {
+                Some(x) => (Some(x), None),
                 None => match p.pointer("/auth/access_token").and_then(|v| v.as_str()) {
-                    Some(t) => crate::heads::profile_from_services(t).await.and_then(|v| Some((v["hash"].as_str()?.to_string(), v["slim"] == true))),
-                    None => None,
+                    Some(t) => match crate::heads::profile_from_services(t).await {
+                        Some(v) => (v["hash"].as_str().map(|h| (h.to_string(), v["slim"] == true)), Some(v["cape"].as_str().map(String::from))),
+                        None => (None, None),
+                    },
+                    None => (None, None),
                 },
             };
-            b.heads.learned(&uuid, now_is);
+            b.heads.learned(&uuid, now_is, cape);
         }
     }
     b.emit.emit("heads-changed", json!({}));
@@ -480,6 +484,7 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             let r = crate::http::CLIENT.put(format!("{SERVICES}/minecraft/profile/capes/active")).bearer_auth(t).json(&json!({ "capeId": o })).send().await?;
             if !r.status().is_success() { bail!(r.text().await.unwrap_or_default()); }
             b.skins.profile.lock().clear();
+            heads_follow(b, None).await;
             json!(true)
         }
         "mc:resetSkin" | "mc:disableCape" => {
@@ -488,7 +493,7 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             let r = crate::http::CLIENT.delete(format!("{SERVICES}/minecraft/profile/{what}/active")).bearer_auth(t).send().await?;
             if !r.status().is_success() { bail!(http_error(r).await); }
             b.skins.profile.lock().clear();
-            if ch == "mc:resetSkin" { heads_follow(b, None).await; }
+            heads_follow(b, None).await;
             json!(true)
         }
         "skins:setMojangUrl" => json!(remember_mojang_url(b, &uuid, &o["id"], &s(&o["url"]))),

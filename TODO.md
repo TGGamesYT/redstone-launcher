@@ -9,6 +9,13 @@ started.
 
 ---
 
+## 0. Round 161 (tauri branch)
+
+Reported: after changing the cape, the home page's player render still shows the old one (maybe the skin too).
+
+### Home page render keeps the old cape — done
+What was actually wrong: the home page's player render reads the heads' remembered profile (skin, cape), kept for hours. A skin change updated it; applying or removing a cape didn't, so the old cape stayed. In Electron, a skin upload also wiped the remembered cape; in Rust, the refresh always kept the old cape. Now every cape change re-reads the account's profile (skin and active cape) and every page is told to redraw heads; an upload keeps the cape it doesn't know about.
+
 ## 0. Round 160 (tauri branch)
 
 Reported: switching to the Rust edition left the Electron one installed, the installer asked questions, and the Rust edition's icon stayed the default. The same applies switching back.
