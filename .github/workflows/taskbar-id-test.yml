@@ -1,0 +1,58 @@
+name: Taskbar app ID probe (Windows)
+
+# By hand only. Installs both editions and reports the AppUserModelID of each
+# one's shortcuts and of its running window: Windows puts a window on a
+# pinned taskbar icon only when the two match.
+on:
+  workflow_dispatch:
+    inputs:
+      stable:
+        default: "1.23.6"
+      beta:
+        default: "B2.0.2"
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install both
+        shell: pwsh
+        run: |
+          foreach ($t in '${{ inputs.stable }}','${{ inputs.beta }}') {
+            Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/download/$t/Redstone-Launcher.exe" -OutFile "$env:RUNNER_TEMP\$t.exe"
+            Start-Process "$env:RUNNER_TEMP\$t.exe" -ArgumentList '/S' -Wait
+          }
+      - name: Probe
+        shell: powershell
+        run: |
+          Add-Type -TypeDefinition @'
+          using System; using System.Runtime.InteropServices;
+          public static class P {
+            [StructLayout(LayoutKind.Sequential)] public struct PK { public Guid f; public uint p; }
+            [StructLayout(LayoutKind.Explicit, Size=24)] public struct PV { [FieldOffset(0)] public ushort vt; [FieldOffset(8)] public IntPtr p; }
+            [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+            public interface IPS { int GetCount(out uint c); int GetAt(uint i, out PK k); int GetValue(ref PK k, out PV v); int SetValue(ref PK k, ref PV v); int Commit(); }
+            [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPS s);
+            [DllImport("shell32.dll", CharSet=CharSet.Unicode)] static extern int SHGetPropertyStoreFromParsingName(string path, IntPtr bc, int flags, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPS s);
+            static PK Key() { PK k; k.f = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"); k.p = 5; return k; }
+            static string Read(IPS s) { PK k = Key(); PV v; s.GetValue(ref k, out v); return v.vt == 31 ? Marshal.PtrToStringUni(v.p) : "(none, vt " + v.vt + ")"; }
+            public static string Window(IntPtr h) { Guid g = typeof(IPS).GUID; IPS s; int r = SHGetPropertyStoreForWindow(h, ref g, out s); return r != 0 ? "hr " + r : Read(s); }
+            public static string File(string f) { Guid g = typeof(IPS).GUID; IPS s; int r = SHGetPropertyStoreFromParsingName(f, IntPtr.Zero, 0, ref g, out s); return r != 0 ? "hr " + r : Read(s); }
+          }
+          '@
+          Write-Output "== shortcuts =="
+          Get-ChildItem "$env:USERPROFILE\Desktop","$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter *.lnk | ? Name -like 'Redstone*' | % {
+            $s = (New-Object -ComObject WScript.Shell).CreateShortcut($_.FullName)
+            Write-Output "$($_.FullName) -> $($s.TargetPath) | id: $([P]::File($_.FullName))"
+          }
+          $exes = @((Get-ChildItem "$env:LOCALAPPDATA\Programs\redstone-launcher\Redstone Launcher.exe").FullName, (Get-ChildItem "$env:LOCALAPPDATA\Redstone Launcher\redstone-launcher.exe").FullName)
+          foreach ($e in $exes) {
+            Write-Output "== running $e =="
+            $p = Start-Process $e -PassThru
+            for ($i = 0; $i -lt 60 -and -not (Get-Process -Id $p.Id -EA SilentlyContinue).MainWindowHandle -ne 0; $i++) { Start-Sleep 1 }
+            Start-Sleep 8
+            Get-Process | ? { $_.Path -eq $e -and $_.MainWindowHandle -ne 0 } | % { Write-Output "window '$($_.MainWindowTitle)' id: $([P]::Window($_.MainWindowHandle))" }
+            Get-Process | ? Path -eq $e | Stop-Process -Force
+            Start-Sleep 2
+          }
