@@ -50,6 +50,18 @@ jobs:
         shell: pwsh
         run: |
           'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | % { Get-ChildItem $_ -EA SilentlyContinue } | % { Get-ItemProperty $_.PSPath } | ? DisplayName -like 'Redstone*' | Format-List DisplayName,InstallLocation,UninstallString,QuietUninstallString
+      - name: Pin it (the pin folder's file, as pinning makes)
+        shell: powershell
+        run: |
+          function Aumid($f) {
+            $sh = (New-Object -ComObject Shell.Application).Namespace((Split-Path $f)).ParseName((Split-Path $f -Leaf))
+            $sh.ExtendedProperty("System.AppUserModel.ID")
+          }
+          $d = "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
+          New-Item -ItemType Directory -Force $d | Out-Null
+          $src = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter "Redstone*.lnk" | Select-Object -First 1
+          Copy-Item $src.FullName "$d\Redstone Launcher.lnk"
+          Write-Output "pinned: $d\Redstone Launcher.lnk, app id $(Aumid "$d\Redstone Launcher.lnk")"
       - name: Click Switch
         shell: pwsh
         run: |
@@ -60,7 +72,7 @@ jobs:
         run: Start-Sleep -Seconds 150
       - name: After
         if: always()
-        shell: pwsh
+        shell: powershell
         run: |
           Write-Output "== switch log =="; Get-Content "$env:TEMP\redstone-launcher-install.log" -EA SilentlyContinue
           Write-Output "== switch scripts left in TEMP =="; Get-ChildItem $env:TEMP -Filter "redstone-switch-*" -EA SilentlyContinue | Select-Object FullName
@@ -68,4 +80,12 @@ jobs:
           'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | % { Get-ChildItem $_ -EA SilentlyContinue } | % { Get-ItemProperty $_.PSPath } | ? DisplayName -like 'Redstone*' | Format-List DisplayName,InstallLocation,UninstallString
           Write-Output "== old exe still there: $(Test-Path $env:EXE) =="
           Write-Output "== processes =="; Get-Process | ? { $_.Name -match 'redstone|powershell' } | Format-Table Id,Name,Path -AutoSize
-          Write-Output "== shortcuts =="; Get-ChildItem "$env:USERPROFILE\Desktop","$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter *.lnk -EA SilentlyContinue | ? Name -like 'Redstone*' | Select-Object FullName
+          function Aumid($f) {
+            $sh = (New-Object -ComObject Shell.Application).Namespace((Split-Path $f)).ParseName((Split-Path $f -Leaf))
+            $sh.ExtendedProperty("System.AppUserModel.ID")
+          }
+          Write-Output "== shortcuts =="
+          Get-ChildItem "$env:USERPROFILE\Desktop","$env:APPDATA\Microsoft\Windows\Start Menu\Programs","$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned" -Recurse -Filter *.lnk -EA SilentlyContinue | ? Name -like 'Redstone*' | % {
+            $l = (New-Object -ComObject WScript.Shell).CreateShortcut($_.FullName)
+            Write-Output "$($_.FullName) -> $($l.TargetPath) | icon $($l.IconLocation) | app id $(Aumid $_.FullName)"
+          }
