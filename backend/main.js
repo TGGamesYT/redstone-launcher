@@ -11247,12 +11247,30 @@ ipcMain.handle("apply-staged-update", async () => {
   }
 });
 
-ipcMain.handle("download-and-install", async (event, assetURL, assetName) => {
+// Switching to the other edition (Settings > Update channel), on Windows: its
+// installer run silently once this launcher has quit, then this edition
+// uninstalled, then the new one started (switch-edition.ps1). Nothing to
+// click; the data folder is shared and stays. The same script is in the Rust
+// edition (crates/redstone-core/assets).
+function switchEditionWindows(installer) {
+  const q = (v) => String(v).replace(/'/g, "''");
+  const script = fs.readFileSync(path.join(BACKEND_DIR, "switch-edition.ps1"), "utf8")
+    .replace("@INSTALLER@", q(installer)).replace("@OLDEXE@", q(process.execPath))
+    .replace("@PID@", String(process.pid));
+  const file = path.join(app.getPath("temp"), `redstone-switch-${Date.now()}.ps1`);
+  fs.writeFileSync(file, script);
+  spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", file],
+    { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  setTimeout(() => app.quit(), 200);
+}
+
+ipcMain.handle("download-and-install", async (event, assetURL, assetName, switching) => {
   if (FROM_THE_STORE) return { success: false, error: "This copy is updated by the Microsoft Store." };
   try {
     const path = await downloadUpdate(assetURL, assetName, app.getPath("temp"),
       (p) => { try { event.sender.send("update-progress", p); } catch { /* gone */ } });
     devtoolsLog(path)
+    if (switching === true && process.platform === "win32") { switchEditionWindows(path); return { success: true }; }
     await installUpdate(path);
     return { success: true };
   } catch (err) {

@@ -9,6 +9,19 @@ started.
 
 ---
 
+## 0. Round 156
+
+Reported: switching to the Rust edition left the Electron one installed, the installer asked questions, and the Rust edition's icon stayed the default. The same applies switching back.
+
+### Switching editions: silent install, old edition uninstalled, icon — done (untested on Windows)
+What was actually wrong:
+- The switch ran the other edition's installer as an ordinary update: its wizard and its launch prompt, with the old edition left installed.
+- A fresh install's shortcuts point at the program's built-in icon. The start-up repair only touched shortcuts whose icon file was gone, so the new edition kept the default icon until the theme next changed.
+Now:
+- On Windows, a switch (either way) runs `switch-edition.ps1` once the launcher quits: the installer with `/S`, then the old edition's own quiet uninstaller from its uninstall entry, the installer once more to put back the shortcuts the old uninstaller removed (both editions name them Redstone Launcher), then starts the new edition. Log: `%TEMP%\redstone-launcher-install.log`.
+- At start, a shortcut that starts this program and doesn't show one of our icons yet gets the current one.
+Not done: Linux and Mac switches still run the installer as before.
+
 ## 0. Round 155
 
 Asked: the beta options can't be found in the Electron edition, run in dev from the latest main.

@@ -319,7 +319,12 @@ export async function setAppShortcutIcon(pngBuffer, { appName = "Redstone Launch
             + `$i=($s.IconLocation -split ',')[0];`
             + `$gone=($i -and $i.ToLower().StartsWith('${mine}'.ToLower()) -and -not (Test-Path -LiteralPath $i));`
             + `$ours=([IO.Path]::GetFullPath($s.TargetPath) -ieq [IO.Path]::GetFullPath('${target}'));`
-            + (onlyBroken ? `$do=$gone;` : `$do=($ours -or $gone);`)
+            // At start (onlyBroken), also one of this program's own that does
+            // not show one of our icons yet: what an installer just made (a
+            // new install, or a switch between editions), which points at the
+            // program's built-in icon and was otherwise left on it until the
+            // theme next changed. Once pointed into our folder it is left be.
+            + (onlyBroken ? `$do=($gone -or ($ours -and -not ($i -and $i.ToLower().StartsWith('${mine}'.ToLower()))));` : `$do=($ours -or $gone);`)
             + `if($do){$s.IconLocation='${q(ico)},0';$s.Save();$u+='${q(lnk)}';$i='${q(ico)}';Write-Output ('OK ' + '${q(lnk)}')}`
             + `else{Write-Output ('SKIP ' + '${q(lnk)}')}`
             + `if($i){Write-Output ('REF ' + $i)}`

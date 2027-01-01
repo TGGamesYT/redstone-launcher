@@ -4188,7 +4188,7 @@
             };
             ipcRenderer.on('update-progress', onProgress);
             let res;
-            try { res = await ipcRenderer.invoke('download-and-install', r.assetURL, r.assetName); }
+            try { res = await ipcRenderer.invoke('download-and-install', r.assetURL, r.assetName, r.switching === true); }
             finally { ipcRenderer.removeListener('update-progress', onProgress); }
             if (!res || !res.success) { go.disabled = false; go.textContent = 'Try again'; if (window.notify) notify((res && res.error) || 'The download failed', 'error'); }
           };
