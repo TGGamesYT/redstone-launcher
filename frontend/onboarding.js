@@ -52,6 +52,7 @@
         border-bottom:1px solid color-mix(in srgb, var(--secondary-color) 45%, transparent);
         transition:top 0.45s cubic-bezier(0.2,0.8,0.2,1); }
       .ob-pop.centred::before { display:none; }
+      .ob-pop.below::before { left:var(--arrow-x, 50%); top:-8px; transform:translateX(-50%) rotate(135deg); transition:left 0.45s cubic-bezier(0.2,0.8,0.2,1); }
       .ob-pop .ob-bar { height:4px; border-radius:20px 20px 0 0; overflow:hidden; background:color-mix(in srgb, var(--text-color) 10%, transparent); }
       .ob-pop .ob-bar > div { height:100%; background:linear-gradient(90deg, var(--base-color), var(--secondary-color)); transition:width 0.45s cubic-bezier(0.2,0.8,0.2,1); }
       .ob-pop .ob-body { display:flex; gap:14px; padding:18px 20px 6px; animation:obIn 0.4s cubic-bezier(0.2,0.8,0.2,1) both; }
@@ -628,13 +629,12 @@
   // step. `page` is kept because clicking a tab of your own accord still has
   // to leave the tour standing, which the handoff below takes care of.
   const STEPS = [
+    { icon: 'person', sel: '#account-pill .ib-pill', title: 'Accounts', body: 'The account you play as, at the top of the window. Open it to switch account, sign in with another, or add an offline one.' },
     { icon: 'home', sel: 'a[href="index.html"]', page: 'index.html', title: 'Home', body: "Where you land. Recent instances and what's new." },
     { icon: 'play_arrow', sel: 'a[href="instances.html"]', page: 'instances.html', title: 'Instances', body: 'Every copy of the game you have set up. Create one here, or import from another launcher.' },
     { icon: 'extension', sel: 'a[href="modrinth.html"]', page: 'modrinth.html', title: 'Mods & modpacks', body: 'Browse Modrinth and CurseForge. Install a mod straight into an instance, or a whole modpack as a new one.' },
     { icon: 'dns', sel: 'a[href="server.html"]', page: 'server.html', title: 'Server manager', body: 'Run your own server, with mods and resource packs, and share it over the internet without port forwarding.' },
     { icon: 'push_pin', sel: '.menu.middle', title: 'Your instances', body: 'Pinned instances sit here for one-click launching. Hover one for its name.' },
-    { icon: 'group', sel: '#friends-pill .ib-pill', title: 'Friends', body: 'How many of your Minecraft friends are online. Open it for the list, friend requests, adding somebody by name, and your own status.' },
-    { icon: 'person', sel: '#account-pill .ib-pill', title: 'Accounts', body: 'The account you play as. Open it to switch account, sign in with another, or add an offline one.' },
     { icon: 'checkroom', sel: 'a[href="profile-manager.html"]', page: 'profile-manager.html', title: 'Skins', body: 'Your skin library — edit skins, browse thousands more, and apply them without leaving the launcher.' },
     { icon: 'settings', sel: 'a[href="settings.html"]', page: 'settings.html', title: 'Settings', body: 'Themes, RAM, syncing between instances — and this tour, if you ever want it again.' },
   ];
@@ -651,7 +651,8 @@
       const p = n.parentElement;
       if (p && p.classList && p.classList.contains('menu')) return best;
     }
-    return best;
+    // Not a sidebar row (a title-bar pill): the element itself.
+    return el;
   }
 
   const readState = () => {
@@ -785,7 +786,9 @@
     }
 
     function place() {
-      const el = (() => { const u = stepEl(); return u && u.matches('.menu.middle') ? u : visibleButton(u); })();
+      // The round button of a sidebar row; anything else (the pinned list, a
+      // title-bar pill) as it is.
+      const el = (() => { const u = stepEl(); return u && u.closest('.menu') && !u.matches('.menu.middle') ? visibleButton(u) : u; })();
       const r = el ? el.getBoundingClientRect() : null;
       const pad = 6;
       const W = innerWidth, H = innerHeight;
@@ -811,12 +814,24 @@
         set(shades[3], R, T, W - R, B - T);
         pop.classList.remove('centred');
         const ph = pop.offsetHeight || 200, pw = pop.offsetWidth || 340;
-        const left = Math.min(W - pw - 16, R + 18);
-        const cy = (T + B) / 2;
-        const top = Math.min(H - ph - 16, Math.max(16, cy - 34));
-        pop.style.left = left + 'px';
-        pop.style.top = top + 'px';
-        pop.style.setProperty('--arrow-y', Math.max(22, Math.min(ph - 22, cy - top)) + 'px');
+        if (R + 18 + pw <= W - 16) {
+          // Beside it (the sidebar), the arrow pointing left at it.
+          pop.classList.remove('below');
+          const cy = (T + B) / 2;
+          const top = Math.min(H - ph - 16, Math.max(16, cy - 34));
+          pop.style.left = (R + 18) + 'px';
+          pop.style.top = top + 'px';
+          pop.style.setProperty('--arrow-y', Math.max(22, Math.min(ph - 22, cy - top)) + 'px');
+        } else {
+          // No room beside it (a title-bar pill on the right): under it, the
+          // arrow pointing up at it, never over it.
+          pop.classList.add('below');
+          const cx = (L + R) / 2;
+          const left = Math.min(W - pw - 16, Math.max(16, cx - pw / 2));
+          pop.style.left = left + 'px';
+          pop.style.top = Math.min(H - ph - 16, B + 16) + 'px';
+          pop.style.setProperty('--arrow-x', Math.max(22, Math.min(pw - 22, cx - left)) + 'px');
+        }
       } else {
         // Not on screen: dim it all and put the card in the middle.
         spot.classList.add('none');

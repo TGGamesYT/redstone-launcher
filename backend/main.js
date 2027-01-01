@@ -12655,7 +12655,6 @@ function knownLauncherPaths() {
       process.platform === "darwin" ? path.join(home, "Library", "Application Support", "minecraft") : null,
       process.platform === "linux" ? path.join(home, ".minecraft") : null,
     ),
-    lunar: lunarRoots(),
   };
 }
 
@@ -12686,124 +12685,11 @@ const lunarRoot = () => lunarRoots().find(p => { try { return fs.existsSync(p); 
 // vanilla one — Lunar does not keep its own saves, servers or resource packs —
 // but the launcher lets that be changed per version, so a game directory
 // sitting inside .lunarclient wins if there is one.
-function lunarGameDirs() {
-  const out = [];
-  const root = lunarRoot();
-  const looksPlayed = (d) => {
-    try {
-      return ["saves", "servers.dat", "options.txt", "resourcepacks", "config"]
-        .some(n => fs.existsSync(path.join(d, n)));
-    } catch { return false; }
-  };
-  if (root) {
-    for (const sub of ["minecraft", ".minecraft", "game"]) {
-      const d = path.join(root, sub);
-      if (fs.existsSync(d) && looksPlayed(d)) out.push(d);
-    }
-  }
-  const vanilla = lunarVanillaDirs().find(p => p && fs.existsSync(p) && looksPlayed(p));
-  if (vanilla) out.push(vanilla);
-  return out;
-}
-
-// The vanilla .minecraft candidates, without going through knownLauncherPaths()
-// — which calls lunarRoots() and would recurse.
-function lunarVanillaDirs() {
-  const { home, appData } = launcherSearchRoots();
-  return [
-    process.platform === "win32" ? path.join(appData, ".minecraft") : null,
-    process.platform === "darwin" ? path.join(home, "Library", "Application Support", "minecraft") : null,
-    process.platform === "linux" ? path.join(home, ".minecraft") : null,
-  ].filter(Boolean);
-}
-
-// Lunar's mod profiles. These are named sets of Lunar's own mod settings and
-// live in <gameDir>/config/lunar/profile_manager.json, each entry carrying the
-// folder `name` and the `displayName` the launcher shows. They share one game
-// directory, so they are names for an instance rather than separate ones.
-function lunarProfileNames(gameDir) {
-  const f = path.join(gameDir, "config", "lunar", "profile_manager.json");
-  try {
-    if (!fs.existsSync(f)) return [];
-    const j = JSON.parse(fs.readFileSync(f, "utf8"));
-    const list = Array.isArray(j) ? j : (j.profiles || j.profileList || []);
-    return list
-      .map(p => (p && (p.displayName || p.name)) || null)
-      .filter(Boolean);
-  } catch { return []; }
-}
-
-// The Minecraft versions Lunar has actually downloaded. offline/ holds one
-// folder per client branch — some are versions ("1.8", "1.21"), and "multiver"
-// is the combined build that is not a version at all, so only the ones that
-// parse as a Minecraft version are offered.
-function lunarVersions(root) {
-  const dir = path.join(root, "offline");
-  let names = [];
-  try { names = fs.readdirSync(dir, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name); }
-  catch { return []; }
-  const out = new Set();
-  for (const n of names) {
-    const m = String(n).match(/^(\d+\.\d+(?:\.\d+)?)$/);
-    if (m) out.add(m[1]);
-  }
-  // "multiver" holds one jar per version it can run, named after it --
-  // v1_21_4-..., v1_8-... -- so the versions are read off those names.
-  for (const sub of ["multiver", ...names.filter(n => n !== "multiver")]) {
-    let files = [];
-    try { files = fs.readdirSync(path.join(dir, sub)); } catch { continue; }
-    for (const f of files) {
-      const m = String(f).match(/^v(1)_(\d+)(?:_(\d+))?[-_.]/i);
-      if (m) out.add(`${m[1]}.${m[2]}${m[3] ? "." + m[3] : ""}`);
-    }
-  }
-  return [...out].sort(loaderCompareVersions);
-}
-
-// What there is to import from Lunar: one entry per Minecraft version it has
-// downloaded, all playing out of the same directory. If none of the folder
-// names parse as a version (Lunar has moved most of its builds into a single
-// "multiver" one), the directory still knows what it last ran, so fall back to
-// the same sniffing every other unknown launcher gets.
-function lunarInstances() {
-  const root = lunarRoot();
-  if (!root) return [];
-  const gameDirs = lunarGameDirs();
-  if (!gameDirs.length) return [];
-  const gameDir = gameDirs[0];
-
-  const profiles = lunarProfileNames(gameDir);
-  const label = profiles.length === 1 ? ` (${profiles[0]})` : "";
-  const out = [];
-
-  for (const version of lunarVersions(root)) {
-    out.push({
-      kind: "lunar", dir: gameDir, gameDir,
-      icon: null,
-      name: `Lunar Client ${version}${label}`,
-      version, loader: "vanilla", loaderVersion: "",
-      versionFrom: "lunar",
-    });
-  }
-  if (!out.length) {
-    // Only a plain Minecraft version will do. The directory is usually the
-    // vanilla launcher's, and its log names whatever THAT launcher ran last
-    // -- "vivecraft-1.19.2-jrbudda-VR-b8-forge" -- which is not what Lunar
-    // plays and was being offered as the Lunar Client entry's version.
-    let sniffed = sniffInstanceVersion(gameDir);
-    if (sniffed && !/^\d+\.\d+(?:\.\d+)?$/.test(String(sniffed.version || ""))) sniffed = null;
-    out.push({
-      kind: "lunar", dir: gameDir, gameDir,
-      icon: null,
-      name: `Lunar Client${label}`,
-      version: sniffed && sniffed.version,
-      loader: "vanilla", loaderVersion: "",
-      versionUnknown: !(sniffed && sniffed.version),
-      versionFrom: sniffed ? sniffed.from : null,
-    });
-  }
-  return out;
-}
+// Its games are not importable: Lunar plays out of the ordinary .minecraft
+// folder (that is the Minecraft Launcher's import), so a "Lunar Client"
+// instance was only a copy of .minecraft with a version and loader guessed
+// at -- unknown and vanilla, wrongly. Only its accounts are read
+// (accountsFromLunar).
 
 // Prism/MultiMC record the loader as a "component" list in mmc-pack.json.
 function readMmcPack(dir) {
@@ -13304,15 +13190,6 @@ ipcMain.handle("import:scan", async () => {
       // The vanilla launcher has profiles, not instance folders.
       const profiles = await vanillaProfiles(root);
       if (profiles.length) found.vanilla = { root, instances: profiles };
-      continue;
-    }
-    if (kind === "lunar") {
-      // Lunar has no instance folders either: one Minecraft directory serves
-      // every version it has downloaded.
-      const root = lunarRoot();
-      if (!root) continue;
-      const list = lunarInstances();
-      if (list.length) found.lunar = { root, instances: list };
       continue;
     }
     for (const root of roots) {

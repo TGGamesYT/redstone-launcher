@@ -9,6 +9,19 @@ started.
 
 ---
 
+## 0. Round 153
+
+Asked: in the tour, the Friends and Accounts steps cover their pills and don't point at them. The accounts step sits in the middle of the tour and should be at the start. The Friends step isn't needed. The 26.1 instance icon should be the item, not the block. Lunar Client import says unknown version and vanilla; don't hardcode a fallback. Lunar just uses .minecraft, so there's no need for it.
+
+### Tour: title-bar steps — done
+What was actually wrong: the card was always placed to the right of its target and then clamped onto the screen, so for a pill at the top right it landed on the pill. The "round button inside a sidebar row" lookup also ran on the pills and picked the avatar inside. Now a target with no room beside it gets the card underneath, with the arrow pointing up. The button lookup runs only for sidebar rows. Accounts is step 1, and the Friends step is gone.
+
+### 26.1 icon — done
+versions.json: `26.1` is `item/golden_dandelion`.
+
+### Lunar Client — done
+What was actually wrong: Lunar has no instances of its own. It plays out of .minecraft, so the "Lunar Client" entry was a copy of .minecraft with its version and loader guessed, which came out unknown and vanilla. The instance import is removed from both editions, and .minecraft stays importable through the Minecraft Launcher entry. Lunar's accounts file is still read, since that is real and separate.
+
 ## 0. Round 152
 
 Asked: when run from source (either edition), switching channel in the app should switch the checkout to the right branch (only with no uncommitted changes), run npm install and start the app again. Also: why no automatic Microsoft Store upload for betas, as releases have?
