@@ -315,7 +315,11 @@ fn theme_dark(settings: &Value) -> Option<tauri::window::Color> {
 /// Turns the webview's own DevTools on or off, in the webview itself: its
 /// shortcuts and its Inspect menu go with it.
 #[cfg(desktop)]
+static DEVTOOLS_ALLOWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(desktop)]
 fn set_devtools(w: &tauri::WebviewWindow, on: bool) {
+    DEVTOOLS_ALLOWED.store(on, std::sync::atomic::Ordering::SeqCst);
     if !on && w.is_devtools_open() { w.close_devtools(); }
     let _ = w.with_webview(move |pv| {
         #[cfg(windows)]
@@ -342,6 +346,33 @@ fn set_devtools(w: &tauri::WebviewWindow, on: bool) {
     });
 }
 
+/// WebView2 opens DevTools on F12 and Ctrl+Shift+I/J/C by itself, before a
+/// page sees the keys. While DevTools are not allowed those keys are taken
+/// here, ahead of it, whatever its own setting says.
+#[cfg(all(desktop, windows))]
+fn block_devtools_keys(w: &tauri::WebviewWindow) {
+    let _ = w.with_webview(|pv| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::*;
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_SHIFT};
+        let handler = webview2_com::AcceleratorKeyPressedEventHandler::create(Box::new(|_s, args| {
+            if DEVTOOLS_ALLOWED.load(std::sync::atomic::Ordering::SeqCst) { return Ok(()); }
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
+            args.KeyEventKind(&mut kind)?;
+            if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN { return Ok(()); }
+            let mut vk = 0u32;
+            args.VirtualKey(&mut vk)?;
+            let down = |k: u16| (GetKeyState(k as i32) as u16 & 0x8000) != 0;
+            let (ctrl, shift) = (down(VK_CONTROL.0), down(VK_SHIFT.0));
+            // F12; Ctrl+Shift+I (DevTools), J (console), C (inspect element).
+            if vk == 0x7B || (ctrl && shift && matches!(vk, 0x49 | 0x4A | 0x43)) { args.SetHandled(true)?; }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        let _ = pv.controller().add_AcceleratorKeyPressed(&handler, &mut token);
+    });
+}
+
 fn main_window(app: &AppHandle, page: &str, phone_ui: bool) -> tauri::Result<tauri::WebviewWindow> {
     let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(page.into()));
     // A phone shows the desktop's pages laid out for a phone (frontend/phone.css).
@@ -360,7 +391,13 @@ fn main_window(app: &AppHandle, page: &str, phone_ui: bool) -> tauri::Result<tau
         // own colour, darkened the way the loading screen is.
         if let Some(c) = app.try_state::<State>().and_then(|s| theme_dark(&s.0.settings())) { w = w.background_color(c); }
     }
+    // Made with DevTools off unless allowed: what WebView2 reads when it is
+    // created. Switched afterwards by set_devtools.
+    #[cfg(desktop)]
+    { w = w.devtools(app.try_state::<State>().map(|st| st.0.dev_on("launcherDev", "launcherDevtools")).unwrap_or(false)); }
     let w = w.build()?;
+    #[cfg(all(desktop, windows))]
+    block_devtools_keys(&w);
     // The app is built with DevTools, so the webview answers Ctrl+Shift+I,
     // F12 and Inspect by itself unless told not to: only with launcher dev
     // mode and its DevTools option on (and again whenever settings change).

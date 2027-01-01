@@ -9,6 +9,18 @@ started.
 
 ---
 
+## 0. Round 159 (tauri branch)
+
+Reported: Ctrl+Shift+I still opens DevTools.
+
+### DevTools shortcut, second try — done (untested on Windows)
+What was actually wrong: not confirmed; Windows can't be run here. Flipping WebView2's switch at runtime wasn't enough on its own. Now:
+- the webview is created with DevTools off unless allowed (Tauri's `devtools(bool)`, what WebView2 reads when it is created);
+- the runtime switch stays;
+- on Windows, WebView2's AcceleratorKeyPressed swallows F12 and Ctrl+Shift+I/J/C while DevTools aren't allowed, before the browser sees them.
+
+The Rust `dev_on` now also follows `devMode` for a section that was never set, as the pages do.
+
 ## 0. Round 158 (tauri branch)
 
 Asked: on the tauri branch, Ctrl+Shift+I still opens DevTools with launcher dev mode off, or with its DevTools option off.

@@ -32,6 +32,7 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 # The webview's own DevTools switch (set_devtools in lib.rs), per webview.
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "3.1"

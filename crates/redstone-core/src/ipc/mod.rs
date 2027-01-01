@@ -165,7 +165,10 @@ impl Backend {
     /// section is).
     pub fn dev_on(&self, section: &str, option: &str) -> bool {
         let s = self.settings();
-        s[section].as_bool() == Some(true) && s[option].as_bool() != Some(false)
+        // As the pages read it (theme-boot.js): a section never set follows
+        // the old single switch, devMode.
+        let on = s[section].as_bool().unwrap_or(s["devMode"].as_bool() == Some(true));
+        on && s[option].as_bool() != Some(false)
     }
 
     /// Discord shows the newest running game, one being started, or what the
