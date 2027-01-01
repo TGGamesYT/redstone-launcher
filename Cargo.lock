@@ -3424,6 +3424,8 @@ name = "redstone-launcher"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "objc2",
+ "objc2-foundation",
  "parking_lot",
  "redstone-core",
  "serde",
@@ -3435,6 +3437,8 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tokio",
+ "webkit2gtk",
+ "webview2-com",
 ]
 
 [[package]]

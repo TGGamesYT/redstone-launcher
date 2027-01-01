@@ -43,6 +43,10 @@ pub trait Ui: Send + Sync {
     /// The developer tools of the main window, opened or closed. False where
     /// there are none.
     fn toggle_devtools(&self) -> bool { false }
+    /// Whether the window's webview answers its own DevTools shortcuts
+    /// (Ctrl+Shift+I, F12, Inspect): only with launcher dev mode and its
+    /// DevTools option on.
+    fn allow_devtools(&self, _on: bool) {}
     fn open_url(&self, url: &str) -> bool;
     /// Restart the whole app.
     fn relaunch(&self) {}

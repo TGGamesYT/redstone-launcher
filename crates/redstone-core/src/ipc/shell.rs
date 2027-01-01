@@ -98,6 +98,7 @@ pub fn send(b: &Arc<Backend>, ch: &str, a: &[Value]) -> bool {
             if let Some(m) = o.as_object() { for (k, v) in m { let _ = b.store.set(k, v.clone()); } }
             super::appicon::settings_changed(b, &before, &b.settings());
             if o.get("discordPresence").is_some() { b.presence.set_enabled(b.settings()["discordPresence"].as_bool().unwrap_or(true)); }
+            b.ui.allow_devtools(b.dev_on("launcherDev", "launcherDevtools"));
             b.emit.emit("settings-updated", b.settings());
         }
         "dismiss-notification" => {

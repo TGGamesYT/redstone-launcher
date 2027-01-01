@@ -156,6 +156,13 @@ impl redstone_core::ui::Ui for TauriUi {
         }
         self.open_path(path.parent().unwrap_or(path))
     }
+    fn allow_devtools(&self, on: bool) {
+        #[cfg(desktop)]
+        {
+            use tauri::Manager;
+            if let Some(w) = self.0.get_webview_window("main") { set_devtools(&w, on); }
+        }
+    }
     fn toggle_devtools(&self) -> bool {
         #[cfg(desktop)]
         {
@@ -305,6 +312,36 @@ fn theme_dark(settings: &Value) -> Option<tauri::window::Color> {
     Some(tauri::window::Color(v(0)?, v(2)?, v(4)?, 255))
 }
 
+/// Turns the webview's own DevTools on or off, in the webview itself: its
+/// shortcuts and its Inspect menu go with it.
+#[cfg(desktop)]
+fn set_devtools(w: &tauri::WebviewWindow, on: bool) {
+    if !on && w.is_devtools_open() { w.close_devtools(); }
+    let _ = w.with_webview(move |pv| {
+        #[cfg(windows)]
+        unsafe {
+            if let Ok(core) = pv.controller().CoreWebView2() {
+                if let Ok(s) = core.Settings() { let _ = s.SetAreDevToolsEnabled(on); }
+            }
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use webkit2gtk::{SettingsExt, WebViewExt};
+            if let Some(s) = pv.inner().settings() { s.set_enable_developer_extras(on); }
+        }
+        #[cfg(target_os = "macos")]
+        unsafe {
+            use objc2::{msg_send, runtime::AnyObject};
+            let wv = &*(pv.inner() as *mut AnyObject);
+            let cfg: *mut AnyObject = msg_send![wv, configuration];
+            let prefs: *mut AnyObject = msg_send![&*cfg, preferences];
+            let val = objc2_foundation::NSNumber::new_bool(on);
+            let key = objc2_foundation::NSString::from_str("developerExtrasEnabled");
+            let _: () = msg_send![&*prefs, setValue: &*val, forKey: &*key];
+        }
+    });
+}
+
 fn main_window(app: &AppHandle, page: &str, phone_ui: bool) -> tauri::Result<tauri::WebviewWindow> {
     let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(page.into()));
     // A phone shows the desktop's pages laid out for a phone (frontend/phone.css).
@@ -324,6 +361,11 @@ fn main_window(app: &AppHandle, page: &str, phone_ui: bool) -> tauri::Result<tau
         if let Some(c) = app.try_state::<State>().and_then(|s| theme_dark(&s.0.settings())) { w = w.background_color(c); }
     }
     let w = w.build()?;
+    // The app is built with DevTools, so the webview answers Ctrl+Shift+I,
+    // F12 and Inspect by itself unless told not to: only with launcher dev
+    // mode and its DevTools option on (and again whenever settings change).
+    #[cfg(desktop)]
+    if let Some(st) = app.try_state::<State>() { set_devtools(&w, st.0.dev_on("launcherDev", "launcherDevtools")); }
     // The launcher's own icon (drawn from the theme, app-icon.png) from the
     // start: the window opened with the built-in one and kept it until the
     // theme next changed.

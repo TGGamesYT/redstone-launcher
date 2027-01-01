@@ -9,6 +9,13 @@ started.
 
 ---
 
+## 0. Round 158 (tauri branch)
+
+Asked: on the tauri branch, Ctrl+Shift+I still opens DevTools with launcher dev mode off, or with its DevTools option off.
+
+### DevTools shortcut ignores the setting — done
+What was actually wrong: the app is built with Tauri's `devtools` feature, so the webview itself answers Ctrl+Shift+I, F12 and Inspect. The setting only gated our own `devtools:toggle` command. Now the webview's own DevTools switch follows `launcherDev` + `launcherDevtools`: it's set when the window opens and again on every settings save (WebView2 `SetAreDevToolsEnabled`, WebKitGTK `enable-developer-extras`, WKWebView `developerExtrasEnabled`), and open DevTools close when it turns off. Linux builds. The Windows and macOS code was checked against the same library versions in a test crate. The shortcut itself isn't tested (no way to press keys here).
+
 ## 0. Round 157 (tauri branch)
 
 Asked: make `npm start` and `npm run app` work on the tauri branch too.
