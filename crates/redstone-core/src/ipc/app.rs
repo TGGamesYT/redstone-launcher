@@ -222,7 +222,9 @@ fn updates_dir(b: &Backend) -> std::path::PathBuf { b.paths.data.join("updates")
 pub fn apply_staged_update(b: &Backend) -> bool {
     let Some(p) = b.store.get("pendingUpdate").filter(|v| v.is_object()) else { return false };
     let file = std::path::PathBuf::from(s(&p["path"]));
-    let newer = p["version"].as_str().map(|v| updates::is_newer(v, crate::VERSION)).unwrap_or(false);
+    // Staged from the channel still chosen, and still newer than this build.
+    let same_channel = p["channel"].as_str().unwrap_or(updates::THIS_CHANNEL) == updates::selected(&b.settings());
+    let newer = same_channel && p["version"].as_str().map(|v| updates::is_newer(v, crate::VERSION)).unwrap_or(false);
     // Cleared first, so a failing installer cannot start on every launch.
     let _ = b.store.delete("pendingUpdate");
     if !newer || !file.is_file() {
@@ -238,16 +240,17 @@ pub fn apply_staged_update(b: &Backend) -> bool {
 /// After the window is open: downloads the newest update to install on the
 /// next launch, if updates are on.
 pub async fn stage_update(b: Arc<Backend>) {
-    if b.mobile || b.settings()["autoUpdates"].as_bool() == Some(false) { return; }
-    let r = updates::check(true).await;
-    if r["updateAvailable"] != true { return; }
+    if b.mobile || crate::paths::from_the_store() || b.settings()["autoUpdates"].as_bool() == Some(false) { return; }
+    let r = updates::check(true, &updates::selected(&b.settings())).await;
+    // Switching to another edition is asked for each time, never done quietly.
+    if r["updateAvailable"] != true || r["switching"] == true { return; }
     let version = s(&r["version"]);
     if let Some(p) = b.store.get("pendingUpdate") {
         if p["version"] == version.as_str() && std::path::Path::new(&s(&p["path"])).is_file() { return; }
     }
     match updates::download(&s(&r["assetURL"]), &s(&r["assetName"]), &updates_dir(&b), |_| {}).await {
         Ok(path) => {
-            let _ = b.store.set("pendingUpdate", json!({ "version": version, "path": path, "assetName": r["assetName"] }));
+            let _ = b.store.set("pendingUpdate", json!({ "version": version, "path": path, "assetName": r["assetName"], "channel": r["channel"] }));
             eprintln!("Update {version} staged; it will install on next launch.");
         }
         Err(e) => eprintln!("Background update staging failed: {e}"),
@@ -259,8 +262,26 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
     Ok(Some(match ch {
         // Updates. A phone gets its updates from wherever its APK came from.
         "check-for-updates" | "force-check-for-updates" if b.mobile => json!({ "updateAvailable": false }),
-        "check-for-updates" => updates::check(false).await,
-        "force-check-for-updates" => updates::check(true).await,
+        // A Microsoft Store copy is updated by the Store, never by itself.
+        "check-for-updates" | "force-check-for-updates" if crate::paths::from_the_store() =>
+            json!({ "updateAvailable": false, "current": crate::VERSION, "latest": crate::VERSION, "managedBy": "Microsoft Store" }),
+        "check-for-updates" => updates::check(false, &updates::selected(&b.settings())).await,
+        "force-check-for-updates" => updates::check(true, &updates::selected(&b.settings())).await,
+        // Settings > General > Update channel.
+        "updates:channels" => {
+            let list = updates::channels().await;
+            let sel = updates::selected(&b.settings());
+            let known = sel == "stable" || list.iter().any(|c| c["id"] == sel.as_str());
+            json!({ "current": updates::THIS_CHANNEL, "selected": if known { sel } else { "stable".into() }, "channels": list, "managedBy": if b.mobile { json!("your app store") } else if crate::paths::from_the_store() { json!("Microsoft Store") } else { Value::Null } })
+        }
+        "updates:setChannel" if !b.mobile && !crate::paths::from_the_store() => {
+            let list = updates::channels().await;
+            let want = s(&o["channel"]);
+            let id = if list.iter().any(|c| c["id"] == want.as_str()) { want } else { "stable".into() };
+            b.store.set("updateChannel", json!(id))?;
+            updates::forget();
+            updates::check(true, &id).await
+        }
         "get-pending-update" => b.store.get("pendingUpdate").unwrap_or(Value::Null),
         "apply-staged-update" => {
             let p = b.store.get("pendingUpdate").unwrap_or(Value::Null);

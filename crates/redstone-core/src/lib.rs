@@ -75,7 +75,8 @@ pub use events::{Emitter, NullEmitter};
 pub use paths::Paths;
 
 /// The launcher's version, from the workspace.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// package.json's version (build.rs).
+pub const VERSION: &str = env!("REDSTONE_VERSION");
 
 /// What Microsoft's and Mojang's servers are told is calling them. The
 /// Minecraft services are behind Cloudflare and refuse a request with no

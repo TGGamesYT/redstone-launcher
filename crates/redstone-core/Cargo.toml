@@ -50,3 +50,6 @@ tempfile = "3"
 # Reading other launchers' data (the Modrinth App's database) is a desktop thing.
 [target.'cfg(not(target_os = "android"))'.dependencies]
 rusqlite = { version = "0.32", features = ["bundled"] }
+
+[build-dependencies]
+serde_json = "1"

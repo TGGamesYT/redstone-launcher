@@ -1036,7 +1036,9 @@ ipcRenderer.on("window-unmaximized", () => updateMaxIcon(false));
     } else {
       // Not staged yet (autoUpdates off, or still downloading). Offer a manual
       // "install now" that downloads and installs immediately.
-      updateText.textContent = `Update to ${result.version}`;
+      // Another channel's release (Settings > Update channel) is a switch
+      // of edition, not an update of this one.
+      updateText.textContent = result.switching ? `Switch to ${result.version}` : `Update to ${result.version}`;
       updateEl.onclick = async () => {
         updateText.textContent = "Downloading...";
         // How much of it has come, as it comes.

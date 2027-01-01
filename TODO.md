@@ -9,6 +9,35 @@ started.
 
 ---
 
+## 0. Round 154 (tauri branch)
+
+Asked: a beta system. betas.json defines each beta's tag prefix (the Rust/Tauri beta is "B"). The Electron edition gets a setting to see betas and switch to one; the Tauri edition knows it is that beta and can switch back to the main release. The tauri branch builds and releases every version bump like Electron does, as <prefix><version>, not marked latest, with the same file names plus the APK. Then: the Tauri edition never goes to the Microsoft Store automatically; explain how to make a Store beta, and make the Store part of the beta system.
+
+### Update channels (both editions) — done
+- `betas.json` (repo root, also read live from main) lists the channels: id, prefix, branch, name, description, and optional `store` text.
+- **Settings → General → Update channel:** Stable, or a channel.
+  - Within its own channel an edition updates as before.
+  - Choosing another channel offers that channel's newest release as a switch ("Switch to B2.0.0"), by tag prefix; it is never staged quietly.
+  - A pending update from another channel is dropped.
+- Beta releases are hidden from the home page news unless that channel is chosen.
+- The Tauri build learns its channel from the workflow (`REDSTONE_CHANNEL` / `REDSTONE_CHANNEL_PREFIX`); a build without them counts as Stable.
+- The Rust edition's version now comes from package.json (crates/redstone-core/build.rs; tauri.conf.json points at it too).
+
+### Tauri release (tauri-build.yml) — done
+- The check job takes the prefix of this branch's entry in betas.json.
+- When `B<version>` isn't released yet, it builds and releases it as a prerelease with `make_latest: false`. Files: Redstone-Launcher.exe / .AppImage / .deb / .dmg (one universal Mac build) / .apk.
+- A branch that betas.json doesn't list is built but never released.
+
+### Keeping stable workflows off beta tags — done
+What was actually wrong: build.yml, snap-release.yml and auto-blog.yml also run on `release: published`, and flatpak-release.yml's tag filter `*.*.*` matches `B2.0.0`. Publishing a beta by hand would have built Electron, uploaded its files onto the beta release and submitted it to the Store. Each of them now skips tags that don't start with a digit or `v`.
+
+### Microsoft Store — done
+- No automatic Store submission for the Tauri edition. The tauri branch's msix.yml builds the Tauri MSIX by hand and has no submit option.
+- build-msix.mjs gained `--from` and `--exe`.
+- The Rust edition now detects a Store copy: it keeps its data in the package's LocalState folder, as Electron's Store copy does, and never updates itself.
+- In a Store copy, the Update channel setting only explains how to get each channel (betas.json `store.how` / `store.leave`).
+- The steps to set up a package flight are in docs/microsoft-store.md, "The Rust beta in the Store".
+
 ## 0. Round 153 (tauri branch)
 
 ### A Vanilla Tweaks pack added as an ordinary pack is the instance's VT pack

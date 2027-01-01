@@ -1,8 +1,16 @@
-# Builds the Tauri app (2.x) on every push to the tauri branch, or by hand:
-# the desktop app for Linux, Windows and macOS, and the Android app with the
+# Builds the Tauri app on every push to the tauri branch, or by hand: the
+# desktop app for Linux, Windows and macOS, and the Android app with the
 # latest Amethyst release built in. The results are uploaded as this run's
-# artifacts. Nothing here makes a GitHub release, whatever the version says --
-# releases stay a deliberate step for later.
+# artifacts.
+#
+# When package.json's version has not been released yet, it is also released
+# -- as a beta: this branch's prefix from betas.json in front of the version
+# (B2.0.0), a prerelease, never marked latest, so the stable edition's update
+# check (releases/latest) never sees it. The files are named as the Electron
+# release's are, plus the APK:
+#   Redstone-Launcher.exe / .AppImage / .deb / .dmg / .apk
+# A branch that betas.json does not list is never released from here.
+# Nothing here goes to the Microsoft Store: see docs/microsoft-store.md.
 name: Tauri build
 
 on:
@@ -13,11 +21,58 @@ on:
 permissions:
   contents: read
 
+env:
+  # Baked into the app (crates/redstone-core/src/updates.rs): which channel it
+  # is, so its own updates come from that channel. Filled in by the check job.
+  REDSTONE_CHANNEL: ""
+  REDSTONE_CHANNEL_PREFIX: ""
+
 concurrency:
   group: tauri-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  check:
+    name: Which channel, and is this version released?
+    runs-on: ubuntu-22.04
+    outputs:
+      channel: ${{ steps.ask.outputs.channel }}
+      prefix: ${{ steps.ask.outputs.prefix }}
+      tag: ${{ steps.ask.outputs.tag }}
+      release: ${{ steps.ask.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: ask
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # betas.json from main: the list the owner edits. This branch's
+          # own copy only if main's cannot be read.
+          curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/main/betas.json" -o betas.main.json || cp betas.json betas.main.json
+          read -r CHANNEL PREFIX < <(node -e '
+            const j = JSON.parse(require("fs").readFileSync("betas.main.json", "utf8"));
+            const c = (j.channels || []).find(c => c.branch === process.env.BRANCH && /^[A-Za-z]+$/.test(c.prefix || ""));
+            console.log(c ? `${c.id} ${c.prefix}` : "- -");')
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "$CHANNEL" = "-" ]; then
+            echo "::notice::$BRANCH is not a channel in betas.json: built, not released."
+            { echo "channel="; echo "prefix="; echo "tag="; echo "release=false"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          TAG="$PREFIX$VERSION"
+          { echo "channel=$CHANNEL"; echo "prefix=$PREFIX"; echo "tag=$TAG"; } >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "push" ] && [ "$(node scripts/released.mjs "$TAG")" = "no" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$TAG is new: it will be released (beta, not latest)."
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          fi
+
   core-tests:
     name: Rust backend tests
     runs-on: ubuntu-22.04
@@ -29,7 +84,7 @@ jobs:
 
   desktop:
     name: Desktop (${{ matrix.name }})
-    needs: core-tests
+    needs: [check, core-tests]
     strategy:
       fail-fast: false
       matrix:
@@ -40,13 +95,14 @@ jobs:
           - name: Windows
             os: windows-latest
             args: ""
-          - name: macOS (Apple silicon)
+          # One disk image for both kinds of Mac, as the Electron release has.
+          - name: macOS
             os: macos-latest
-            args: "--target aarch64-apple-darwin"
-          - name: macOS (Intel)
-            os: macos-latest
-            args: "--target x86_64-apple-darwin"
+            args: "--target universal-apple-darwin"
     runs-on: ${{ matrix.os }}
+    env:
+      REDSTONE_CHANNEL: ${{ needs.check.outputs.channel }}
+      REDSTONE_CHANNEL_PREFIX: ${{ needs.check.outputs.prefix }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -64,21 +120,29 @@ jobs:
       - run: npm install --ignore-scripts
       - name: Build
         run: npx tauri build ${{ matrix.args }}
+      # The release's names, the Electron release's: the installer for
+      # Windows, the AppImage and .deb for Linux, the disk image for a Mac.
+      - name: Name the files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          one() { local f; f=$(find target -path '*release/bundle*' -name "$1" | head -n1); [ -n "$f" ] || { echo "no $1 built"; exit 1; }; cp "$f" "out/$2"; }
+          case "${{ runner.os }}" in
+            Windows) one '*-setup.exe' Redstone-Launcher.exe ;;
+            Linux)   one '*.AppImage' Redstone-Launcher.AppImage; one '*.deb' Redstone-Launcher.deb ;;
+            macOS)   one '*.dmg' Redstone-Launcher.dmg ;;
+          esac
+          ls -l out
       - uses: actions/upload-artifact@v4
         with:
-          name: redstone-launcher-${{ matrix.os }}${{ matrix.args && '-' || '' }}${{ contains(matrix.args, 'aarch64') && 'arm64' || contains(matrix.args, 'x86_64') && 'x64' || '' }}
-          path: |
-            target/**/release/bundle/**/*.deb
-            target/**/release/bundle/**/*.rpm
-            target/**/release/bundle/**/*.AppImage
-            target/**/release/bundle/**/*.msi
-            target/**/release/bundle/**/*-setup.exe
-            target/**/release/bundle/**/*.dmg
+          name: redstone-launcher-${{ runner.os }}
+          path: out/*
           if-no-files-found: error
 
   android:
     name: Android
-    needs: core-tests
+    needs: [check, core-tests]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -107,13 +171,46 @@ jobs:
           AMETHYST_REQUIRE_APK: "1"
         run: node scripts/fetch-amethyst.mjs
       - name: Build the APK
+        env:
+          REDSTONE_CHANNEL: ${{ needs.check.outputs.channel }}
+          REDSTONE_CHANNEL_PREFIX: ${{ needs.check.outputs.prefix }}
         # A debug-signed APK installs as it is; a release APK needs the
         # project's own signing key, which is for when releases are made.
         run: npx tauri android build --apk --debug --target aarch64
       - name: Which Amethyst
         run: cat src-tauri/gen/android/amethyst.properties
+      - name: Name the APK
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp "$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n1)" out/Redstone-Launcher.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: redstone-launcher-android-arm64
-          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          name: redstone-launcher-android
+          path: out/Redstone-Launcher.apk
           if-no-files-found: error
+
+  release:
+    name: Release ${{ needs.check.outputs.tag }} (beta)
+    needs: [check, desktop, android]
+    if: needs.check.outputs.release == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - run: ls -l release-artifacts
+      # Made with this run's own token, so no other workflow starts from it;
+      # the stable ones skip beta tags besides. Never latest: the stable
+      # edition's updates read releases/latest.
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.check.outputs.tag }}
+          name: ${{ needs.check.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          files: release-artifacts/*

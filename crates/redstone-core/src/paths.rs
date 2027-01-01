@@ -13,7 +13,13 @@ impl Paths {
     /// The folder the Electron app kept its data in: `<config dir>/Redstone Launcher`
     /// (%APPDATA% on Windows, ~/Library/Application Support on macOS,
     /// ~/.config on Linux). The phone app passes its own folder instead.
+    ///
+    /// A Microsoft Store (MSIX) copy keeps its files in its package's own
+    /// LocalState folder instead, as the Electron Store copy does
+    /// (backend/store-paths.js): the same folder, so moving between the two
+    /// editions on the same Store product keeps everything.
     pub fn desktop_default() -> Self {
+        if let Some(dir) = store_data_dir() { return Self::at(dir); }
         let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
         Self::at(base.join("Redstone Launcher"))
     }
@@ -120,5 +126,39 @@ mod tests {
         let r = Path::new("/x");
         assert!(inside(r, "../a").is_none());
         assert!(inside(r, "mods/a.jar").is_some());
+    }
+}
+
+/// The package family name, from the folder a Store package is installed in:
+/// `...\WindowsApps\<Name>_<Version>_<Arch>_<ResourceId>_<PublisherId>\...`
+/// gives `<Name>_<PublisherId>`. A package name cannot hold an underscore, so
+/// the folder name splits cleanly.
+pub fn package_family_name(exe: &str) -> Option<String> {
+    let parts: Vec<&str> = exe.split(['\\', '/']).filter(|p| !p.is_empty()).collect();
+    let i = parts.iter().position(|p| p.eq_ignore_ascii_case("windowsapps"))?;
+    let f: Vec<&str> = parts.get(i + 1)?.split('_').collect();
+    (f.len() == 5 && !f[0].is_empty() && !f[4].is_empty()).then(|| format!("{}_{}", f[0], f[4]))
+}
+
+/// Is this a Microsoft Store copy? Then the Store updates it.
+pub fn from_the_store() -> bool {
+    cfg!(windows) && std::env::current_exe().ok().and_then(|e| package_family_name(&e.to_string_lossy())).is_some()
+}
+
+fn store_data_dir() -> Option<PathBuf> {
+    if !cfg!(windows) { return None; }
+    let pfn = package_family_name(&std::env::current_exe().ok()?.to_string_lossy())?;
+    let pkg = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Packages").join(pfn);
+    // Windows makes this folder when the package is installed for the user.
+    pkg.is_dir().then(|| pkg.join("LocalState"))
+}
+
+#[cfg(test)]
+mod store_tests {
+    #[test]
+    fn family_name_from_the_install_folder() {
+        let f = super::package_family_name(r"C:\Program Files\WindowsApps\RedstoneLauncher.App_2.0.0.0_x64__8wekyb3d8bbwe\redstone-launcher.exe");
+        assert_eq!(f.as_deref(), Some("RedstoneLauncher.App_8wekyb3d8bbwe"));
+        assert_eq!(super::package_family_name(r"C:\Users\a\AppData\Local\Redstone Launcher\redstone-launcher.exe"), None);
     }
 }

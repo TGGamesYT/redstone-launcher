@@ -3,7 +3,10 @@ name: Flatpak Release
 on:
   push:
     tags:
-      - '*.*.*'
+      # Stable versions only: a beta channel's tags (B2.0.0) start with its
+      # prefix, and are not this edition's to package.
+      - '[0-9]*.*.*'
+      - 'v[0-9]*.*.*'
 
 permissions:
   contents: write
