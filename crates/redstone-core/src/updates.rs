@@ -254,10 +254,16 @@ pub fn switch_edition(file: &Path) -> Result<()> {
         .replace("@INSTALLER@", &q(file)).replace("@OLDEXE@", &q(&exe)).replace("@PID@", &std::process::id().to_string());
     let path = std::env::temp_dir().join(format!("redstone-switch-{}.ps1", std::process::id()));
     std::fs::write(&path, script)?;
-    let mut cmd = std::process::Command::new("powershell.exe");
-    cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"]).arg(&path);
+    // Through `cmd /c start`, as the Electron edition does: there, a
+    // PowerShell started directly was killed as the launcher quit, and only
+    // this way survived (switch-test.yml on main).
+    let mut cmd = std::process::Command::new("cmd.exe");
     #[cfg(windows)]
-    { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000 | 0x0000_0008); }
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.raw_arg(format!("/d /c start \"\" /min powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{}\"", path.display()));
+        cmd.creation_flags(0x0800_0000);
+    }
     cmd.spawn()?;
     Ok(())
 }
