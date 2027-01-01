@@ -21303,6 +21303,9 @@ ipcMain.handle("mc:applyCape", async (event, capeId) => {
   // skin and disabling a cape both did this; applying one did not, which is
   // why the old cape stayed selected for the next five minutes.
   profileCache.clear();
+  // And the heads' memory, which the home page's player render reads: it
+  // kept the old cape for hours.
+  await headsFollowSkinChange(null);
   return true;
 });
 
@@ -21332,7 +21335,9 @@ async function headsFollowSkinChange(playerOrId, said = null) {
       now = await skinSources.profileFromServices(player.auth.access_token, { userAgent: LAUNCHER_UA });
     }
     if (now && now.hash) {
-      _headProfile.set(uuid, { hash: now.hash, slim: !!now.slim, cape: now.cape || null, at: Date.now() });
+      // Told only the new skin (an upload): the cape is whatever it was.
+      const cape = now === said && !("cape" in said) ? ((_headProfile.get(uuid) || {}).cape || null) : (now.cape || null);
+      _headProfile.set(uuid, { hash: now.hash, slim: !!now.slim, cape, at: Date.now() });
     } else {
       // Could not find out: forget the old answer rather than keep showing it.
       _headProfile.delete(uuid);
@@ -21697,6 +21702,7 @@ ipcMain.handle("mc:disableCape", async () => {
     });
     if (!res.ok) throw new Error(await cleanHttpError(res));
     profileCache.clear();
+    await headsFollowSkinChange(null);
     return true;
   } catch (err) {
     throw new Error(err && err.message ? err.message : String(err));
