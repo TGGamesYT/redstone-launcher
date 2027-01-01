@@ -9,7 +9,7 @@
   "scripts": {
     "ui": "node scripts/tauri-ui.mjs",
     "tauri": "tauri",
-    "dev": "tauri dev",
+    "dev": "node scripts/dev-run.mjs",
     "build": "tauri build",
     "android:init": "tauri android init",
     "android:fetch-amethyst": "node scripts/fetch-amethyst.mjs",

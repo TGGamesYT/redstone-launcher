@@ -272,8 +272,21 @@ pub async fn invoke(b: &Arc<Backend>, ch: &str, a: &[Value]) -> Result<Option<Va
             let list = updates::channels().await;
             let sel = updates::selected(&b.settings());
             let known = sel == "stable" || list.iter().any(|c| c["id"] == sel.as_str());
-            json!({ "current": updates::THIS_CHANNEL, "selected": if known { sel } else { "stable".into() }, "channels": list, "managedBy": if b.mobile { json!("your app store") } else if crate::paths::from_the_store() { json!("Microsoft Store") } else { Value::Null } })
+            let dev = if b.mobile { None } else { updates::dev_checkout() };
+            json!({ "current": updates::THIS_CHANNEL, "selected": if known { sel } else { "stable".into() }, "channels": list,
+                "managedBy": if b.mobile { json!("your app store") } else if crate::paths::from_the_store() { json!("Microsoft Store") } else { Value::Null },
+                "dev": dev.map(|(_, br)| json!({ "branch": br })), "stableBranch": updates::stable()["branch"] })
         }
+        // From a checkout: switch it to the channel's branch and run that.
+        "updates:devSwitch" if !b.mobile => match updates::dev_switch(&s(&o["channel"])).await {
+            Ok(branch) => {
+                let _ = b.store.set("updateChannel", o["channel"].clone());
+                let ui = b.ui.clone();
+                tokio::spawn(async move { tokio::time::sleep(std::time::Duration::from_millis(300)).await; ui.quit(); });
+                json!({ "success": true, "branch": branch })
+            }
+            Err(e) => e,
+        },
         "updates:setChannel" if !b.mobile && !crate::paths::from_the_store() => {
             let list = updates::channels().await;
             let want = s(&o["channel"]);

@@ -1,11 +1,11 @@
 # THE TAURI EDITION'S MSIX, built by hand, never submitted from here.
 #
-# The Rust edition reaches the Microsoft Store only as a package flight (a
-# beta for testers) that the owner uploads in Partner Center by hand; see
-# docs/microsoft-store.md, "The Rust beta in the Store". This builds the
-# package to upload: the Tauri app, told it is its channel's build (betas.json),
-# in the same Store identity as the Electron edition's, so that testers move
-# between the two editions on the same product and keep their files.
+# Beta releases are submitted to the Store's package flight by tauri-build.yml
+# (store-flight) once betas.json has the flight's ID. This is for the one
+# package Partner Center may want by hand while the flight is being made, or
+# to try a package out. See docs/microsoft-store.md, "The Rust beta in the
+# Store".
+
 name: Build the MSIX (by hand, Tauri beta)
 
 # Started from the Actions tab, on the tauri branch. The package is kept with
